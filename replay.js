@@ -1,0 +1,60 @@
+'use strict';
+// =====================================================================
+//  PREFS (global, per browser) + INSTANT REPLAY
+//  Replays re-draw the actual recorded player/ball states — not a re-simulation.
+// =====================================================================
+const PREFS = {
+  d: { autoReplay: true, announcer: true, camera: 'standard', hud: 'full', vol: 0.7 },
+  load() { try { Object.assign(this.d, JSON.parse(localStorage.getItem('rtg_prefs') || '{}')); } catch (e) { } },
+  set(k, v) { this.d[k] = v; try { localStorage.setItem('rtg_prefs', JSON.stringify(this.d)); } catch (e) { } },
+};
+PREFS.load();
+const CAMERAS = { standard: { back: 13, h: 7.2, name: 'Standard' }, elevated: { back: 17, h: 12.5, name: 'Elevated' }, broadcast: { back: 24, h: 17, name: 'Broadcast (wide)' }, close: { back: 9, h: 4.6, name: 'Player (close)' } };
+
+const REPLAY = {
+  rec: null, every: 2, n: 0,
+  begin(S) { this.rec = { S, frames: [], dt: 0 }; this.n = 0; },
+  record(S, dt) {
+    const r = this.rec; if (!r || r.S !== S) return;
+    r.dt += dt; if (r.dt < 1 / 30) return; r.dt = 0;
+    const P = S.P, f = new Float32Array(P.length * 10 + 5);
+    for (let i = 0; i < P.length; i++) { const p = P[i], o = i * 10; f[o] = p.x; f[o + 1] = p.y; f[o + 2] = p.z; f[o + 3] = p.vx; f[o + 4] = p.vy; f[o + 5] = p.anim; f[o + 6] = p.down ? 1 : 0; f[o + 7] = p.face[0]; f[o + 8] = p.face[1]; f[o + 9] = p.eng ? 1 : 0; }
+    const b = S.ball, o = P.length * 10; f[o] = b.x; f[o + 1] = b.y; f[o + 2] = b.z; f[o + 3] = b.spin; f[o + 4] = b.st === 'held' ? 1 : b.st === 'air' || b.st === 'kick' ? 2 : 0;
+    r.frames.push(f); if (r.frames.length > 30 * 14) r.frames.shift();
+  },
+  finish() { const r = this.rec; this.rec = null; return r && r.frames.length > 10 ? r : null; },
+  worth(R) { return R && (R.td || R.defTD || R.turnover || R.sack || R.safety || (R.yards >= 20 && R.kind === 'scrimmage') || (R.kind === 'fg' && (R.good || R.blocked) && R.dist >= 40)); },
+  apply(r, i) {
+    const S = r.S, f = r.frames[i], P = S.P;
+    for (let k = 0; k < P.length; k++) { const p = P[k], o = k * 10; p.x = f[o]; p.y = f[o + 1]; p.z = f[o + 2]; p.vx = f[o + 3]; p.vy = f[o + 4]; p.anim = f[o + 5]; p.down = f[o + 6] > 0; p.face = [f[o + 7], f[o + 8]]; p.eng = f[o + 9] > 0 ? p.eng || {} : null; }
+    const o = P.length * 10; S.ball.x = f[o]; S.ball.y = f[o + 1]; S.ball.z = f[o + 2]; S.ball.spin = f[o + 3]; S.ball.st = f[o + 4] === 1 ? 'held' : f[o + 4] === 2 ? 'air' : 'dead';
+    if (S.ball.st === 'held') S.ball.st = 'replay';
+  },
+  ANGLES: [{ name: 'REVERSE ANGLE', flip: true, back: 12, h: 5.5 }, { name: 'SKYCAM', flip: false, back: 7, h: 19 }, { name: 'END ZONE', flip: true, back: 24, h: 9 }, { name: 'TIGHT', flip: false, back: 7, h: 3.2 }],
+  play(MATCH, r, done) {
+    if (!r) return done();
+    const tag = document.getElementById('replayTag'); tag.classList.remove('hidden');
+    const n = r.frames.length; let i = Math.max(0, n - 30 * 8), speed = 0.5, paused = false, ang = (this.angIdx = ((this.angIdx || 0) + 1) % this.ANGLES.length), last = performance.now(), acc = 0, snap = true;
+    const S = r.S, savedPhase = S.phase; S.phase = 'dead'; S.replaying = true;
+    IN.flush();
+    const end = () => { cancelAnimationFrame(this.raf); tag.classList.add('hidden'); RN.camOverride = null; S.replaying = false; S.phase = savedPhase; this.apply(r, n - 1); IN.flush(); done(); };
+    const loop = (now) => {
+      this.raf = requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      if (IN.p('Space') || IN.p('Escape') || IN.p('Enter')) return end();
+      if (IN.p('KeyC')) { ang = (ang + 1) % this.ANGLES.length; snap = true; }
+      if (IN.p('KeyP')) paused = !paused;
+      if (IN.p('ArrowRight')) { paused = true; i = Math.min(n - 1, i + 1); }
+      if (IN.p('ArrowLeft')) { paused = true; i = Math.max(0, i - 1); }
+      if (IN.p('ArrowUp')) speed = Math.min(1, speed + 0.25); if (IN.p('ArrowDown')) speed = Math.max(0.25, speed - 0.25);
+      IN.flush();
+      if (!paused) { acc += dt * 30 * speed; while (acc >= 1) { acc -= 1; i++; } }
+      if (i >= n - 1) { i = n - 1; if (!paused) return setTimeout(end, 400) && cancelAnimationFrame(this.raf); }
+      this.apply(r, i);
+      const A = this.ANGLES[ang]; RN.camOverride = A;
+      RN.follow(S, dt, snap); snap = false; RN.draw(S, MATCH.fieldInfo());
+      tag.innerHTML = `<b>▶ INSTANT REPLAY</b><span>${A.name} · ${paused ? 'PAUSED' : speed + 'x'}</span><small>Space skip · C angle · ←/→ scrub · P pause · ↑/↓ speed</small>`;
+    };
+    this.raf = requestAnimationFrame(loop);
+  },
+};

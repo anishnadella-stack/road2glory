@@ -1,0 +1,124 @@
+'use strict';
+// =====================================================================
+//  CUTSCENES & PRESS RELEASES
+//  Illustrated scenes (office, podium, practice field, locker room, home, campus) with typed dialogue,
+//  weekly coach meetings driven by your actual game grade, and press-release style news.
+// =====================================================================
+const COACH_FIRST = ['Mike', 'Dan', 'Ray', 'Tom', 'Greg', 'Steve', 'Jim', 'Kevin', 'Brian', 'Scott'];
+const COACH_LAST = ['Hollis', 'Kessler', 'Morrow', 'Delgado', 'Brandt', 'Whitfield', 'Okafor', 'Sutter', 'Langley', 'Pruitt'];
+
+const CUTSCENE = {
+  team(C) {
+    if (C.level === 'college' && C.col) { const t = COLLEGE_BY[C.col.abbr]; return { c1: t.c1, c2: t.c2, name: t.name, mascot: t.mascot, abbr: t.abbr }; }
+    return { c1: CBC.c1, c2: CBC.c2, name: 'CBC', mascot: 'Cadets', abbr: 'CBC' };
+  },
+  coachName(C) {
+    if (C.level !== 'college') return 'Coach Hollis';
+    if (!C.col.coach || C.col.coach.school !== C.col.abbr) C.col.coach = { school: C.col.abbr, pos: 'Coach ' + U.pick(COACH_LAST), hc: 'Coach ' + U.pick(COACH_FIRST) + ' ' + U.pick(COACH_LAST) };
+    return C.col.coach.pos;
+  },
+  // ---------------- scene art (SVG) ----------------
+  person(x, y, s, shirt, trim, o = {}) {
+    const skin = o.skin || '#8d5a3b';
+    return `<g transform="translate(${x},${y}) scale(${s})">
+      <ellipse cx="0" cy="118" rx="26" ry="5" fill="rgba(0,0,0,.35)"/>
+      <rect x="-15" y="60" width="12" height="56" rx="5" fill="${o.pants || '#2b2f3a'}"/><rect x="3" y="60" width="12" height="56" rx="5" fill="${o.pants || '#2b2f3a'}"/>
+      <path d="M-26 22 Q-28 8 -14 4 L14 4 Q28 8 26 22 L22 66 L-22 66 Z" fill="${shirt}"/>
+      ${o.num != null ? `<text x="0" y="46" text-anchor="middle" font-family="Oswald,Impact,sans-serif" font-weight="800" font-size="24" fill="${trim}">${o.num}</text>` : `<rect x="-3" y="6" width="6" height="18" fill="${trim}"/>`}
+      <rect x="-34" y="10" width="10" height="44" rx="5" fill="${shirt}" transform="rotate(${o.armL || 8} -29 12)"/><rect x="24" y="10" width="10" height="44" rx="5" fill="${shirt}" transform="rotate(${o.armR || -8} 29 12)"/>
+      <circle cx="0" cy="-10" r="15" fill="${skin}"/>
+      ${o.cap ? `<path d="M-16 -14 Q0 -32 16 -14 Z" fill="${o.cap}"/><rect x="2" y="-16" width="20" height="4" rx="2" fill="${o.cap}"/>` : `<path d="M-15 -14 Q0 -30 15 -14 Q8 -20 -15 -14Z" fill="#1d1612"/>`}
+      ${o.headset ? `<path d="M-16 -10 Q-18 -30 0 -28 Q18 -30 16 -10" stroke="#111" stroke-width="3" fill="none"/><rect x="-19" y="-14" width="6" height="10" rx="2" fill="#111"/>` : ''}
+    </g>`;
+  },
+  scene(kind, T, numCol) {
+    const c1 = T.c1, c2 = T.c2, me = this._me || 0, ply = (x, s) => this.person(x, 70, s, c1, c2 === '#ffffff' || RN.isLight(c2) ? c2 : '#fff', { num: me, pants: '#d8d8d8', armL: 4, armR: -4 });
+    const coach = (x) => this.person(x, 66, 1.05, c1, c2, { cap: c2 === '#ffffff' ? '#222' : c2, pants: '#c9b48a', headset: kind === 'field' });
+    const bg = {
+      office: `<rect width="640" height="220" fill="#3a3f4a"/><rect y="170" width="640" height="50" fill="#5a4636"/><rect x="40" y="30" width="190" height="110" fill="#f4f4f4" stroke="#999" stroke-width="4"/>
+        <text x="70" y="70" font-family="Comic Sans MS,cursive" font-size="22" fill="#1a3fbf">X   X    O</text><text x="80" y="110" font-family="Comic Sans MS,cursive" font-size="22" fill="#c21">O  →  X</text>
+        <rect x="430" y="30" width="160" height="90" fill="#8fb6d9"/><rect x="430" y="30" width="160" height="90" fill="none" stroke="#2a2a2a" stroke-width="6"/><rect x="300" y="150" width="260" height="22" fill="#6d4b31"/>
+        <rect x="260" y="40" width="110" height="40" fill="${c1}"/><text x="315" y="66" text-anchor="middle" font-family="Oswald,Impact" font-size="18" fill="${c2}">${T.abbr}</text>`,
+      presser: `<rect width="640" height="220" fill="${c1}"/>${Array.from({ length: 24 }, (_, i) => `<text x="${(i % 8) * 84 + 20}" y="${Math.floor(i / 8) * 60 + 40}" font-family="Oswald,Impact" font-size="20" fill="${c2}" opacity=".35">${T.abbr}</text>`).join('')}
+        <rect x="250" y="120" width="140" height="100" fill="#20242c"/><rect x="300" y="100" width="6" height="30" fill="#111"/><circle cx="303" cy="98" r="6" fill="#222"/>`,
+      field: `<rect width="640" height="220" fill="#7fb2e5"/><rect y="120" width="640" height="100" fill="#2f7a37"/>${[0, 1, 2, 3, 4, 5, 6].map((i) => `<rect x="${i * 100}" y="120" width="4" height="100" fill="#e9f2e9" opacity=".6"/>`).join('')}
+        <rect x="520" y="40" width="6" height="90" fill="#f5d000"/><rect x="490" y="80" width="66" height="5" fill="#f5d000"/><rect x="490" y="30" width="5" height="54" fill="#f5d000"/><rect x="551" y="30" width="5" height="54" fill="#f5d000"/>`,
+      locker: `<rect width="640" height="220" fill="#2a2e36"/>${Array.from({ length: 9 }, (_, i) => `<rect x="${i * 72 + 6}" y="20" width="64" height="150" fill="${i % 2 ? c1 : RN.shade(c1, -25)}" stroke="#111" stroke-width="3"/><text x="${i * 72 + 38}" y="60" text-anchor="middle" font-family="Oswald,Impact" font-size="16" fill="${c2}">${10 + i * 7}</text>`).join('')}<rect y="175" width="640" height="45" fill="#4b3a2a"/>`,
+      home: `<rect width="640" height="220" fill="#d9c7a7"/><rect y="170" width="640" height="50" fill="#7a5a3e"/><rect x="60" y="120" width="240" height="60" rx="12" fill="#5b6b80"/><rect x="420" y="40" width="130" height="90" fill="#9cc6e8" stroke="#fff" stroke-width="6"/><rect x="330" y="50" width="60" height="80" fill="${c1}"/>`,
+      campus: `<rect width="640" height="220" fill="#9fc5ea"/><rect y="150" width="640" height="70" fill="#3d8a46"/><rect x="40" y="60" width="220" height="100" fill="#b5653d"/><rect x="120" y="20" width="60" height="60" fill="#b5653d"/>${[0, 1, 2, 3].map((i) => `<rect x="${60 + i * 50}" y="90" width="20" height="30" fill="#e9e1d2"/>`).join('')}<circle cx="520" cy="110" r="45" fill="#2f6b34"/><rect x="514" y="130" width="12" height="40" fill="#5a3a20"/>`,
+    }[kind] || '';
+    const people = kind === 'office' ? coach(200) + ply(470, 1) : kind === 'presser' ? ply(320, 1.05) : kind === 'field' ? coach(170) + ply(330, 1) : kind === 'locker' ? ply(320, 1) : kind === 'home' ? this.person(150, 70, 0.95, '#6b7f99', '#fff', { pants: '#333' }) + this.person(230, 74, 0.9, '#a35d6a', '#fff', { pants: '#333' }) + ply(420, 1) : ply(330, 1);
+    return `<svg class="cs-art" viewBox="0 0 640 220" preserveAspectRatio="xMidYMid slice">${bg}${people}</svg>`;
+  },
+  kindFor(id) {
+    id = String(id || '');
+    if (/presser|media|paper|analyst|viral|heisman|scam|nil|agent|money/.test(id)) return 'presser';
+    if (/camp|7v7|squat|lift|extra|battle|kcamp|k_wind|de_coach|jugs|vision|hands|youth|switch|bye|scouts|weather/.test(id)) return 'field';
+    if (/family|dining|sleep|roommate|party|homecoming|tutor|homework|act|exam|econ/.test(id)) return /econ|exam|act|tutor|homework/.test(id) ? 'campus' : 'home';
+    if (/locker|trench|mentor|captain|rival|portal|hotseat|tutor_mate/.test(id)) return 'locker';
+    if (/film|ocfilm|latefilm|qb_keys|lunch|coach|intro|col_camp|col_newyear|arrive|transfer/.test(id)) return 'office';
+    return 'campus';
+  },
+  // ---------------- modal player ----------------
+  show(o, done) {
+    const C = CAREER.C, T = this.team(C); this._me = C.player.num;
+    const lines = o.lines || [], el = document.getElementById('modal');
+    el.innerHTML = `<div class="mbox cs"><div class="cs-stage">${this.scene(o.kind || 'office', T)}<div class="cs-title"><span>${U.esc(o.kicker || 'STORY')}</span><b>${o.title}</b></div></div>
+      <div class="cs-dialog"><div class="cs-who" id="csWho"></div><div class="cs-text" id="csText"></div><div class="cs-next" id="csNext">▶ click / Space</div></div><div class="choices" id="csCh"></div></div>`;
+    el.classList.remove('hidden');
+    let li = 0, typing = 0;
+    const who = el.querySelector('#csWho'), txt = el.querySelector('#csText'), ch = el.querySelector('#csCh'), nx = el.querySelector('#csNext');
+    const showChoices = () => { nx.style.display = 'none'; ch.innerHTML = (o.choices || [{ t: 'Continue', fx: () => { } }]).map((c, i) => `<button class="btn" data-c="${i}">${U.esc(c.t)}</button>`).join(''); };
+    const next = () => {
+      if (typing) { clearInterval(typing); typing = 0; txt.innerHTML = lines[li - 1].text; return; }
+      if (li >= lines.length) return showChoices();
+      const L = lines[li++]; who.textContent = L.who || ''; txt.innerHTML = '';
+      if (/</.test(L.text)) { txt.innerHTML = L.text; if (li >= lines.length) showChoices(); return; }
+      let i = 0; typing = setInterval(() => { i += 2; txt.textContent = L.text.slice(0, i); if (i >= L.text.length) { clearInterval(typing); typing = 0; if (li >= lines.length) showChoices(); } }, 16);
+    };
+    el.onclick = (e) => {
+      const b = e.target.closest('[data-c]');
+      if (b) { const c = (o.choices || [{ fx: () => { } }])[+b.dataset.c]; const r = c.fx && c.fx(); if (r) CAREER.news(o.title + ': ' + r); el.classList.add('hidden'); document.removeEventListener('keydown', key); CAREER.clampLife(); SAVE.autosave(C); done && done(); return; }
+      if (e.target.closest('.cs-dialog') || e.target.closest('.cs-stage')) next();
+    };
+    const key = (e) => { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); if (ch.innerHTML) return; next(); } };
+    document.addEventListener('keydown', key);
+    next();
+  },
+  // weekly position-coach meeting, driven by your real game
+  coachMeeting(C, info, done) {
+    const name = this.coachName(C), P = C.player, keys = POSITIONS[P.pos].key;
+    const weak = keys.slice().sort((a, b) => P.ratings[a] - P.ratings[b])[0];
+    const g = info.grade, L = [];
+    if (g == null) L.push({ who: name, text: `You didn't get on the field Saturday, ${P.first}. That's on both of us. Practice is your audition — win the scout-team reps.` });
+    else if (g >= 87) L.push({ who: name, text: `That's the best tape you've put out. ${info.line ? 'The film backs it up: ' + info.line + '.' : ''} Everybody in this building noticed.` });
+    else if (g >= 73) L.push({ who: name, text: `Solid day. Grade came back ${CAREER.letter(g)}. ${info.line ? info.line + '.' : ''} We left some plays on the field, though.` });
+    else L.push({ who: name, text: `Rough one. ${CAREER.letter(g)} on the grade sheet. ${info.mistake || 'Too many mental errors'} — that can't happen if you want to be on the field late in games.` });
+    L.push({ who: name, text: `This week I want ${ATTR_NAMES[weak].toLowerCase()} work. That's the gap between you and where you want to be.` });
+    if (C.level === 'college') L.push({ who: name, text: C.col.depth === 'Starter' ? `You're the starter. Keep stacking days — there's a kid behind you who wants it.` : `Depth chart says ${C.col.depth.toLowerCase()} right now, ${Math.abs(C.col.gap).toFixed(1)} behind. Trust gets earned in here and on the practice field.` });
+    if (info.next) L.push({ who: name, text: `Next up: ${info.next}. Film's on your iPad tonight.` });
+    this.show({ kind: 'office', kicker: 'POSITION MEETING', title: 'COACH MEETING · ' + name.toUpperCase(), lines: L, choices: [
+      { t: '"Yes, Coach. I\'m on it."', fx: () => { C.life.coachTrust += 2; C.player.ratings[weak] = Math.min(99, C.player.ratings[weak] + (U.chance(0.35) ? 1 : 0)); return 'Coach Trust +2'; } },
+      { t: '"Give me more reps."', fx: () => { if ((g || 0) >= 75) { C.life.coachTrust += 4; return 'He liked the hunger. Trust +4'; } C.life.coachTrust -= 2; return '"Earn them first." Trust −2'; } },
+      { t: '"Can we watch film together tonight?"', fx: () => { C.week.filmBoost = (C.week.filmBoost || 0) + 3; C.life.energy -= 3; C.life.coachTrust += 1; return '+3 AWR next game'; } },
+    ] }, done);
+  },
+  // ---------------- press releases ----------------
+  quote(g, who) {
+    if (g == null) return `"We'll get better this week," ${who} said.`;
+    if (g >= 87) return `"That's what we recruited — a guy who shows up when it matters," ${who} said.`;
+    if (g >= 73) return `"Good effort. We've got things to clean up on film," ${who} said.`;
+    return `"Not our best. We'll own it and respond," ${who} said.`;
+  },
+};
+
+// press-release news (kept alongside short notes)
+CAREER.release = function (head, body, quote, kind) {
+  const C = this.C; const dl = C.level === 'college' ? (COLLEGE_BY[C.col.abbr].name.toUpperCase()) : 'ST. LOUIS';
+  const when = C.level === 'college' ? C.calYear + ' · ' + (C.season.schedule[C.season.gi - 1] || C.season.schedule[C.season.gi] || {}).label : 'Fall 2026 · ' + ((C.season.schedule[Math.max(0, C.season.gi - 1)] || {}).label || '');
+  C.news.unshift({ kind: kind || 'release', head, body, quote, dl, when, w: C.season.gi });
+  if (C.news.length > 40) C.news.pop();
+};
+CAREER.newsHTML = function (n, max) {
+  return (this.C.news || []).slice(0, n).map((x) => x.kind ? `<div class="prel ${x.kind}"><div class="pr-top"><span>${x.kind === 'release' ? 'PRESS RELEASE' : x.kind === 'offer' ? 'RECRUITING WIRE' : 'TEAM NEWS'}</span><i>${U.esc(x.when || '')}</i></div><b>${x.head}</b><p><span class="dl">${U.esc(x.dl)} —</span> ${x.body}</p>${x.quote ? `<span class="qt">${x.quote}</span>` : ''}</div>` : `<div class="note">${x.t}</div>`).join('') || '<div class="dim">No news yet.</div>';
+};

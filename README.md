@@ -55,6 +55,14 @@ Home crowds get louder in rivalry games, the playoffs, on 3rd/4th down, after ho
 - **Saves:** format v2 with automatic, non-destructive migration of older saves.
 
 
+## v7: Accounts (required)
+- Players sign in with **email + password** (Firebase Authentication, project `road2glory-95ada`). Careers save to the player's account in **Cloud Firestore** (`users/{uid}/saves/{slot}`), so they work on any computer.
+- Security rules allow each signed-in player to read and write **only their own** documents. Everything else is locked.
+- **Existing saves are never changed.** Saves from before accounts (browser storage or `./saves` files) are only read. After signing in, players are offered a copy into their account, and can also copy one at a time from *Load / Manage Saves*. The originals stay where they were.
+- Autosave writes to the cloud at most once every 10 seconds, and immediately when the page is hidden or closed, to stay well inside Firestore's free daily quota.
+- **How many accounts exist**: Firebase console → road2glory → Authentication → Users. The `users` collection in Firestore also has one document per account.
+- The Firebase web SDK (v10.14.1) ships inside the game (`js/vendor/`), so nothing loads from a CDN. The web API key in `js/auth.js` is a public identifier by design. Access is enforced by the security rules.
+
 ## v6: Stage 3 (the NFL), NIL, tutorial and more
 - **Interactive tutorial**: offered when you start a career (replay any time from Save / Settings). The coach walks you through each control on a practice field and waits until you actually do it.
 - **New controls**: `B` calls for the ball before the throw (the QB comes your way more often and sometimes forces it), or calls for a lateral when you're the trailer. `Z` laterals or pitches to the teammate showing the green `Z ⟲` marker. AI ball carriers sometimes pitch to trailers too (often when the game is on the line). Laterals can be bobbled, picked off or land on the ground.
@@ -71,7 +79,7 @@ Home crowds get louder in rivalry games, the playoffs, on 3rd/4th down, after ho
 - **Rosters**: teams, divisions and uniforms are real. Your pro career starts around 2030, so today's real players won't be on those rosters, and teammates and opponents are generated.
 
 ## Uploading to GitHub Pages
-Use the `RoadToGlory_v6_github` folder. Everything is at the top level (no subfolders), so drag every file into your repo, replace the old ones, and commit.
+Use the `RoadToGlory_v7_github` folder. Everything is at the top level (no subfolders), so drag every file into your repo, replace the old ones, and commit.
 
 ## Known limitations (honest)
 - Pseudo-3D sprites, not true 3D models; cameras look down the field (no sideline-rotated view).

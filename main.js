@@ -2,6 +2,11 @@
 (async function main() {
   IN.init();
   await SAVE.init();
-  addEventListener('beforeunload', () => { if (SAVE._pending) SAVE.write('auto', SAVE._pending); });
-  CAREER.title();
+  const flush = () => { if (SAVE._pending || SAVE._retry) SAVE.flush(); };
+  addEventListener('beforeunload', flush); document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+  UI.render('<div class="title-screen"><div class="t-logo"><h1>ROAD TO<br>GLORY</h1><div class="t-sub">CONNECTING…</div></div></div>');
+  const u = await ACCOUNT.init();
+  if (ACCOUNT.err) return ACCOUNT.failScreen();
+  const enter = async () => { await ACCOUNT.offerImport(); CAREER.title(); };
+  if (u) enter(); else ACCOUNT.screen(enter);
 })();

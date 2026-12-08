@@ -1,9 +1,10 @@
 'use strict';
 // =====================================================================
 //  SAVE SYSTEM
-//  1) If launched with server.py -> saves are real JSON files in ./saves/
-//  2) Always mirrored to browser localStorage (works when opening index.html directly)
-//  3) Export / import a .json save file for backups or moving computers
+//  Careers save to your account (Cloud Firestore), cached in this browser per account.
+//  Older device saves (browser storage / ./saves files from server.py) are read-only here:
+//  they can be copied into an account but are never changed or deleted.
+//  Export / import a .json save file for backups.
 // =====================================================================
 const SAVE = {
   mode: 'local', SLOTS: ['auto', '1', '2', '3'], VERSION: 3, _t: 0, _pending: null,
@@ -25,43 +26,68 @@ const SAVE = {
     if (v < 3) d._migratedFrom = v;
     d._v = this.VERSION; return d;
   },
+  // ---- legacy (pre-account) saves on this device: READ-ONLY. Never written or deleted. ----
   key(slot) { return 'rtg_gridiron_' + slot; },
-  meta(C) {
-    const P = C.player;
-    return { name: P.first + ' ' + P.last, pos: P.pos, stars: P.stars, phase: C.phase, week: C.season ? C.season.gi : 0,
-      record: C.season ? C.season.w + '-' + C.season.l : '', school: C.signed ? C.signed.name : 'CBC' };
-  },
-  async write(slot, C) {
-    const data = Object.assign({}, C, { _v: this.VERSION, _savedAt: new Date().toISOString(), _meta: this.meta(C) });
-    const json = JSON.stringify(data);
-    try { localStorage.setItem(this.key(slot), json); } catch (e) { console.warn('local save failed', e); }
-    if (this.mode === 'disk') {
-      try { await fetch('api/save/' + slot, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: json }); }
-      catch (e) { console.warn('disk save failed', e); }
-    }
-    return true;
-  },
-  // debounced autosave (also writes the career's own slot)
-  autosave(C) {
-    this._pending = C; clearTimeout(this._t);
-    this._t = setTimeout(() => { const c = this._pending; this.write('auto', c); if (c.slot && c.slot !== 'auto') this.write(c.slot, c); }, 250);
-  },
-  async flush() { clearTimeout(this._t); if (this._pending) { await this.write('auto', this._pending); if (this._pending.slot) await this.write(this._pending.slot, this._pending); } },
-  async read(slot) {
+  async readLegacy(slot) {
     let disk = null, local = null;
     if (this.mode === 'disk') { try { const r = await fetch('api/save/' + slot, { cache: 'no-store' }); if (r.ok) disk = await r.json(); } catch (e) { } }
     try { const s = localStorage.getItem(this.key(slot)); if (s) local = JSON.parse(s); } catch (e) { }
     if (disk && local) return (disk._savedAt || '') >= (local._savedAt || '') ? disk : local;
     return disk || local;
   },
+  async listLegacy() { const out = []; for (const s of this.SLOTS) out.push({ slot: s, data: await this.readLegacy(s) }); return out; },
+  // copy device saves into the account (first matching empty slot); originals stay put
+  async importLegacy(list) {
+    const have = new Set((await this.list()).filter((s) => s.data).map((s) => s.slot)); let n = 0;
+    for (const s of list) {
+      const target = !have.has(s.slot) ? s.slot : ['1', '2', '3', 'auto'].find((x) => !have.has(x));
+      if (!target) break;
+      const d = JSON.parse(JSON.stringify(s.data)); d.slot = target === 'auto' ? '1' : target; d._importedFrom = 'device:' + s.slot;
+      if (await this.write(target, this.migrate(d))) { have.add(target); n++; }
+    }
+    return n;
+  },
+  meta(C) {
+    const P = C.player;
+    return { name: P.first + ' ' + P.last, pos: P.pos, stars: P.stars, phase: C.phase, week: C.season ? C.season.gi : 0,
+      record: C.season ? C.season.w + '-' + C.season.l : '', school: C.signed ? C.signed.name : 'CBC' };
+  },
+  // ---- account saves (Firestore users/{uid}/saves/{slot}) with a per-account browser cache ----
+  ckey(slot) { return 'rtg_acct_' + ACCOUNT.uid() + '_' + slot; },
+  async write(slot, C) {
+    if (!ACCOUNT.uid()) { console.warn('not signed in; save skipped'); return false; }
+    const data = Object.assign({}, C, { _v: this.VERSION, _savedAt: new Date().toISOString(), _meta: this.meta(C) });
+    const json = JSON.stringify(data);
+    try { localStorage.setItem(this.ckey(slot), json); } catch (e) { /* cache full: cloud copy still written */ }
+    if (json.length > 990000) { UI.toast('Save is too large for the cloud — export a backup from Save / Settings'); return false; }
+    try { await ACCOUNT.saves().doc(slot).set({ data: json, savedAt: data._savedAt, meta: data._meta, v: this.VERSION }); this.lastErr = null; return true; }
+    catch (e) { console.warn('cloud save failed', e); this.lastErr = e; if (!this._warned) { this._warned = true; UI.toast('Cloud save failed — will retry. Check your connection.'); } this._retry = C; return false; }
+  },
+  // throttled autosave: at most one cloud write every 10s (trailing), always to the career's own slot
+  autosave(C) {
+    this._pending = C; if (this._t) return;
+    const wait = Math.max(0, 10000 - (Date.now() - (this._lastW || 0)));
+    this._t = setTimeout(() => { this._t = 0; const c = this._pending; this._pending = null; if (!c) return; this._lastW = Date.now(); this.write(c.slot || '1', c); }, wait);
+  },
+  async flush() { clearTimeout(this._t); this._t = 0; const c = this._pending || this._retry; this._pending = null; this._retry = null; if (c) { this._lastW = Date.now(); await this.write(c.slot || '1', c); } },
+  async read(slot) {
+    if (!ACCOUNT.uid()) return null;
+    let cloud = null, cache = null;
+    try { const d = await ACCOUNT.saves().doc(slot).get(); if (d.exists) cloud = JSON.parse(d.data().data); } catch (e) { console.warn('cloud read failed', e); }
+    try { const s = localStorage.getItem(this.ckey(slot)); if (s) cache = JSON.parse(s); } catch (e) { }
+    if (cloud && cache) return (cloud._savedAt || '') >= (cache._savedAt || '') ? cloud : cache;
+    return cloud || cache;
+  },
   async list() {
-    const out = [];
-    for (const s of this.SLOTS) { const d = await this.read(s); out.push({ slot: s, data: d }); }
-    return out;
+    if (!ACCOUNT.uid()) return this.SLOTS.map((s) => ({ slot: s, data: null }));
+    const got = {};
+    try { const q = await ACCOUNT.saves().get(); q.forEach((d) => { try { got[d.id] = JSON.parse(d.data().data); } catch (e) { } }); }
+    catch (e) { console.warn('cloud list failed', e); }
+    return this.SLOTS.map((s) => { let c = null; try { const v = localStorage.getItem(this.ckey(s)); if (v) c = JSON.parse(v); } catch (e) { } const a = got[s]; return { slot: s, data: a && c ? ((a._savedAt || '') >= (c._savedAt || '') ? a : c) : a || c }; });
   },
   async remove(slot) {
-    localStorage.removeItem(this.key(slot));
-    if (this.mode === 'disk') { try { await fetch('api/save/' + slot, { method: 'DELETE' }); } catch (e) { } }
+    try { localStorage.removeItem(this.ckey(slot)); } catch (e) { }
+    try { await ACCOUNT.saves().doc(slot).delete(); } catch (e) { UI.toast('Could not delete from the cloud'); }
   },
   exportFile(C) {
     const data = Object.assign({}, C, { _v: this.VERSION, _savedAt: new Date().toISOString(), _meta: this.meta(C) });

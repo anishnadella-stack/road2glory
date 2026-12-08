@@ -80,8 +80,9 @@ const CAREER = {
         <button class="btn big ghost" id="tLoad">LOAD / MANAGE SAVES</button>
         <button class="btn big ghost" id="tCtrl">CONTROLS</button>
       </div>
-      <div class="t-foot">Saves: <b>${SAVE.mode === 'disk' ? 'files on disk (./saves)' : 'browser storage'}</b>${SAVE.mode === 'disk' ? '' : ' · run <code>python3 server.py</code> to save real files'}</div>
+      <div class="t-foot">Signed in as <b>${U.esc((ACCOUNT.user && ACCOUNT.user.email) || '')}</b> · saves go to your account · <a href="#" id="tOut">Sign out</a></div>
     </div>`);
+    document.getElementById('tOut').onclick = async (e) => { e.preventDefault(); await ACCOUNT.signOut(); ACCOUNT.screen(async () => { await ACCOUNT.offerImport(); this.title(); }); };
     const $ = (id) => document.getElementById(id);
     if (latest) $('tContinue').onclick = () => this.load(latest.data);
     $('tNew').onclick = () => this.create();
@@ -89,19 +90,22 @@ const CAREER = {
     $('tCtrl').onclick = () => UI.controlsModal();
   },
   async loadScreen() {
-    const saves = await SAVE.list();
+    const saves = await SAVE.list(), legacy = (await SAVE.listLegacy()).filter((s) => s.data && s.data.player);
     UI.render(`<div class="page"><div class="page-head"><h2>SAVES</h2><button class="btn ghost" id="back">Back</button></div>
       <div class="slots">${saves.map((s) => `<div class="slot"><div class="slot-n">${s.slot === 'auto' ? 'AUTOSAVE' : 'SLOT ' + s.slot}</div>
         ${s.data ? `<div class="slot-i"><b>${U.esc(s.data._meta.name)}</b> · ${s.data._meta.pos} · ${U.stars(s.data._meta.stars)}<br>${s.data._meta.phase} · ${s.data._meta.record} · ${new Date(s.data._savedAt).toLocaleString()}</div>
         <div class="row"><button class="btn" data-load="${s.slot}">Load</button><button class="btn ghost" data-del="${s.slot}">Delete</button></div>` : '<div class="slot-i dim">Empty</div>'}</div>`).join('')}</div>
       <div class="row"><button class="btn" id="imp">Import save file (.json)</button></div>
-      <p class="hint">Save location: ${SAVE.mode === 'disk' ? '<b>./saves/*.json</b> in the game folder (plus a browser copy)' : '<b>this browser\'s storage</b>. Start the game with <code>python3 server.py</code> to also write real files to ./saves/'}</p></div>`);
+      <p class="hint">Saves are stored in your account (<b>${U.esc((ACCOUNT.user && ACCOUNT.user.email) || '')}</b>) and follow you to any computer.</p>
+      ${legacy.length ? `<h3 style="margin-top:22px">SAVES ON THIS COMPUTER (NOT IN YOUR ACCOUNT)</h3><p class="dim">From before accounts existed. They stay on this computer untouched; copying puts a copy in your account.</p>
+      <div class="slots">${legacy.map((s) => `<div class="slot"><div class="slot-n">DEVICE · ${s.slot === 'auto' ? 'AUTOSAVE' : 'SLOT ' + s.slot}</div><div class="slot-i"><b>${U.esc(s.data._meta ? s.data._meta.name : s.data.player.first + ' ' + s.data.player.last)}</b> · ${s.data.player.pos}<br>${U.esc(s.data.phase || '')} · ${s.data._savedAt ? new Date(s.data._savedAt).toLocaleString() : ''}</div><div class="row"><button class="btn" data-copy="${s.slot}">Copy to my account</button></div></div>`).join('')}</div>` : ''}</div>`);
     document.getElementById('back').onclick = () => this.title();
     document.getElementById('imp').onclick = async () => { try { const d = await SAVE.importFile(); this.load(d); UI.toast('Save imported'); } catch (e) { UI.toast('Could not import that file'); } };
     UI.app().onclick = async (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.load) { const d = await SAVE.read(b.dataset.load); if (d) this.load(d); }
-      if (b.dataset.del && confirm('Delete this save?')) { await SAVE.remove(b.dataset.del); this.loadScreen(); }
+      if (b.dataset.copy) { const s = legacy.find((x) => x.slot === b.dataset.copy); const n = s ? await SAVE.importLegacy([s]) : 0; UI.toast(n ? 'Copied into your account' : 'No empty slot — delete an account save first'); this.loadScreen(); }
+      if (b.dataset.del) { UI.modal(`<div class="story"><div class="kicker">DELETE SAVE</div><h2>DELETE THIS CAREER FROM YOUR ACCOUNT?</h2><p>This can't be undone. Export a backup first if you might want it later.</p><div class="choices"><button class="btn" data-m="yes">Delete</button><button class="btn ghost" data-m="no">Cancel</button></div></div>`, async (m) => { UI.closeModal(); if (m === 'yes') { await SAVE.remove(b.dataset.del); } this.loadScreen(); }); }
     };
   },
   load(d) {
@@ -163,7 +167,7 @@ const CAREER = {
           const v = (id) => document.getElementById(id).value.trim();
           this.C = this.newCareer({ stars: st.stars, pos: st.pos, arch: st.arch, first: v('fFirst') || 'Player', last: v('fLast') || 'One', num: U.clamp(+v('fNum') || 0, 0, 99),
             height: v('fHt'), weight: U.clamp(+v('fWt') || P.wt, 150, 300), hometown: v('fHome'), difficulty: v('fDiff'), style: v('fStyle'), season: v('fSeason'), slot: v('fSlot') });
-          await SAVE.write(this.C.slot, this.C); await SAVE.write('auto', this.C);
+          await SAVE.write(this.C.slot, this.C);
           this.offerTutorial();
         };
       }
@@ -252,7 +256,7 @@ const CAREER = {
     if (d.act === 'resume') return this.playGame(true);
     if (d.act === 'sim') return this.simGame();
     if (d.act === 'signing') { C.phase = 'signing'; SAVE.autosave(C); return this.signingDay(); }
-    if (d.save) { SAVE.write(d.save, C).then(() => { if (d.save !== 'auto') C.slot = d.save; UI.toast('Saved to slot ' + d.save + (SAVE.mode === 'disk' ? ' (disk + browser)' : ' (browser)')); }); return; }
+    if (d.save) { SAVE.write(d.save, C).then(() => { if (d.save !== 'auto') C.slot = d.save; UI.toast('Saved to slot ' + d.save + ' in your account'); }); return; }
     if (d.act === 'export') return SAVE.exportFile(C);
     if (d.act === 'import') return SAVE.importFile().then((dd) => { this.load(dd); UI.toast('Imported'); }).catch(() => UI.toast('Import failed'));
     if (d.act === 'title') return SAVE.flush().then(() => this.title());
@@ -334,7 +338,7 @@ const CAREER = {
     const C = this.C;
     const pb = (k, v, n) => `<button class="btn sm ${PREFS.d[k] === v ? '' : 'ghost'}" data-pref="${k}:${v}">${n}</button>`;
     const opt = (k, v, n) => `<button class="btn sm ${C.settings[k] === v ? '' : 'ghost'}" data-set="${k}:${v}">${n}</button>`;
-    return `<div class="grid2"><div class="card"><h4>SAVE GAME</h4><p class="dim">Auto-saves after every snap, every week and every story choice. Save mode: <b>${SAVE.mode === 'disk' ? 'disk files (./saves) + browser' : 'browser storage'}</b>.</p>
+    return `<div class="grid2"><div class="card"><h4>SAVE GAME</h4><p class="dim">Auto-saves to your account (<b>${U.esc((ACCOUNT.user && ACCOUNT.user.email) || '')}</b>) as you play — at most every 10 seconds, and immediately when you leave.</p>
       <div class="row"><button class="btn" data-save="1">Save slot 1</button><button class="btn" data-save="2">Save slot 2</button><button class="btn" data-save="3">Save slot 3</button></div>
       <div class="row"><button class="btn ghost" data-act="export">Export save file</button><button class="btn ghost" data-act="import">Import save file</button></div>
       <div class="row"><button class="btn ghost" data-act="title">Save &amp; quit to title</button></div></div>

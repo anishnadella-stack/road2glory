@@ -6,7 +6,7 @@
 //  3) Export / import a .json save file for backups or moving computers
 // =====================================================================
 const SAVE = {
-  mode: 'local', SLOTS: ['auto', '1', '2', '3'], VERSION: 2, _t: 0, _pending: null,
+  mode: 'local', SLOTS: ['auto', '1', '2', '3'], VERSION: 3, _t: 0, _pending: null,
   async init() {
     if (location.protocol.startsWith('http')) {
       try { const r = await fetch('api/saves', { cache: 'no-store' }); if (r.ok) this.mode = 'disk'; } catch (e) { /* no server */ }
@@ -20,7 +20,9 @@ const SAVE = {
     d.news = (d.news || []).filter(Boolean); d.story = d.story || { queue: [], seen: {} }; d.story.queue = (d.story.queue || []).filter((q) => typeof q === 'string' || (q && q.pool));
     const M = d.currentMatch;
     if (M) { if (!M.weather) M.weather = { type: 'clear', temp: 65, night: true }; if (!M.to) M.to = { us: 3, them: 3 }; if (!M.usAbbr) Object.assign(M, { usAbbr: 'CBC', usName: CBC.name, usMascot: 'Cadets', usCol: [CBC.c1, CBC.c2], level: 'hs', qlen: 720, kickFrom: 40, tb: 20, role: 'starter' }); }
-    if (v < 2) d._migratedFrom = v;
+    if (d.level === 'college' && d.col) { if (d.col.cash == null) d.col.cash = 500; d.boosts = d.boosts || []; d.perks = d.perks || {}; d.owned = d.owned || {}; }
+    if (d.player && !Array.isArray(d.player.abilities)) d.player.abilities = [];
+    if (v < 3) d._migratedFrom = v;
     d._v = this.VERSION; return d;
   },
   key(slot) { return 'rtg_gridiron_' + slot; },

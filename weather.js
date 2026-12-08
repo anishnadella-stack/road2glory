@@ -12,13 +12,13 @@ const WEATHER = {
   },
   NORTH: ['OSU', 'MICH', 'PSU', 'IU', 'IOWA', 'NEB', 'WIS', 'ILL', 'MINN', 'MSU', 'PUR', 'NU', 'RUTG', 'MD', 'ND', 'KU', 'KSU', 'ISU', 'COLO', 'UTAH', 'BYU', 'WVU', 'CIN', 'PITT', 'SYR', 'BC', 'BSU', 'TOL', 'OHIO', 'NDSU', 'SDST', 'MONT', 'UNI', 'MIZ', 'MOST', 'SEMO', 'ILST', 'LOU', 'UK', 'WASH', 'ORE'],
   pick(level, week, homeAbbr) {
-    const north = level === 'hs' || this.NORTH.includes(homeAbbr); // St. Louis counts as north for snow odds
-    const late = level === 'hs' ? week >= 10 : week >= 9;
+    const north = level === 'hs' || (level === 'nfl' ? !!(NFL_BY[homeAbbr] && NFL_BY[homeAbbr].cold) : this.NORTH.includes(homeAbbr)); // St. Louis counts as north for snow odds
+    const late = level === 'hs' ? week >= 10 : level === 'nfl' ? week >= 11 : week >= 9;
     let p = { clear: 0.52, overcast: 0.25, rain: 0.17, fog: 0.04, snow: 0 };
     if (late) p = north ? { clear: 0.36, overcast: 0.28, rain: 0.17, fog: 0.04, snow: 0.15 } : { clear: 0.45, overcast: 0.3, rain: 0.2, fog: 0.04, snow: 0.01 };
     let r = Math.random(), type = 'clear';
     for (const k in p) { r -= p[k]; if (r <= 0) { type = k; break; } }
-    const base = level === 'hs' ? [84, 82, 78, 75, 72, 68, 64, 60, 56, 52, 48, 45, 42, 39, 36][Math.min(14, week)] : 82 - week * 3.2;
+    const base = level === 'hs' ? [84, 82, 78, 75, 72, 68, 64, 60, 56, 52, 48, 45, 42, 39, 36][Math.min(14, week)] : level === 'nfl' ? 80 - week * 2.6 : 82 - week * 3.2;
     let temp = Math.round(base + U.rand(-7, 7) - (north ? 3 : -4));
     if (type === 'snow') temp = Math.min(temp, U.randi(22, 33));
     if (type === 'rain') temp = Math.max(temp, 36);
@@ -26,7 +26,7 @@ const WEATHER = {
     return { type, temp, night };
   },
   mods(w) { const t = this.TYPES[(w && w.type) || 'clear']; return Object.assign({ type: (w && w.type) || 'clear', night: w && w.night }, t); },
-  label(w) { return w ? this.TYPES[w.type].label + ' · ' + w.temp + '°F' + (w.night ? ' · Night' : ' · Day') : ''; },
+  label(w) { return w ? (w.indoor ? 'Indoors (roof closed) · 72°F' : this.TYPES[w.type].label + ' · ' + w.temp + '°F') + (w.night ? ' · Night' : ' · Day') : ''; },
 
   // ---------------- visuals (called from the renderer) ----------------
   parts: [], lastType: null,

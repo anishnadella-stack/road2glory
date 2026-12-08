@@ -278,6 +278,8 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     if (S.pass && S.pass.thrower === p && S.t - S.pass.t0 < 0.28) throwArm = 1; // release & follow-through
     if (S.ball.st === 'air' && S.pass && !S.pass.away && p.slot !== 'QB') { const L = S.pass.land, tl = S.pass.t0 + S.pass.T - S.t; if (tl < 0.7 && Math.hypot(L.x - p.x, L.y - p.y) < 2.6) armsUp = 1; }
     if (S.ball.holder === p && S.ball.st === 'held' && p.slot !== 'QB') tuck = 1;
+    const waving = (p.isUser && S.callBall != null && S.t - S.callBall < 1.2 && !S.thrown) || (p.trailer && S.phase === 'live' && S.carrier && S.carrier.team === p.team && (p.isUser ? S.callLat != null && S.t - S.callLat < 1.5 : Math.sin(S.t * 6 + p.num) > 0.2));
+    if (waving) armsUp = 1;
     if (p.z > 0.1) { tuck = Math.max(tuck, 0.5); crouch = 0.2; }
     const hipY = s.y - (0.98 - crouch * 0.42) * k * H / 2.03, shY = s.y - (1.62 - crouch * 0.72) * k * H / 2.03;
     const lean = U.clamp(p.vy * this.cam.dir * 0.022, -0.2, 0.2), hx = s.x + lean * k * 0.6, sx = s.x + lean * k * 1.6;
@@ -312,9 +314,11 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     if (k > 5) {
       const fs = Math.max(7, (0.5 + wf * 0.06) * k);
       g.font = `900 ${fs}px Oswald, 'Arial Black', Impact, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-      const ny = (hipY + shY) / 2 - 0.02 * k;
+      const plate = away && k > 11 && p.name, ny = (hipY + shY) / 2 + (plate ? 0.05 * k : -0.02 * k);
+      if (plate) g.font = `900 ${fs * 0.86}px Oswald, 'Arial Black', Impact, sans-serif`;
       g.lineWidth = Math.max(1, fs * 0.12); g.strokeStyle = this.isLight(U_.num) ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.65)';
       g.strokeText(String(p.num), sx, ny); g.fillStyle = U_.num; g.fillText(String(p.num), sx, ny);
+      if (plate) { const nm = p.name.toUpperCase(), nf = Math.max(6, Math.min(0.13 * k, padW * 1.5 / Math.max(4, nm.length) * 1.6)); g.font = `800 ${nf}px Oswald, 'Arial Narrow', sans-serif`; g.lineWidth = Math.max(1, nf * 0.12); const ty = ny - fs * 0.5 - nf * 0.55; g.strokeText(nm, sx, ty); g.fillText(nm, sx, ty); }
       if (k > 14) { g.font = `800 ${fs * 0.32}px Oswald, Impact, sans-serif`; g.fillText(String(p.num), sx - padW * 0.72, shY + 0.1 * k); g.fillText(String(p.num), sx + padW * 0.72, shY + 0.1 * k); }
     }
     // arms (short sleeves w/ stripes, skin, gloves) with action poses
@@ -352,6 +356,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? 0.08 * k : 0.19 * k; g.lineTo(s.x + Math.cos(a) * rr, sh + Math.sin(a) * rr); }
       g.closePath(); g.fill();
     }
+    if (p.trailer && S.phase === 'live' && S.carrier && S.carrier.team === p.team && S.carrier.isUser && k > 3) { g.fillStyle = 'rgba(61,220,132,0.95)'; g.font = `800 ${Math.max(9, 0.3 * k)}px Oswald, sans-serif`; g.textAlign = 'center'; g.fillText('Z ⟲', s.x, shY - 0.78 * k); }
     if (p.blitzTell && S.phase === 'pre' && this.showBlitz && k > 3) { g.fillStyle = 'rgba(255,77,109,0.9)'; g.font = `800 ${Math.max(9, 0.32 * k)}px Oswald, sans-serif`; g.textAlign = 'center'; g.fillText('⚠', s.x, shY - 0.75 * k); }
     if (p.turbo && sp > p.maxSpd * 0.9 && k > 4) { g.strokeStyle = 'rgba(255,210,63,0.55)'; g.lineWidth = 2; for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(s.x - 0.5 * k, shY + (0.3 + i * 0.3) * k); g.lineTo(s.x - 0.9 * k, shY + (0.3 + i * 0.3) * k); g.stroke(); } }
   },
@@ -483,11 +488,36 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     }
   },
   ballShadow(b) { const s = this.proj(b.x, b.y, 0); if (!s || b.st === 'held') return; const g = this.g; g.fillStyle = 'rgba(0,0,0,0.38)'; g.beginPath(); g.ellipse(s.x, s.y, 0.2 * s.s, 0.06 * s.s, 0, 0, Math.PI * 2); g.fill(); },
+  // the football: tight spirals in flight (nose follows the screen-space velocity, laces roll with the spin),
+  // a wobble on inaccurate throws, end-over-end on kicks, flat tumbling when loose
   drawBall(b, S) {
     const s = this.proj(b.x, b.y, b.z); if (!s) return; const g = this.g, k = Math.max(s.s, 6);
-    g.save(); g.translate(s.x, s.y); g.rotate(b.st === 'air' ? Math.atan2(-b.vz, Math.abs(b.vx) + 0.1) * 0.6 : b.spin % 6.28);
-    g.fillStyle = '#7a3b12'; g.beginPath(); g.ellipse(0, 0, 0.19 * k, 0.11 * k, 0, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = '#fff'; g.lineWidth = Math.max(1, 0.025 * k); g.beginPath(); g.moveTo(-0.07 * k, 0); g.lineTo(0.07 * k, 0); g.stroke();
+    const flying = b.st === 'air' || b.st === 'lat';
+    let ang = b.spin % 6.28, len = 0.19, wid = 0.115;
+    if (flying || b.st === 'kick') {
+      const s2 = this.proj(b.x + b.vx * 0.04, b.y + b.vy * 0.04, b.z + b.vz * 0.04);
+      if (s2) ang = Math.atan2(s2.y - s.y, s2.x - s.x);
+      if (b.st === 'kick') { const tumble = Math.abs(Math.cos(b.spin * 0.35)); len = 0.11 + 0.08 * tumble; }
+      else if (b.wobble) ang += Math.sin(b.spin * 0.45) * 0.5 * b.wobble;
+      if (flying) { // motion ghosts
+        for (let i = 2; i >= 1; i--) { const sg = this.proj(b.x - b.vx * 0.018 * i, b.y - b.vy * 0.018 * i, b.z - b.vz * 0.018 * i); if (!sg) continue; g.fillStyle = `rgba(122,59,18,${0.14 / i})`; g.beginPath(); g.ellipse(sg.x, sg.y, len * k, wid * k * 0.9, ang, 0, 6.283); g.fill(); }
+      }
+    }
+    g.save(); g.translate(s.x, s.y); g.rotate(ang);
+    const gr = g.createLinearGradient(0, -wid * k, 0, wid * k); gr.addColorStop(0, '#a5582a'); gr.addColorStop(0.45, '#7a3b12'); gr.addColorStop(1, '#4a2108');
+    g.fillStyle = gr; g.beginPath(); g.ellipse(0, 0, len * k, wid * k, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = Math.max(0.8, 0.012 * k); g.stroke();
+    // college/HS balls carry white stripes near the tips; NFL balls don't
+    if (k > 9 && S && S.setup && S.setup.level !== 'nfl') { g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = Math.max(1, 0.02 * k); for (const sx of [-0.12, 0.12]) { g.beginPath(); g.ellipse(sx * k, 0, 0.012 * k, wid * k * 0.78, 0, 0, 6.283); g.stroke(); } }
+    // laces roll around the long axis: visible on the top half of each rotation
+    const roll = Math.sin(flying ? b.spin * 1.4 : b.spin), vis = (roll + 1) / 2, ly = -wid * k * 0.55 * Math.cos(flying ? b.spin * 1.4 : b.spin);
+    if (vis > 0.25) {
+      g.globalAlpha = Math.min(1, vis * 1.3); g.strokeStyle = '#fff'; g.lineWidth = Math.max(1, 0.022 * k);
+      g.beginPath(); g.moveTo(-0.07 * k, ly); g.lineTo(0.07 * k, ly); g.stroke();
+      if (k > 10) for (let i = -3; i <= 3; i++) { g.beginPath(); g.moveTo(i * 0.02 * k, ly - 0.018 * k); g.lineTo(i * 0.02 * k, ly + 0.018 * k); g.stroke(); }
+      g.globalAlpha = 1;
+    }
+    g.fillStyle = 'rgba(255,255,255,0.2)'; g.beginPath(); g.ellipse(-0.04 * k, -wid * k * 0.45, len * k * 0.5, wid * k * 0.22, 0, 0, 6.283); g.fill();
     g.restore();
   },
   hud(S) {

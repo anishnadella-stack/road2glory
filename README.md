@@ -54,9 +54,29 @@ Home crowds get louder in rivalry games, the playoffs, on 3rd/4th down, after ho
 - **Story:** weekly position-coach meetings and story beats as illustrated cutscenes; news is press releases (recaps, offers, commits, signing, depth chart, awards, declaring).
 - **Saves:** format v2 with automatic, non-destructive migration of older saves.
 
+
+## v6: Stage 3 (the NFL), NIL, tutorial and more
+- **Interactive tutorial**: offered when you start a career (replay any time from Save / Settings). The coach walks you through each control on a practice field and waits until you actually do it.
+- **New controls**: `B` calls for the ball before the throw (the QB comes your way more often and sometimes forces it), or calls for a lateral when you're the trailer. `Z` laterals or pitches to the teammate showing the green `Z ⟲` marker. AI ball carriers sometimes pitch to trailers too (often when the game is on the line). Laterals can be bobbled, picked off or land on the ground.
+- **Look**: tight spirals with rolling laces (bad throws wobble, kicks tumble end over end), striped college/HS balls versus plain NFL balls, and player names on the jersey backs.
+- **Decisions that change your player**: bulk up or lean out, learn new abilities (or unlock them in the ability tree with SP), technique overhauls, archetype switches. "Extra reps" choices and the weekly **Extra reps** button open an arcade drill for your position. Skipping film costs coach trust. Real public events include the All-American Bowl, conference media days, the Senior Bowl, the Rookie Premiere, Hard Knocks, Crucial Catch, Salute to Service and My Cause My Cleats.
+- **College NIL & money**: pick sponsorship deals (local → regional → national as your brand grows), get a school revenue-share deal once you earn a role, and pay weekly living costs with ~25% set aside for taxes. Spend it on boosts, upgrades and life items, or invest it so it carries into the NFL. Money is tight as a freshman backup and opens up later.
+- **Stage 3 — NFL**:
+  - Combine drills as minigames (40, bench, vertical, broad, 3-cone, position drill), team interviews, then an animated draft night with the phone call and the podium announcement.
+  - Rookie-scale contract, with a fifth-year option for first-rounders.
+  - All 32 real teams and divisions. A 17-game, 18-week schedule built from the NFL scheduling formula (byes in weeks 5–14), with Thanksgiving, Thursday, Sunday and Monday night games and International Series games. Indoor stadiums play with the roof closed.
+  - 7-team playoffs per conference and the Super Bowl. NFL Honors (Pro Bowl, All-Pro, MVP, OPOY/DPOY, ROY, Walter Payton Man of the Year).
+  - Injuries, aging and regression by position, extensions, the franchise tag, free agency and releases. Endorsements and a shop with temporary boosts and permanent upgrades. Retirement, plus a Hall of Fame meter.
+- **Money facts used**: 2026 salary cap $301.2M; 2026 rookie minimum $885K ($930K in 2027); No. 1 pick about $57.3M over 4 years; NFL touchbacks at the 35. Later seasons are **projected** (cap +5.5%/yr) and labelled that way in the game.
+- **Rosters**: teams, divisions and uniforms are real. Your pro career starts around 2030, so today's real players won't be on those rosters, and teammates and opponents are generated.
+
+## Uploading to GitHub Pages
+Use the `RoadToGlory_v6_github` folder. Everything is at the top level (no subfolders), so drag every file into your repo, replace the old ones, and commit.
+
 ## Known limitations (honest)
 - Pseudo-3D sprites, not true 3D models; cameras look down the field (no sideline-rotated view).
 - No control remapping yet; no 2-point conversions; overtime is simulated.
+- Real current NFL player rosters aren't included (see Rosters above). Trades happen through free agency or a trade request, not mid-season.
 - RPO is an approximation (pre-set give/keep read), no protection slides or pre-snap motion.
 - Venue names/capacities aren't modeled — stadiums are generic by level.
 

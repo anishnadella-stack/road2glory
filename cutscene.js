@@ -9,10 +9,12 @@ const COACH_LAST = ['Hollis', 'Kessler', 'Morrow', 'Delgado', 'Brandt', 'Whitfie
 
 const CUTSCENE = {
   team(C) {
+    if (C.level === 'nfl' && C.pro && C.pro.team) { const t = NFL_BY[C.pro.team]; return { c1: t.c1, c2: t.c2, name: t.city, mascot: t.name, abbr: t.abbr }; }
     if (C.level === 'college' && C.col) { const t = COLLEGE_BY[C.col.abbr]; return { c1: t.c1, c2: t.c2, name: t.name, mascot: t.mascot, abbr: t.abbr }; }
     return { c1: CBC.c1, c2: CBC.c2, name: 'CBC', mascot: 'Cadets', abbr: 'CBC' };
   },
   coachName(C) {
+    if (C.level === 'nfl') { if (!C.pro.coach || C.pro.coach.team !== C.pro.team) C.pro.coach = { team: C.pro.team, pos: 'Coach ' + U.pick(COACH_LAST), hc: 'Coach ' + U.pick(COACH_FIRST) + ' ' + U.pick(COACH_LAST) }; return C.pro.coach.pos; }
     if (C.level !== 'college') return 'Coach Hollis';
     if (!C.col.coach || C.col.coach.school !== C.col.abbr) C.col.coach = { school: C.col.abbr, pos: 'Coach ' + U.pick(COACH_LAST), hc: 'Coach ' + U.pick(COACH_FIRST) + ' ' + U.pick(COACH_LAST) };
     return C.col.coach.pos;
@@ -45,9 +47,13 @@ const CUTSCENE = {
         <rect x="520" y="40" width="6" height="90" fill="#f5d000"/><rect x="490" y="80" width="66" height="5" fill="#f5d000"/><rect x="490" y="30" width="5" height="54" fill="#f5d000"/><rect x="551" y="30" width="5" height="54" fill="#f5d000"/>`,
       locker: `<rect width="640" height="220" fill="#2a2e36"/>${Array.from({ length: 9 }, (_, i) => `<rect x="${i * 72 + 6}" y="20" width="64" height="150" fill="${i % 2 ? c1 : RN.shade(c1, -25)}" stroke="#111" stroke-width="3"/><text x="${i * 72 + 38}" y="60" text-anchor="middle" font-family="Oswald,Impact" font-size="16" fill="${c2}">${10 + i * 7}</text>`).join('')}<rect y="175" width="640" height="45" fill="#4b3a2a"/>`,
       home: `<rect width="640" height="220" fill="#d9c7a7"/><rect y="170" width="640" height="50" fill="#7a5a3e"/><rect x="60" y="120" width="240" height="60" rx="12" fill="#5b6b80"/><rect x="420" y="40" width="130" height="90" fill="#9cc6e8" stroke="#fff" stroke-width="6"/><rect x="330" y="50" width="60" height="80" fill="${c1}"/>`,
+      draft: `<rect width="640" height="220" fill="#0a0f1e"/>${Array.from({ length: 14 }, (_, i) => `<rect x="${i * 48}" y="0" width="40" height="150" fill="${i % 2 ? c1 : '#13203d'}" opacity=".55"/>`).join('')}<rect y="150" width="640" height="70" fill="#1a2238"/><text x="320" y="60" text-anchor="middle" font-family="Oswald,Impact" font-size="40" fill="#fff" opacity=".9">DRAFT</text>
+        <rect x="270" y="118" width="100" height="102" fill="#2b2f3a"/><rect x="270" y="118" width="100" height="16" fill="${c1}"/>`,
+      combine: `<rect width="640" height="220" fill="#1c2534"/><rect y="140" width="640" height="80" fill="#2f6b3a"/>${[0, 1, 2, 3, 4, 5].map((i) => `<rect x="${60 + i * 100}" y="140" width="3" height="80" fill="#e9f2e9" opacity=".6"/>`).join('')}<rect x="40" y="20" width="560" height="40" fill="#0b1220"/><text x="320" y="48" text-anchor="middle" font-family="Oswald,Impact" font-size="22" fill="#ffd23f">SCOUTING COMBINE · 40 · BENCH · VERTICAL · BROAD · 3-CONE</text>`,
       campus: `<rect width="640" height="220" fill="#9fc5ea"/><rect y="150" width="640" height="70" fill="#3d8a46"/><rect x="40" y="60" width="220" height="100" fill="#b5653d"/><rect x="120" y="20" width="60" height="60" fill="#b5653d"/>${[0, 1, 2, 3].map((i) => `<rect x="${60 + i * 50}" y="90" width="20" height="30" fill="#e9e1d2"/>`).join('')}<circle cx="520" cy="110" r="45" fill="#2f6b34"/><rect x="514" y="130" width="12" height="40" fill="#5a3a20"/>`,
     }[kind] || '';
-    const people = kind === 'office' ? coach(200) + ply(470, 1) : kind === 'presser' ? ply(320, 1.05) : kind === 'field' ? coach(170) + ply(330, 1) : kind === 'locker' ? ply(320, 1) : kind === 'home' ? this.person(150, 70, 0.95, '#6b7f99', '#fff', { pants: '#333' }) + this.person(230, 74, 0.9, '#a35d6a', '#fff', { pants: '#333' }) + ply(420, 1) : ply(330, 1);
+    const suit = (x) => this.person(x, 66, 1.0, '#1b2233', '#c9ccd4', { pants: '#1b2233' });
+    const people = kind === 'draft' ? suit(320) + ply(480, 1) : kind === 'combine' ? ply(320, 1) + this.person(150, 70, 0.95, '#2b3b62', '#fff', { cap: '#111', pants: '#333' }) : kind === 'office' ? coach(200) + ply(470, 1) : kind === 'presser' ? ply(320, 1.05) : kind === 'field' ? coach(170) + ply(330, 1) : kind === 'locker' ? ply(320, 1) : kind === 'home' ? this.person(150, 70, 0.95, '#6b7f99', '#fff', { pants: '#333' }) + this.person(230, 74, 0.9, '#a35d6a', '#fff', { pants: '#333' }) + ply(420, 1) : ply(330, 1);
     return `<svg class="cs-art" viewBox="0 0 640 220" preserveAspectRatio="xMidYMid slice">${bg}${people}</svg>`;
   },
   kindFor(id) {
@@ -61,7 +67,7 @@ const CUTSCENE = {
   },
   // ---------------- modal player ----------------
   show(o, done) {
-    const C = CAREER.C, T = this.team(C); this._me = C.player.num;
+    const C = CAREER.C, T = o.team || this.team(C); this._me = C.player.num;
     const lines = o.lines || [], el = document.getElementById('modal');
     el.innerHTML = `<div class="mbox cs"><div class="cs-stage">${this.scene(o.kind || 'office', T)}<div class="cs-title"><span>${U.esc(o.kicker || 'STORY')}</span><b>${o.title}</b></div></div>
       <div class="cs-dialog"><div class="cs-who" id="csWho"></div><div class="cs-text" id="csText"></div><div class="cs-next" id="csNext">▶ click / Space</div></div><div class="choices" id="csCh"></div></div>`;
@@ -78,7 +84,12 @@ const CUTSCENE = {
     };
     el.onclick = (e) => {
       const b = e.target.closest('[data-c]');
-      if (b) { const c = (o.choices || [{ fx: () => { } }])[+b.dataset.c]; const r = c.fx && c.fx(); if (r) CAREER.news(o.title + ': ' + r); el.classList.add('hidden'); document.removeEventListener('keydown', key); CAREER.clampLife(); SAVE.autosave(C); done && done(); return; }
+      if (b) {
+        const c = (o.choices || [{ fx: () => { } }])[+b.dataset.c];
+        const finish = (r) => { if (r) CAREER.news(o.title + ': ' + r); el.classList.add('hidden'); document.removeEventListener('keydown', key); CAREER.clampLife(); SAVE.autosave(C); done && done(); };
+        if (c.arcade) { document.removeEventListener('keydown', key); el.classList.add('hidden'); ARCADE.practice(C, (score) => finish(c.fx && c.fx(score)), typeof c.arcade === 'string' ? c.arcade : 'EXTRA REPS'); return; }
+        finish(c.fx && c.fx()); return;
+      }
       if (e.target.closest('.cs-dialog') || e.target.closest('.cs-stage')) next();
     };
     const key = (e) => { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); if (ch.innerHTML) return; next(); } };
@@ -95,7 +106,8 @@ const CUTSCENE = {
     else if (g >= 73) L.push({ who: name, text: `Solid day. Grade came back ${CAREER.letter(g)}. ${info.line ? info.line + '.' : ''} We left some plays on the field, though.` });
     else L.push({ who: name, text: `Rough one. ${CAREER.letter(g)} on the grade sheet. ${info.mistake || 'Too many mental errors'} — that can't happen if you want to be on the field late in games.` });
     L.push({ who: name, text: `This week I want ${ATTR_NAMES[weak].toLowerCase()} work. That's the gap between you and where you want to be.` });
-    if (C.level === 'college') L.push({ who: name, text: C.col.depth === 'Starter' ? `You're the starter. Keep stacking days — there's a kid behind you who wants it.` : `Depth chart says ${C.col.depth.toLowerCase()} right now, ${Math.abs(C.col.gap).toFixed(1)} behind. Trust gets earned in here and on the practice field.` });
+    if (C.level === 'nfl') L.push({ who: name, text: C.pro.depth === 'Starter' ? `You're our starter. In this league, the guy behind you is always a phone call away — stay sharp.` : `You're ${C.pro.depth.toLowerCase()} right now. Reps in practice decide who plays Sunday.` });
+    else if (C.level === 'college') L.push({ who: name, text: C.col.depth === 'Starter' ? `You're the starter. Keep stacking days — there's a kid behind you who wants it.` : `Depth chart says ${C.col.depth.toLowerCase()} right now, ${Math.abs(C.col.gap).toFixed(1)} behind. Trust gets earned in here and on the practice field.` });
     if (info.next) L.push({ who: name, text: `Next up: ${info.next}. Film's on your iPad tonight.` });
     this.show({ kind: 'office', kicker: 'POSITION MEETING', title: 'COACH MEETING · ' + name.toUpperCase(), lines: L, choices: [
       { t: '"Yes, Coach. I\'m on it."', fx: () => { C.life.coachTrust += 2; C.player.ratings[weak] = Math.min(99, C.player.ratings[weak] + (U.chance(0.35) ? 1 : 0)); return 'Coach Trust +2'; } },
@@ -114,8 +126,8 @@ const CUTSCENE = {
 
 // press-release news (kept alongside short notes)
 CAREER.release = function (head, body, quote, kind) {
-  const C = this.C; const dl = C.level === 'college' ? (COLLEGE_BY[C.col.abbr].name.toUpperCase()) : 'ST. LOUIS';
-  const when = C.level === 'college' ? C.calYear + ' · ' + (C.season.schedule[C.season.gi - 1] || C.season.schedule[C.season.gi] || {}).label : 'Fall 2026 · ' + ((C.season.schedule[Math.max(0, C.season.gi - 1)] || {}).label || '');
+  const C = this.C; const dl = C.level === 'nfl' && C.pro && C.pro.team ? NFL_BY[C.pro.team].city.toUpperCase() : C.level === 'nfl' ? 'NFL' : C.level === 'college' ? (COLLEGE_BY[C.col.abbr].name.toUpperCase()) : 'ST. LOUIS';
+  const when = C.level === 'nfl' ? (C.calYear || '') + ' · ' + (C.season && C.season.kind === 'nfl' ? ((C.season.schedule[C.season.gi - 1] || C.season.schedule[C.season.gi]) || {}).label || '' : 'Offseason') : C.level === 'college' ? C.calYear + ' · ' + (C.season.schedule[C.season.gi - 1] || C.season.schedule[C.season.gi] || {}).label : 'Fall 2026 · ' + ((C.season.schedule[Math.max(0, C.season.gi - 1)] || {}).label || '');
   C.news.unshift({ kind: kind || 'release', head, body, quote, dl, when, w: C.season.gi });
   if (C.news.length > 40) C.news.pop();
 };

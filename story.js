@@ -9,7 +9,7 @@ const FX = {
   attr(C, k, v) { C.player.ratings[k] = U.clamp((C.player.ratings[k] || 50) + v, 25, 99); },
   film(C, v) { C.week.filmBoost = (C.week.filmBoost || 0) + v; },
   chem(C, v) { if (C.col) C.col.chem = U.clamp((C.col.chem || 50) + v, 0, 100); },
-  nil(C, v) { if (C.col) { C.col.nil = (C.col.nil || 0) + v; } },
+  nil(C, v) { if (C.col) { if (v > 0) C.col.nil = (C.col.nil || 0) + v; C.col.cash = (C.col.cash || 0) + (v > 0 ? v * (1 - NIL_TAX) : v); } },
   school(C, abbr, v) { const s = C.recruit && C.recruit.schools[abbr]; if (s) s.interest = U.clamp(s.interest + v, 0, 100); },
   posAttr(C) { const k = POSITIONS[C.player.pos].key; return k[U.randi(0, Math.min(5, k.length - 1))]; },
   money(v) { return '$' + v.toLocaleString(); },
@@ -27,7 +27,7 @@ const STORY_POOL = [
   { id: 'hs_hudl', lvl: 'hs', t: 'HIGHLIGHT TAPE', b: () => 'Your Hudl highlight tape is three weeks old. A cleaner cut with your best senior snaps up front could reach more coaching staffs.',
     c: [{ t: 'Spend Sunday editing it', fx: (C) => { CAREER.bumpAll(3); FX.life(C, 'energy', -4); return 'All schools +3 interest'; } }, { t: 'Let the games speak', fx: (C) => { FX.life(C, 'energy', 4); return 'Energy +4'; } }] },
   { id: 'hs_extra', lvl: 'hs', t: 'STAY AFTER PRACTICE?', b: () => 'Your position coach offers 30 extra minutes on footwork every day this week.',
-    c: [{ t: 'Every day', fx: (C) => { FX.sp(C, 3); FX.life(C, 'energy', -8); FX.life(C, 'coachTrust', 3); return '+3 SP, Coach Trust +3'; } }, { t: 'Two days', fx: (C) => { FX.sp(C, 1); return '+1 SP'; } }, { t: 'Pass — body needs rest', fx: (C) => { FX.life(C, 'energy', 6); return 'Energy +6'; } }] },
+    c: [{ t: 'Every day (play the drill)', arcade: 'EXTRA REPS', fx: (C, X, sc) => { FX.life(C, 'energy', -4); return sc >= 70 ? 'The coach is impressed.' : 'Work to do.'; } }, { t: 'Two days', fx: (C) => { FX.sp(C, 1); return '+1 SP'; } }, { t: 'Pass — body needs rest', fx: (C) => { FX.life(C, 'energy', 6); return 'Energy +6'; } }] },
   { id: 'hs_party', lvl: 'hs', t: 'FRIDAY NIGHT PARTY', b: () => 'After the game, half the senior class is heading to a party in Chesterfield.',
     c: [{ t: 'Go for a bit', fx: (C) => { if (U.chance(0.25)) { FX.life(C, 'coachTrust', -8); FX.life(C, 'brand', -4); return 'A photo of you got around. Coach Trust −8'; } FX.life(C, 'brand', 3); FX.life(C, 'energy', -5); return 'Fun night. Brand +3'; } }, { t: 'Head home', fx: (C) => { FX.life(C, 'energy', 6); return 'Energy +6'; } }] },
   { id: 'hs_ankle', lvl: 'hs', t: 'TWEAKED ANKLE', b: () => 'You rolled your ankle in Tuesday practice. The trainer says it is mild.',
@@ -75,10 +75,10 @@ const STORY_POOL = [
 
   // ---------------- COLLEGE ----------------
   { id: 'c_battle', lvl: 'col', t: 'POSITION BATTLE', b: (C) => `The depth chart at ${C.player.pos} is still open. The staff is charting every rep.`,
-    c: [{ t: 'Take every extra rep', fx: (C) => { FX.life(C, 'coachTrust', 6); FX.life(C, 'energy', -8); return 'Coach Trust +6'; } }, { t: 'Save your legs', fx: (C) => { FX.life(C, 'energy', 8); return 'Energy +8'; } }] },
-  { id: 'c_nil_local', lvl: 'col', setup: (C) => ({ v: Math.round((3000 + C.life.brand * 400) / 500) * 500 }), t: 'NIL: LOCAL DEALERSHIP', b: (C, X) => `A dealership near campus offers ${FX.money(X.v)} to appear in two social posts and sign autographs on a Saturday.`,
+    c: [{ t: 'Take every extra rep (play the drill)', arcade: 'POSITION BATTLE', fx: (C, X, sc) => { if (sc >= 70) { FX.life(C, 'coachTrust', 4); return 'You won the day. Trust +4'; } return 'The other guy had the better day.'; } }, { t: 'Save your legs', fx: (C) => { FX.life(C, 'energy', 8); return 'Energy +8'; } }] },
+  { id: 'c_nil_local', lvl: 'col', setup: (C) => ({ v: Math.round((250 + C.life.brand * 22 + (C.col && C.col.depth === 'Starter' ? 900 : 0)) / 50) * 50 }), t: 'NIL: LOCAL DEALERSHIP', b: (C, X) => `A dealership near campus offers ${FX.money(X.v)} to appear in two social posts and sign autographs on a Saturday.`,
     c: [{ t: 'Sign it', fx: (C, X) => { FX.nil(C, X.v); FX.life(C, 'brand', 3); FX.life(C, 'energy', -3); return 'NIL +' + FX.money(X.v); } }, { t: 'Pass — focus on football', fx: (C) => { FX.life(C, 'coachTrust', 2); return 'Coach Trust +2'; } }] },
-  { id: 'c_nil_big', lvl: 'col', cond: (C) => C.life.brand >= 55, setup: (C) => ({ v: Math.round((40000 + C.life.brand * 1500) / 5000) * 5000 }), t: 'NIL: NATIONAL BRAND', b: (C, X) => `A national sports drink wants you in a commercial. ${FX.money(X.v)}, two shoot days during the season.`,
+  { id: 'c_nil_big', lvl: 'col', cond: (C) => C.life.brand >= 55 && C.col && C.col.depth === 'Starter', setup: (C) => ({ v: Math.round((8000 + (C.life.brand - 50) * 900) / 1000) * 1000 }), t: 'NIL: NATIONAL BRAND', b: (C, X) => `A national sports drink wants you in a commercial. ${FX.money(X.v)}, two shoot days during the season.`,
     c: [{ t: 'Sign it', fx: (C, X) => { FX.nil(C, X.v); FX.life(C, 'brand', 8); FX.life(C, 'energy', -10); return 'NIL +' + FX.money(X.v) + ', Brand +8'; } }, { t: 'Push it to the offseason', fx: (C, X) => { FX.nil(C, Math.round(X.v * 0.4)); return 'Smaller deal now: +' + FX.money(Math.round(X.v * 0.4)); } }] },
   { id: 'c_exam', lvl: 'col', t: 'EXAM ON A ROAD TRIP', b: () => 'Your midterm is the Friday the team flies out.',
     c: [{ t: 'Study on the plane', fx: (C) => { FX.life(C, 'gpa', 0.1); FX.life(C, 'energy', -6); return 'GPA +0.10'; } }, { t: 'Wing it', fx: (C) => { FX.life(C, 'gpa', -0.15); return 'GPA −0.15'; } }] },
@@ -154,7 +154,36 @@ const STORY = {
   // queue entries are plain data ({pool, X}) so they survive saving; scenes are rebuilt on display
   build(C, item) {
     const e = STORY_POOL.find((x) => x.id === item.pool); if (!e) return null; const X = item.X || {};
-    return { t: e.t, b: e.b(C, X), c: e.c.map((c) => ({ t: c.t, fx: () => { const r = c.fx(C, X); if (r) CAREER.news(e.t + ': ' + r); } })) };
+    return { t: e.t, b: e.b(C, X), c: e.c.map((c) => ({ t: c.t, arcade: c.arcade, fx: (res) => { const r = c.fx(C, X, res); if (r) CAREER.news(e.t + ': ' + r); } })) };
   },
   queue(C, lvl, n) { for (let i = 0; i < n; i++) { const e = this.pick(C, lvl); if (e) C.story.queue.push({ pool: e.id, X: e.setup ? e.setup(C) : {} }); } },
 };
+
+// ---------------- player-shaping decisions & real public events (all levels) ----------------
+const abilOpen = (C) => ARCHETYPES[C.player.pos].map((a) => a.ab).filter((a, i, arr) => arr.findIndex((b) => b.name === a.name) === i && !(C.player.abilities || []).includes(a.name));
+STORY_POOL.push(
+  { id: 'a_body', lvl: 'any', cond: (C) => !isPos(C, 'K'), t: 'BODY COMPOSITION', b: (C) => `The strength staff sits you down with your numbers: ${C.player.weight} lb. They think you could change your frame this offseason — but every pound has a cost.`,
+    c: [{ t: 'Bulk up (+10 lb)', fx: (C) => { C.player.weight += 10; FX.attr(C, 'STR', 3); FX.attr(C, isPos(C, 'HB') ? 'TRK' : isPos(C, 'WR', 'CB') ? 'CIT' : 'BSH', 2); FX.attr(C, 'SPD', -1); FX.attr(C, 'AGI', -1); return 'STR +3, power +2, SPD −1, AGI −1'; } },
+      { t: 'Lean out (−8 lb)', fx: (C) => { C.player.weight = Math.max(160, C.player.weight - 8); FX.attr(C, 'SPD', 1); FX.attr(C, 'ACC', 2); FX.attr(C, 'AGI', 1); FX.attr(C, 'STR', -2); return 'SPD +1, ACC +2, AGI +1, STR −2'; } },
+      { t: 'Stay where I am', fx: () => 'No change.' }] },
+  { id: 'a_newmove', lvl: 'any', cond: (C) => CAREER.ovr(C) >= 72 && abilOpen(C).length > 0, setup: (C) => ({ ab: U.pick(abilOpen(C)).name }), t: 'LEARN A NEW WEAPON', b: (C, X) => `Your position coach thinks you're ready to add a new tool to your game: <b>${X.ab}</b>. It takes a week of focused work — and you'll be sore.`,
+    c: [{ t: 'Learn it (−15 energy)', fx: (C, X) => { const a = ARCHETYPES[C.player.pos].map((z) => z.ab).find((z) => z.name === X.ab); if (a && !C.player.abilities.includes(a.name)) C.player.abilities.push(a.name); FX.life(C, 'energy', -15); return 'ABILITY UNLOCKED: ' + X.ab; } },
+      { t: 'Master what I have (+2 SP)', fx: (C) => { FX.sp(C, 2); return '+2 SP'; } }] },
+  { id: 'a_technique', lvl: 'any', cond: (C) => !isPos(C, 'K'), setup: (C) => ({ k: FX.posAttr(C) }), t: 'TECHNIQUE OVERHAUL', b: (C, X) => `A coach wants to rebuild your ${ATTR_NAMES[X.k].toLowerCase()} technique from scratch. Big upside — but it could get worse before it gets better.`,
+    c: [{ t: 'Rebuild it', fx: (C, X) => { if (U.chance(0.6)) { FX.attr(C, X.k, 4); return ATTR_NAMES[X.k] + ' +4'; } FX.attr(C, X.k, -2); FX.sp(C, 3); return ATTR_NAMES[X.k] + ' −2 for now (+3 SP to recover)'; } }, { t: 'If it isn\'t broke…', fx: () => 'No change.' }] },
+  { id: 'a_arch', lvl: 'col', cond: (C) => ARCHETYPES[C.player.pos].length > 1, once: true, setup: (C) => ({ a: U.pick(ARCHETYPES[C.player.pos].filter((a) => a.id !== C.player.arch)).id }), t: 'NEW ROLE IN THE OFFENSE?', b: (C, X) => { const a = ARCHETYPES[C.player.pos].find((z) => z.id === X.a); return `The staff wants to reshape how they use you — as a <b>${a.name}</b> (${a.d}). Your training plan, and your ratings, would change.`; },
+    c: [{ t: 'Make the switch', fx: (C, X) => { const o = ARCHETYPES[C.player.pos].find((z) => z.id === C.player.arch), n = ARCHETYPES[C.player.pos].find((z) => z.id === X.a); for (const k in o.b) FX.attr(C, k, -Math.round(o.b[k] / 2)); for (const k in n.b) FX.attr(C, k, Math.round(n.b[k] / 2)); C.player.arch = n.id; FX.life(C, 'coachTrust', 4); return 'You are now a ' + n.name + '. Trust +4'; } },
+      { t: 'Keep my identity', fx: () => 'No change.' }] },
+  // ---- real events, high school ----
+  { id: 'hs_aab', lvl: 'hs', once: true, cond: (C) => C.player.stars >= 4, t: 'ALL-AMERICAN BOWL JERSEY', b: (C) => `A representative from the All-American Bowl — the national high school all-star game played in San Antonio in January — visits CBC to present you with your jersey in front of the school.`,
+    c: [{ t: 'Accept the invitation', fx: (C) => { FX.life(C, 'brand', 10); CAREER.bumpAll(3); return 'Brand +10, every school interest +3'; } }, { t: 'Decline to focus on the state title', fx: (C) => { FX.life(C, 'coachTrust', 6); return 'Coach Trust +6'; } }] },
+  { id: 'hs_gatorade', lvl: 'hs', once: true, cond: (C) => C.season && C.season.gi >= 6 && C.tape >= 70, t: 'PLAYER OF THE YEAR NOMINATION', b: () => 'You\'ve been nominated for the state\'s Gatorade Player of the Year — an award that weighs grades and character as well as football.',
+    c: [{ t: 'Volunteer at a food pantry this week', fx: (C) => { FX.life(C, 'brand', 5); FX.life(C, 'energy', -5); C.gatoradeBoost = true; return 'Brand +5'; } }, { t: 'Bring the GPA up', fx: (C) => { FX.life(C, 'gpa', 0.08); return 'GPA +0.08'; } }] },
+  // ---- real events, college ----
+  { id: 'c_mediadays', lvl: 'col', once: true, cond: (C) => C.col && C.col.year >= 2 && C.col.depth === 'Starter', t: 'CONFERENCE MEDIA DAYS', b: (C) => `${COLLEGE.team(C).name} is bringing you to ${CONF_NAMES[COLLEGE.team(C).conf]} Media Days — a long day of TV sets, radio row and podium questions.`,
+    c: [{ t: 'Own the room', fx: (C) => { FX.life(C, 'brand', 9); C.col.heismanHype = (C.col.heismanHype || 0) + 2; return 'Brand +9'; } }, { t: 'Keep it boring', fx: (C) => { FX.life(C, 'coachTrust', 4); return 'Trust +4'; } }] },
+  { id: 'c_seniorbowl', lvl: 'col', once: true, cond: (C) => C.col && (C.col.year >= 4 || C.col.seasons >= 3) && CAREER.ovr(C) >= 74, t: 'SENIOR BOWL INVITE', b: () => 'You received an invitation to the Senior Bowl in Mobile, Alabama — a week of practices in front of every NFL staff before the draft.',
+    c: [{ t: 'Accept — compete in front of scouts', fx: (C) => { C.col.draftBuzz = (C.col.draftBuzz || 0) + 5; return 'Draft buzz +5'; } }, { t: 'Skip it and train privately', fx: (C) => { FX.sp(C, 4); return '+4 SP'; } }] },
+  { id: 'c_awards_show', lvl: 'col', once: true, cond: (C) => C.season && C.season.gradeAvg >= 84 && C.col.depth === 'Starter', t: 'AWARD WATCH LIST', b: (C) => `You were named to the midseason watch list for the ${POS_AWARDS[C.player.pos]}. Every national outlet is now tracking your stats.`,
+    c: [{ t: 'Use it as fuel', fx: (C) => { FX.film(C, 3); return '+3 AWR next game'; } }, { t: 'Lean into the spotlight', fx: (C) => { FX.life(C, 'brand', 8); return 'Brand +8'; } }] },
+);

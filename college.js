@@ -47,6 +47,7 @@ const COLLEGE = {
       inc: Math.round(61 + me.p * 3.3 + U.rand(-2, 2) - (C.col.seasons ? 1 : 0)), heis: HEISMAN_NAMES.slice().sort(() => Math.random() - 0.5).slice(0, 5).map((n) => ({ n, b: U.rand(66, 80) })) };
     C.stats = { season: {}, games: [] }; C.week = {};
     this.depthEval(C, true);
+    NIL.season(C);
     C.phase = 'col-season';
   },
   depthEval(C, quiet) {
@@ -130,17 +131,17 @@ const COLLEGE = {
   // ---------------- hub ----------------
   route() { const C = this.C; if (C.phase === 'col-offseason') return this.review(); if (C.phase === 'stage3-pending') return this.stage3(); this.hub(); },
   hub(tab) {
-    const C = this.C; this.tab = tab || this.tab || 'home';
+    const C = this.C; this.tab = tab || this.tab || 'home'; NIL.ensure(C);
     if (C.phase === 'col-offseason') return this.review();
     if (C.phase === 'stage3-pending') return this.stage3();
     const P = C.player, me = this.team(C), ovr = CAREER.ovr(C), rk = this.rank(C, me.abbr);
-    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['team', 'TEAM & POLL'], ['plan', 'WEEKLY PLAN'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['awards', 'AWARDS & DRAFT'], ['save', 'SAVE / SETTINGS']];
+    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['team', 'TEAM & POLL'], ['plan', 'WEEKLY PLAN'], ['nil', 'NIL & MONEY'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['awards', 'AWARDS & DRAFT'], ['save', 'SAVE / SETTINGS']];
     UI.render(`<div class="hub">
       <header class="hub-head" style="--tc:${me.c1};--tc2:${me.c2}">
         <div class="pc-num">${P.num}</div>
         <div class="pc-main"><div class="pc-name">${U.esc(P.first)} <b>${U.esc(P.last)}</b></div>
           <div class="pc-sub">${P.pos} · ${CAREER.arch(C).name} · ${this.yearName(C)} · ${rk ? '#' + rk + ' ' : ''}${me.name} ${me.mascot} · ${CONF_NAMES[me.conf]} · ${C.calYear} season</div></div>
-        <div class="pc-stats"><div><small>OVR</small><b>${ovr}</b></div><div><small>DEPTH</small><b>${C.col.depth === 'Starter' ? P.pos + '1' : C.col.depth === 'Backup' ? P.pos + '2' : P.pos + '3'}</b></div><div><small>TRUST</small><b>${Math.round(C.life.coachTrust)}</b></div><div><small>RECORD</small><b>${C.season.w}-${C.season.l}</b></div><div><small>NIL</small><b>${this.money(C.col.nil)}</b></div></div>
+        <div class="pc-stats"><div><small>OVR</small><b>${ovr}</b></div><div><small>DEPTH</small><b>${C.col.depth === 'Starter' ? P.pos + '1' : C.col.depth === 'Backup' ? P.pos + '2' : P.pos + '3'}</b></div><div><small>TRUST</small><b>${Math.round(C.life.coachTrust)}</b></div><div><small>RECORD</small><b>${C.season.w}-${C.season.l}</b></div><div><small>BANK</small><b class="${(C.col.cash || 0) < 0 ? 'dn' : ''}">${NIL.fmt(C.col.cash)}</b></div></div>
       </header>
       <nav class="tabs">${tabs.map(([k, n]) => `<button class="${this.tab === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</nav>
       <main id="hubBody">${(this['tab_' + this.tab] || CAREER['tab_' + this.tab]).call(this['tab_' + this.tab] ? this : CAREER)}</main></div>`);
@@ -155,6 +156,8 @@ const COLLEGE = {
     if (d.act === 'cresume') return this.play(true);
     if (d.act === 'csim') return this.sim();
     if (d.act === 'portal') return this.portal();
+    if (d.nilacc) { NIL.accept(C, d.nilacc); return this.hub('nil'); }
+    if (d.cbuy) { NIL.buy(C, d.cbuy); return this.hub('nil'); }
     if (d.act === 'declare') return this.declare();
     if (d.act === 'return') return this.nextYear();
     return CAREER.hubClick(e);
@@ -170,12 +173,13 @@ const COLLEGE = {
     return `<div class="grid2"><div class="card hero matchup"><div class="kicker">${U.esc(g.label)} · ${g.conf ? CONF_NAMES[me.conf] + ' game' : g.t === 'reg' ? 'Non-conference' : 'Postseason'}</div>
         <div class="mu"><div class="mu-t" style="--tc:${me.c1}"><b>${this.rkTxt(C, me.abbr)}${me.abbr}</b><span>${me.name} ${me.mascot} · ${s.w}-${s.l}</span></div><div class="mu-vs">${g.home ? 'VS' : '@'}</div><div class="mu-t" style="--tc:${O.c1}"><b>${this.rkTxt(C, O.abbr)}${O.abbr}</b><span>${O.name} ${O.mascot} · ${this.rec(C, O.abbr).w}-${this.rec(C, O.abbr).l}</span></div></div>
         <p class="dim">${roleTxt} · Team ratings ${this.tr(C, me.abbr).r} vs ${this.tr(C, O.abbr).r}</p>
-        <div class="row">${inProg ? `<button class="btn big" data-act="cresume">RESUME GAME<small>${C.currentMatch.score.us}-${C.currentMatch.score.them}</small></button>` : `<button class="btn big" data-act="cplay">PLAY GAME</button>`}<button class="btn ghost" data-act="csim">Sim game</button><button class="btn ghost" data-tab="plan">Weekly plan</button></div></div>
+        <div class="row">${inProg ? `<button class="btn big" data-act="cresume">RESUME GAME<small>${C.currentMatch.score.us}-${C.currentMatch.score.them}</small></button>` : `<button class="btn big" data-act="cplay">PLAY GAME</button>`}<button class="btn ghost" data-act="csim">Sim game</button><button class="btn ghost" data-tab="plan">Weekly plan</button>${C.week.drill ? '' : '<button class="btn ghost" data-act="drill">Extra reps (drill)</button>'}</div></div>
       <div class="card"><h4>DEPTH CHART · ${C.player.pos}</h4><p><b>${C.col.depth}</b> · grade gap ${C.col.gap >= 0 ? '+' : ''}${C.col.gap}${s.redshirt ? ` · Redshirt (${s.gp}/4 games)` : ''}</p><p class="dim">Starter grade = OVR + coach trust + chemistry. Raise them to climb.</p>${CAREER.meters()}<div class="meter"><span>Chemistry</span><div class="bar"><div style="width:${C.col.chem}%"></div></div><b>${Math.round(C.col.chem)}</b></div></div>
       <div class="card"><h4>AP TOP 10</h4><div class="mini-list">${p.slice(0, 10).map((a, i) => { const t = COLLEGE_BY[a], R = this.rec(C, a); return `<div class="ml poll ${a === me.abbr ? 'me' : ''}"><i style="background:${t.c1}"></i><b>${i + 1}. ${t.name}</b><span>${R.w}-${R.l}</span></div>`; }).join('')}</div></div>
       <div class="card"><h4>HEISMAN WATCH</h4><div class="mini-list">${hei.slice(0, 5).map((h, i) => `<div class="ml poll ${h.me ? 'me' : ''}"><i style="background:${h.me ? me.c1 : '#555'}"></i><b>${i + 1}. ${U.esc(h.n)}</b><span>${h.sc.toFixed(0)}</span></div>`).join('')}</div></div>
       <div class="card newsfeed"><h4>NEWS & PRESS</h4><div class="news">${CAREER.newsHTML(8)}</div></div></div>`;
   },
+  tab_nil() { return NIL.tab(this.C); },
   tab_team() {
     const C = this.C, me = this.team(C), p = this.poll(C);
     const st = me.conf !== 'IND' ? this.standings(C, me.conf) : [];
@@ -211,8 +215,8 @@ const COLLEGE = {
     L.energy += -p.train * 1.3 - 10 + p.rest * 5 + 12; L.gpa += (p.study - 5) * 0.025; L.brand += p.brand * 0.7 - 1.2;
     C.col.chem = U.clamp(C.col.chem + (p.team - 3) * 1.2, 0, 100); L.coachTrust += p.team * 0.25 + (grade != null ? (grade - 66) / 6 : 0.8);
     C.week.filmBoost = Math.round(p.film * 0.8);
-    const nil = L.brand >= 30 ? Math.round((L.brand - 25) * 3 * (0.3 + this.team(C).p * 0.15)) * 50 : 0;
-    if (nil) { C.col.nil += nil; lines.push(`NIL income this week: ${this.money(nil)}`); }
+    if (p.film === 0) { L.coachTrust -= 5; lines.push('<b>Film:</b> you never showed up to the film room. Coach Trust −5'); } else if (p.film <= 1) { L.coachTrust -= 2; lines.push('Your position coach wants more film hours. Coach Trust −2'); }
+    lines.push(...NIL.week(C, grade));
     if (L.energy < 35) lines.push('You are running on fumes. More rest hours.');
     if (L.gpa < 2.0 && !C.col.inelig) { C.col.inelig = 1; lines.push('<b>Academic eligibility:</b> GPA below 2.0 — you are ineligible next game.'); }
     CAREER.clampLife();
@@ -230,6 +234,7 @@ const COLLEGE = {
       grade = U.clamp(Math.round(grade + (win ? 3 : -2) + (g.t !== 'reg' && win ? 2 : 0)), 0, 100);
       s.grades.push(grade); s.gradeAvg = s.grades.reduce((a, b) => a + b, 0) / s.grades.length; s.gp++;
       for (const k in M.stats) { if (/Lng$|fgLong/.test(k)) C.stats.season[k] = Math.max(C.stats.season[k] || 0, M.stats[k]); else C.stats.season[k] = (C.stats.season[k] || 0) + M.stats[k]; }
+      NIL.tickBoosts(C);
     }
     if (win) s.w++; else s.l++;
     if (g.conf) { if (win) s.cw++; else s.cl++; }
@@ -360,12 +365,12 @@ const COLLEGE = {
     const score = this.draftProj(C).score + (scoreAdj || 0);
     let pick = score >= 88 ? 1 + (93 - score) / 5 * 31 : 32 + (88 - score) / 3 * 32;
     pick = Math.round(U.clamp(pick, 1, 270));
-    if (pick > 257) return { pick: null, label: 'Undrafted FA', range: 'Priority free agent', total: 3.3, bonus: 0.03, guar: 0.1, round: 'UDFA', posRank: null };
+    if (pick > 257) { const y = C.calYear + 1; return { pick: null, label: 'Undrafted FA', range: 'Priority free agent', total: NFLM.minSalary(y, 0) + NFLM.minSalary(y + 1, 1) + NFLM.minSalary(y + 2, 2), bonus: 0.03, guar: 0.05, round: 'UDFA', posRank: null }; }
     const round = Math.min(7, Math.ceil(pick / 32)), inRd = pick - (round - 1) * 32;
     const T = [[1, 48], [10, 27], [32, 14], [64, 7.6], [100, 5.8], [140, 4.9], [180, 4.45], [220, 4.25], [257, 4.1]];
     const B = [[1, 0.64], [32, 0.5], [64, 0.3], [100, 0.18], [150, 0.08], [257, 0.03]];
     const interp = (tab, x) => { for (let i = 1; i < tab.length; i++) if (x <= tab[i][0]) { const [x0, y0] = tab[i - 1], [x1, y1] = tab[i]; return Math.exp(Math.log(y0) + (Math.log(y1) - Math.log(y0)) * (x - x0) / (x1 - x0)); } return tab[tab.length - 1][1]; };
-    const total = interp(T, pick), bonus = total * interp(B, pick);
+    const rd = NFLM.rookieDeal(pick, C.calYear + 1), total = rd.total, bonus = rd.bonus; void interp; void T; void B;
     const spread = Math.round(6 + Math.max(0, 85 - score) * 1.5);
     const lo = Math.max(1, pick - spread), hi = Math.min(257, pick + spread);
     const per = { QB: 14, HB: 11, WR: 6, DE: 7, LB: 9, CB: 7, K: 80 }[C.player.pos] || 10;
@@ -376,9 +381,9 @@ const COLLEGE = {
     const v = this.draftValue(C), P = C.player;
     const stay = withStay && !this.exhausted(C) ? this.draftValue(C, this.usedFour(C) ? 0.5 : 1.6) : null;
     return `<div class="dv"><div class="grade-big">${v.round === 'UDFA' ? 'UDFA' : 'RD ' + v.round}<small>${v.pick ? 'PROJECTED PICK ~' + v.pick + ' · ' + v.range : v.range}${v.posRank ? ' · #' + v.posRank + ' ' + P.pos + ' IN CLASS' : ''}</small></div>
-      <div class="dvg"><div><small>EST. ROOKIE DEAL</small><b>${this.money2(v.total)}</b><span>4 years</span></div><div><small>SIGNING BONUS</small><b>${this.money2(v.bonus)}</b><span>est.</span></div><div><small>GUARANTEED</small><b>${Math.round(v.guar * 100)}%</b><span>of contract</span></div></div>
+      <div class="dvg"><div><small>EST. ROOKIE DEAL</small><b>${this.money2(v.total)}</b><span>${v.round === 'UDFA' ? '3 years' : '4 years'}</span></div><div><small>SIGNING BONUS</small><b>${this.money2(v.bonus)}</b><span>est.</span></div><div><small>GUARANTEED</small><b>${Math.round(v.guar * 100)}%</b><span>of contract</span></div></div>
       ${stay ? `<p class="dim">If you return next season (and keep producing): <b>${stay.round === 'UDFA' ? 'UDFA' : 'Round ' + stay.round + ', pick ~' + stay.pick}</b> · ${this.money2(stay.total)} — with injury and production risk.</p>` : ''}
-      <p class="hint">Estimates based on OVR, game grades, awards, scout buzz and program level. Rookie-scale amounts are approximate.</p></div>`;
+      <p class="hint">Estimates based on OVR, game grades, awards, scout buzz and program level. Rookie pay follows the published 2026 rookie scale (No. 1 pick ≈ $57.3M), scaled with the projected salary cap.</p></div>`;
   },
   review() {
     const C = this.C, s = C.season, me = this.team(C), dp = this.draftProj(C);
@@ -402,7 +407,7 @@ const COLLEGE = {
     const keys = POSITIONS[C.player.pos].key.slice().sort(() => Math.random() - 0.5).slice(0, 3);
     for (const k of keys) C.player.ratings[k] = Math.min(99, C.player.ratings[k] + U.randi(1, 3));
     C.player.sp += 8; C.life.energy = 90; C.life.coachTrust = U.clamp(C.life.coachTrust - 4, 30, 100); C.life.brand = Math.round(C.life.brand * 0.85);
-    C.col.injured = 0; C.col.inelig = 0; C.col.heismanHype = 0; C.calYear++;
+    C.col.injured = 0; C.col.inelig = 0; C.col.heismanHype = 0; C.calYear++; NIL.offseason(C);
     if (transferTo) { C.col.abbr = transferTo; C.col.transfers++; C.life.coachTrust = 45; C.col.chem = 40; C.col.captain = false; C.col.depth = 'Backup'; }
     this.newSeason(C);
     C.story.queue.push(transferTo ? 'col_transfer' : 'col_newyear', 'col_camp');
@@ -434,7 +439,7 @@ const COLLEGE = {
       <div class="grid2"><div class="card"><h4>COLLEGE CAREER</h4><p><b>${U.esc(P.first)} ${U.esc(P.last)}</b> · ${P.pos} · OVR ${CAREER.ovr(C)}</p>${this.draftCard(C, false)}
         <div class="sched">${C.col.history.map((h) => `<div class="sg"><span>${h.year} · ${h.school}</span><b>${h.w}-${h.l}${h.note ? ' · ' + h.note : ''}</b><span>${CAREER.statLine(P.pos, h.st)}</span></div>`).join('')}</div>
         <h4>HONORS</h4><div class="news">${C.col.awards.map((a) => `<div>🏆 ${U.esc(a)}</div>`).join('') || '<div class="dim">—</div>'}</div></div>
-      <div class="card"><h4>SAVE YOUR CAREER</h4><p class="dim">Stage 3 (NFL Combine, Draft and pro career) loads this save.</p>
+      <div class="card"><h4>NEXT: STAGE 3 · THE NFL</h4><p class="dim">Scouting Combine, team interviews, draft night, then your pro career.</p><div class="row"><button class="btn big gold" data-act="stage3">BEGIN STAGE 3: NFL COMBINE</button></div><h4>SAVE YOUR CAREER</h4>
         <div class="row"><button class="btn" data-save="1">Slot 1</button><button class="btn" data-save="2">Slot 2</button><button class="btn" data-save="3">Slot 3</button></div>
         <div class="row"><button class="btn ghost" data-act="export">Export save file</button><button class="btn ghost" data-act="title">Title screen</button></div></div></div></div>`);
     UI.app().onclick = (e) => CAREER.hubClick(e);

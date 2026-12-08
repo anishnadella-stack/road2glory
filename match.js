@@ -3,13 +3,14 @@
 //  GAME MANAGER — drives, clock, scoring, sims, presnap, play loop
 // =====================================================================
 const OFF_POS = ['QB', 'HB', 'WR'], DEF_POS = ['DE', 'LB', 'CB'];
+const LEVEL_MOD = (C) => C.level === 'nfl' ? NFL : C.level === 'college' ? COLLEGE : CAREER;
 
 const MATCH = {
   M: null, S: null, C: null, raf: 0, last: 0, acc: 0, paused: false, onDone: null, bannerT: 0, msgShown: 0,
 
   // ---------- creation ----------
   newMatch(C, gi) {
-    const G = (C.level === 'college' ? COLLEGE : CAREER).gameCtx(C, gi), O = G.them, US = G.us;
+    const G = LEVEL_MOD(C).gameCtx(C, gi), O = G.them, US = G.us;
     const windMph = U.rand(0, 14), wa = U.rand(0, Math.PI * 2);
     const ourR = US.r + Math.round((CAREER.ovr(C) - 70) * (G.role === 'starter' ? 0.15 : 0.04));
     const M = {
@@ -23,7 +24,7 @@ const MATCH = {
       style: C.settings.style, moments: 0, stats: {}, grades: [], log: [], over: false, simDrive: false, simGame: false, ot: false,
     };
     M.kicking = M.openRecv === 'us' ? 'them' : 'us';
-    M.weather = WEATHER.pick(G.level, gi, G.home ? US.abbr : O.abbr);
+    M.weather = G.weather || WEATHER.pick(G.level, gi, G.home ? US.abbr : O.abbr);
     if (M.weather.type === 'snow' || M.weather.type === 'rain') { M.wind.x *= 1.3; M.wind.y *= 1.3; }
     M.to = { us: 3, them: 3 };
     return M;
@@ -98,7 +99,7 @@ const MATCH = {
   },
   // ---------- STADIUM PULSE: home-crowd intensity (0-100). Hurts the road team, helps the home team ----------
   pulse() {
-    const M = this.M; let v = M.level === 'college' ? 18 + M.homeP * 4 : 14;
+    const M = this.M; let v = M.level === 'nfl' ? 40 + M.homeP * 2 : M.level === 'college' ? 18 + M.homeP * 4 : 14;
     if (M.rival) v += 22; if (M.po) v += 16;
     const margin = Math.abs(M.score.us - M.score.them);
     if (M.q >= 4 && margin <= 8) v += M.clock <= 60 ? 34 : M.clock <= 300 ? 18 : 8;
@@ -405,18 +406,17 @@ const MATCH = {
   // ---------- engine play setup ----------
   userBlock() {
     const C = this.C, P = C.player, arch = (ARCHETYPES[P.pos] || []).find((a) => a.id === P.arch);
-    const R = Object.assign({}, P.ratings);
+    const R = CAREER.effRatings(C);
     if (C.week && C.week.filmBoost) R.AWR = Math.min(99, (R.AWR || 60) + C.week.filmBoost);
-    const hasAbil = P.abilities && P.abilities.length;
     const st = this.M && this.M.stam != null ? this.M.stam : U.clamp((C.life.energy || 80) / 100, 0.55, 1);
     const hm = /(\d)'(\d+)/.exec(P.height || "6'0"), hin = hm ? +hm[1] * 12 + +hm[2] : 72;
-    return { pos: P.pos, R, abil: hasAbil && arch ? arch.ab.fx : '', num: P.num, w: P.weight, stamina: st, hin };
+    return { pos: P.pos, R, abil: CAREER.abilFx(C), num: P.num, w: P.weight, stamina: st, hin, last: P.last };
   },
   fieldInfo() {
     const M = this.M, home = M.home;
     const hc = home ? M.usCol[0] : M.oppCol[0], hc2 = home ? M.usCol[1] : M.oppCol[1];
     const mas = (home ? M.usMascot : M.oppMascot).toUpperCase();
-    const tier = M.level === 'hs' ? 0 : M.homeP >= 5 ? 3 : M.homeP >= 3 ? 2 : 1;
+    const tier = M.level === 'hs' ? 0 : M.level === 'nfl' || M.homeP >= 5 ? 3 : M.homeP >= 3 ? 2 : 1;
     const venue = [{ rows: 7, upper: 0, board: 0, press: false, fill: 0.75, light: true }, { rows: 10, upper: 0, board: 1, press: false, fill: 0.7, light: true }, { rows: 14, upper: 8, board: 1, press: true, fill: 0.88, light: true }, { rows: 16, upper: 14, board: 2, press: true, fill: 0.97, light: true }][tier];
     if (M.rival || M.po) venue.fill = Math.min(1, venue.fill + 0.1);
     const board = { l: M.usAbbr + ' ' + M.score.us, r: M.oppAbbr + ' ' + M.score.them, c: 'Q' + Math.min(4, M.q) + ' ' + U.clock(Math.ceil(M.clock)) };
@@ -430,7 +430,8 @@ const MATCH = {
   },
   setupFor(kind, play, defCall) {
     const M = this.M;
-    PHY.POST_HALF = M.level === 'college' ? 3.08 : 3.89; PHY.HASH = M.level === 'college' ? 6.67 : 8.89; // NCAA 18'6" posts & 60' hashes vs NFHS
+    // goalposts: NFL & NCAA 18'6" wide, NFHS 23'4". Hashes: NFL 18'6" apart, NCAA 40', NFHS 53'4"
+    PHY.POST_HALF = M.level === 'hs' ? 3.89 : 3.08; PHY.HASH = M.level === 'nfl' ? 3.08 : M.level === 'college' ? 6.67 : 8.89;
     const _ = 0, us = M.poss === 'us', diff = DIFFICULTY[this.C.settings.difficulty] || DIFFICULTY.Varsity;
     const cbc = M.usCol, opp = M.oppCol;
     const trust = this.C.life.coachTrust || 50;
@@ -441,7 +442,9 @@ const MATCH = {
       pulse: { v: this.pulse() / 100, vsUser: !M.home }, weather: WEATHER.mods(M.weather), level: M.level,
       offUni: this.uniFor(us ? M.usCol : M.oppCol, us ? M.home : !M.home), defUni: this.uniFor(us ? M.oppCol : M.usCol, us ? !M.home : M.home),
       targetBias: this.pos() === 'WR' ? 0.3 + trust / 250 : this.pos() === 'HB' ? 0.25 : 0,
+      desperate: (M.q === 2 || M.q >= 4) && M.clock <= 10 && (M.q < 4 || (M.score.us < M.score.them && M.score.them - M.score.us <= 8 && us) || (M.score.them < M.score.us && M.score.us - M.score.them <= 8 && !us)),
     };
+    if (((this.C.pro && this.C.pro.perks && this.C.pro.perks.mind) || (this.C.perks && this.C.perks.cmind)) && s.pulse) s.pulse.v *= 0.6;
     if (kind !== 'scrimmage') { s.offR = M.ourR; s.defR = M.oppR; s.offCol = cbc; s.defCol = opp; s.userSide = 'O'; s.hashY = 0; s.offUni = this.uniFor(M.usCol, M.home); s.defUni = this.uniFor(M.oppCol, !M.home); }
     if (kind === 'pat') s.los = 97;
     if (kind === 'kickoff') s.los = M.kickFrom;
@@ -516,7 +519,7 @@ const MATCH = {
   clockStops(R, firstDown) {
     const M = this.M;
     if (R.type === 'inc' || R.type === 'oob' || R.type === 'penalty' || R.td || R.defTD || R.safety || R.turnover || R.sack && false) return true;
-    if (firstDown) return M.level === 'hs' || ((M.q === 2 || M.q >= 4) && M.clock <= 120);
+    if (firstDown) return M.level === 'hs' || (M.level === 'college' && (M.q === 2 || M.q >= 4) && M.clock <= 120); // NFL: first downs don't stop the clock
     return false;
   },
   audible() {
@@ -606,7 +609,7 @@ const MATCH = {
       if (a === 'resume') { el.classList.add('hidden'); this.paused = false; }
       if (a === 'controls') UI.controlsModal();
       if (a === 'sim') { el.classList.add('hidden'); this.paused = false; cancelAnimationFrame(this.raf); this.M.simGame = true; document.getElementById('presnap').classList.add('hidden'); this.advance(); }
-      if (a === 'quit') { AUDIO.silenceBeds(); this.stopJumble(); el.classList.add('hidden'); this.paused = false; cancelAnimationFrame(this.raf); IN.active = false; this.saveMid(); UI.show('hub'); CAREER.hub(); }
+      if (a === 'quit') { AUDIO.silenceBeds(); this.stopJumble(); el.classList.add('hidden'); this.paused = false; cancelAnimationFrame(this.raf); IN.active = false; this.saveMid(); UI.show('hub'); if (this.C.tutorial) { TUTORIAL.exit(); return; } CAREER.hub(); }
     };
   },
   finish() {

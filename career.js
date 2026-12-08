@@ -17,6 +17,17 @@ const CAREER = {
   reqScore(p) { return [0, 30, 42, 50, 57, 64, 70][p]; },
   upCost(r) { return r < 70 ? 1 : r < 78 ? 2 : r < 85 ? 3 : r < 91 ? 5 : 8; },
   arch(C) { return ARCHETYPES[C.player.pos].find((a) => a.id === C.player.arch); },
+  // ratings actually used on the field: base + active shop boosts
+  effRatings(C) {
+    const R = Object.assign({}, C.player.ratings), B = [...((C.pro && C.pro.boosts) || []), ...(C.level === 'college' ? C.boosts || [] : [])];
+    for (const b of B) { const fx = b.fx === 'pos3' ? Object.fromEntries(POSITIONS[C.player.pos].key.slice(0, 3).map((k) => [k, 3])) : (b.fx || {}); for (const k in fx) R[k] = Math.min(99, (R[k] || 50) + fx[k]); }
+    return R;
+  },
+  // abilities: every archetype ability at your position can be unlocked (story choices or skill points)
+  abilList(C) { return ARCHETYPES[C.player.pos].map((a) => a.ab).filter((a, i, arr) => arr.findIndex((b) => b.name === a.name) === i); },
+  abilFx(C) { const own = C.player.abilities || []; return this.abilList(C).filter((a) => own.includes(a.name)).map((a) => a.fx).join(','); },
+  abilCost(C) { return 10 + 6 * Math.max(0, (C.player.abilities || []).length - 1); },
+  abilReq(C) { return 76 + 4 * (C.player.abilities || []).length; },
   rank(C) { // national position rank estimate from recruit score
     const rs = this.recruitScore(C); return Math.max(1, Math.round(420 * Math.exp(-(rs - 30) / 11.5)));
   },
@@ -62,7 +73,7 @@ const CAREER = {
     IN.active = false;
     const saves = await SAVE.list(); const latest = saves.filter((s) => s.data).sort((a, b) => (b.data._savedAt || '').localeCompare(a.data._savedAt || ''))[0];
     UI.render(`<div class="title-screen">
-      <div class="t-logo"><div class="t-kicker">EST. CADET · STAGE 1</div><h1>ROAD TO<br>GLORY</h1><div class="t-sub">GRIDIRON CAREER · HIGH SCHOOL</div></div>
+      <div class="t-logo"><div class="t-kicker">CBC · COLLEGE · NFL</div><h1>ROAD TO<br>GLORY</h1><div class="t-sub">GRIDIRON CAREER · HIGH SCHOOL → COLLEGE → THE NFL</div></div>
       <div class="t-menu">
         ${latest ? `<button class="btn big" id="tContinue">CONTINUE<small>${U.esc(latest.data._meta.name)} · ${latest.data._meta.pos} · ${latest.data._meta.phase} · slot ${latest.slot}</small></button>` : ''}
         <button class="btn big" id="tNew">NEW CAREER<small>Senior year at Christian Brothers College HS</small></button>
@@ -94,12 +105,13 @@ const CAREER = {
     };
   },
   load(d) {
-    UI.app().onclick = null; d = SAVE.migrate(d);
+    UI.app().onclick = null; d = SAVE.migrate(d); this._storyBusy = false; this._storyWait = [];
     this.C = d; if (!this.C.slot) this.C.slot = '1';
     this.route();
   },
   route() {
     const C = this.C;
+    if (C.level === 'nfl') return NFL.route();
     if (C.level === 'college') return COLLEGE.route();
     if (C.phase === 'signing') return this.signingDay();
     if (C.phase === 'summer') return this.moveIn();
@@ -152,13 +164,20 @@ const CAREER = {
           this.C = this.newCareer({ stars: st.stars, pos: st.pos, arch: st.arch, first: v('fFirst') || 'Player', last: v('fLast') || 'One', num: U.clamp(+v('fNum') || 0, 0, 99),
             height: v('fHt'), weight: U.clamp(+v('fWt') || P.wt, 150, 300), hometown: v('fHome'), difficulty: v('fDiff'), style: v('fStyle'), season: v('fSeason'), slot: v('fSlot') });
           await SAVE.write(this.C.slot, this.C); await SAVE.write('auto', this.C);
-          this.hub();
+          this.offerTutorial();
         };
       }
     };
     step();
   },
 
+  offerTutorial() {
+    UI.modal(`<div class="story"><div class="kicker">WELCOME TO ROAD TO GLORY</div><h2>INTERACTIVE TUTORIAL</h2>
+      <p>Learn your position by actually doing it: the coach walks you through every control on a practice field, one step at a time, and waits until you get each one right.</p>
+      <div class="choices"><button class="btn gold" data-m="yes">START TUTORIAL</button><button class="btn ghost" data-m="no">Skip — I know the controls</button></div></div>`, (m) => {
+      UI.closeModal(); if (m === 'yes') TUTORIAL.start(this.C, () => this.hub()); else this.hub();
+    });
+  },
   // ---------------- story ----------------
   scene(id) {
     if (this.C.level === 'college') return null;
@@ -185,21 +204,23 @@ const CAREER = {
     return S[id];
   },
   showStory(done) {
+    if (this._storyBusy) { if (done) (this._storyWait = this._storyWait || []).push(done); return; } // one story chain at a time
     const C = this.C, q = C.story.queue;
-    if (!q.length) return done();
-    const id = q.shift(); const sc = typeof id === 'string' ? (this.scene(id) || (typeof COLLEGE !== 'undefined' && COLLEGE.scene(id))) : STORY.build(C, id);
+    if (!q.length) { const w = this._storyWait || []; this._storyWait = []; done && done(); w.forEach((f) => f()); return; }
+    const id = q.shift(); const sc = typeof id === 'string' ? (this.scene(id) || COLLEGE.scene(id) || NFL.scene(id)) : STORY.build(C, id);
     if (!sc) return this.showStory(done);
     const sid = typeof id === 'string' ? id : id.pool;
     // split long story text into dialogue beats; quoted speech gets attributed to the coach
-    const beats = String(sc.b).split(/<br><br>/).map((t) => ({ who: /^\s*"/.test(t) ? (C.level === 'college' ? CUTSCENE.coachName(C) : 'Coach Hollis') : '', text: t }));
-    CUTSCENE.show({ kind: CUTSCENE.kindFor(sid), kicker: 'STORY', title: sc.t, lines: beats, choices: sc.c.map((ch) => ({ t: ch.t, fx: () => { ch.fx(); } })) }, () => { C.story.seen[sid] = true; this.showStory(done); });
+    const beats = String(sc.b).split(/<br><br>/).map((t) => ({ who: /^\s*"/.test(t) ? (C.level !== 'hs' && C.level ? CUTSCENE.coachName(C) : 'Coach Hollis') : '', text: t }));
+    this._storyBusy = true;
+    CUTSCENE.show({ kind: sc.kind || CUTSCENE.kindFor(sid), kicker: sc.kicker || 'STORY', title: sc.t, lines: beats, choices: sc.c.map((ch) => ({ t: ch.t, arcade: ch.arcade, fx: (res) => ch.fx(res) })) }, () => { C.story.seen[sid] = true; this._storyBusy = false; this.showStory(done); });
   },
   news(t) { this.C.news.unshift({ t, w: this.C.season.gi }); if (this.C.news.length > 40) this.C.news.pop(); },
   clampLife() { const L = this.C.life; L.gpa = U.clamp(L.gpa, 1.5, 4.0); L.energy = U.clamp(L.energy, 15, 100); L.coachTrust = U.clamp(L.coachTrust, 0, 100); L.brand = U.clamp(L.brand, 0, 100); },
 
   // ---------------- hub ----------------
   hub(tab) {
-    const C = this.C; if (C.level === 'college') return COLLEGE.hub(tab);
+    const C = this.C; if (C.level === 'nfl') return NFL.hub(tab); if (C.level === 'college') return COLLEGE.hub(tab);
     this.tab = tab || this.tab || 'home';
     if (C.phase === 'hs-offseason') this.tab = tab || (this.tab === 'home' ? 'home' : this.tab);
     const P = C.player, ovr = this.ovr(C), arch = this.arch(C);
@@ -219,6 +240,9 @@ const CAREER = {
   hubClick(e) {
     const b = e.target.closest('button,[data-act]'); if (!b) return; const C = this.C, d = b.dataset;
     if (d.tab) return this.hub(d.tab);
+    if (d.abil) { const a = this.abilList(C).find((x) => x.name === d.abil), cost = this.abilCost(C); if (a && !C.player.abilities.includes(a.name) && C.player.sp >= cost && this.ovr(C) >= this.abilReq(C)) { C.player.sp -= cost; C.player.abilities.push(a.name); this.news('ABILITY UNLOCKED: ' + a.name); UI.toast('Ability unlocked: ' + a.name); SAVE.autosave(C); } return this.hub('player'); }
+    if (d.act === 'drill') { if (C.week.drill) return UI.toast('You already did extra reps this week'); C.week.drill = true; return ARCADE.practice(C, () => this.hub()); }
+    if (d.act === 'tutorial') return TUTORIAL.start(C, () => this.hub());
     if (d.up) { const k = d.up, r = C.player.ratings[k], c = this.upCost(r); if (r < 99 && C.player.sp >= c) { C.player.ratings[k]++; C.player.sp -= c; this.checkAbility(); SAVE.autosave(C); this.hub('player'); } return; }
     if (d.plan) { const [k, dv] = d.plan.split(':'); const tot = Object.values(C.plan).reduce((a, b2) => a + b2, 0); const nv = C.plan[k] + +dv; if (nv >= 0 && (dv < 0 || tot < (C.level === 'college' ? 24 : 20))) C.plan[k] = nv; SAVE.autosave(C); return this.hub('plan'); }
     if (d.visit) { if (C.recruit.visits < 5 && !C.recruit.visitThisWeek) { C.recruit.visitThisWeek = d.visit; UI.toast('Official visit scheduled this week'); SAVE.autosave(C); } return this.hub('recruit'); }
@@ -234,6 +258,7 @@ const CAREER = {
     if (d.act === 'title') return SAVE.flush().then(() => this.title());
     if (d.act === 'controls') return UI.controlsModal();
     if (d.act === 'stage2') return COLLEGE.begin(C);
+    if (d.act === 'stage3') return NFL.begin(C);
     if (d.pref) { const [k, v] = d.pref.split(':'); if (k === 'vol') AUDIO.setVol(+v); else if (k === 'mute') AUDIO.toggle(); else PREFS.set(k, v === 'true' ? true : v === 'false' ? false : v); return this.hub('save'); }
     if (d.set) { const [k, v] = d.set.split(':'); C.settings[k] = v; SAVE.autosave(C); return this.hub('save'); }
   },
@@ -251,7 +276,7 @@ const CAREER = {
       main = `<div class="card hero matchup"><div class="kicker">${U.esc(g.label)}${g.t === 'po' ? ' · PLAYOFFS' : ''}</div>
         <div class="mu"><div class="mu-t" style="--tc:${CBC.c1}"><b>CBC</b><span>Cadets</span></div><div class="mu-vs">${g.home ? 'VS' : '@'}</div><div class="mu-t" style="--tc:${O.c1}"><b>${O.abbr}</b><span>${O.name} ${O.mascot}</span></div></div>
         <p class="dim">Opponent rating ${O.r} · ${g.home ? 'Home' : 'Away'}${C.recruit.visitThisWeek ? ' · Official visit this weekend: ' + SCHOOLS.find((x) => x.abbr === C.recruit.visitThisWeek).name : ''}</p>
-        <div class="row">${inProg ? `<button class="btn big" data-act="resume">RESUME GAME<small>${C.currentMatch.score.us}-${C.currentMatch.score.them} · Q${Math.min(4, C.currentMatch.q)}</small></button>` : `<button class="btn big" data-act="play">PLAY GAME</button>`}<button class="btn ghost" data-act="sim">Sim game</button><button class="btn ghost" data-tab="plan">Weekly plan</button></div></div>`;
+        <div class="row">${inProg ? `<button class="btn big" data-act="resume">RESUME GAME<small>${C.currentMatch.score.us}-${C.currentMatch.score.them} · Q${Math.min(4, C.currentMatch.q)}</small></button>` : `<button class="btn big" data-act="play">PLAY GAME</button>`}<button class="btn ghost" data-act="sim">Sim game</button><button class="btn ghost" data-tab="plan">Weekly plan</button>${C.week.drill ? '' : '<button class="btn ghost" data-act="drill">Extra reps (drill)</button>'}</div></div>`;
     }
     const offers = Object.entries(C.recruit.schools).filter(([, v]) => v.offered).length;
     return `<div class="grid2">${main}
@@ -270,9 +295,11 @@ const CAREER = {
     const keys = POSITIONS[P.pos].key.concat(['STR', 'STA', 'AWR']).filter((k, i, a) => a.indexOf(k) === i);
     return `<div class="grid2"><div class="card"><h4>ATTRIBUTES · <span class="gold">${P.sp} SKILL POINTS</span></h4>
       <div class="attrs">${keys.map((k) => { const r = P.ratings[k], c = this.upCost(r); return `<div class="attr"><span title="${ATTR_NAMES[k]}">${ATTR_NAMES[k]}</span><div class="bar"><div style="width:${r}%"></div></div><b>${r}</b><button class="up" data-up="${k}" ${P.sp < c || r >= 99 ? 'disabled' : ''}>+<small>${c}</small></button></div>`; }).join('')}</div></div>
-      <div class="card"><h4>ARCHETYPE & ABILITIES</h4><p><b>${arch.name}</b> — ${arch.d}</p>
-      <div class="abil ${P.abilities.length ? '' : 'locked'}">${arch.ab.name}<small>${arch.ab.d}${P.abilities.length ? '' : ' · unlocks at 80 OVR'}</small></div>
-      <h4 style="margin-top:18px">HOW TO EARN SKILL POINTS</h4><p class="dim">Game grades, wins, and practice hours in your weekly plan. Upgrade cost rises with the rating (1 → 4 SP).</p></div></div>`;
+      <div class="card"><h4>ARCHETYPE & ABILITY TREE</h4><p><b>${arch.name}</b> — ${arch.d}</p>
+      ${this.abilList(C).map((a) => { const own = P.abilities.includes(a.name), cost = this.abilCost(C), req = this.abilReq(C), ok = P.sp >= cost && this.ovr(C) >= req;
+        return `<div class="abil ${own ? '' : 'locked'}">${a.name}<small>${a.d}${own ? ' · EQUIPPED' : ` · needs ${req} OVR · ${cost} SP`}</small>${own ? '' : `<button class="btn sm ${ok ? 'gold' : 'ghost'}" data-abil="${U.esc(a.name)}" ${ok ? '' : 'disabled'}>Unlock</button>`}</div>`; }).join('')}
+      <p class="dim">Story decisions can also teach you new abilities. Every ability you own is active in games.</p>
+      <h4 style="margin-top:18px">HOW TO EARN SKILL POINTS</h4><p class="dim">Game grades, wins, practice hours and extra-rep drills. Upgrade cost rises with the rating (1 → 8 SP).</p></div></div>`;
   },
   tab_recruit() {
     const C = this.C, rs = this.recruitScore(C);
@@ -313,7 +340,7 @@ const CAREER = {
       <div class="row"><button class="btn ghost" data-act="title">Save &amp; quit to title</button></div></div>
       <div class="card"><h4>SETTINGS</h4><p>Difficulty</p><div class="row">${Object.keys(DIFFICULTY).map((d) => opt('difficulty', d, d)).join('')}</div>
       <p>Game style</p><div class="row">${opt('style', 'moments', 'Key Moments')}${opt('style', 'full', 'Every Snap')}</div>
-      <div class="row"><button class="btn ghost" data-act="controls">Controls</button></div></div>
+      <div class="row"><button class="btn ghost" data-act="controls">Controls</button><button class="btn ghost" data-act="tutorial">Replay interactive tutorial</button></div></div>
       <div class="card"><h4>GAMEPLAY PRESENTATION</h4>
       <p>Camera</p><div class="row">${Object.entries(CAMERAS).map(([k, v]) => `<button class="btn sm ${PREFS.d.camera === k ? '' : 'ghost'}" data-pref="camera:${k}">${v.name}</button>`).join('')}</div>
       <p>Instant replays after big plays</p><div class="row">${pb('autoReplay', true, 'On')}${pb('autoReplay', false, 'Off')}</div>
@@ -455,6 +482,7 @@ const CAREER = {
     const sp = Math.round(p.train * 0.6 + p.film * 0.2); C.player.sp += sp;
     L.energy += -p.train * 1.4 - 10 + p.rest * 5 + 12; L.gpa += (p.study - 4) * 0.025; L.brand += p.recruit * 0.6;
     C.week.filmBoost = Math.round(p.film * 0.8);
+    if (p.film === 0) { L.coachTrust -= 4; lines.push('<b>Film:</b> you skipped film all week and Coach noticed. Coach Trust −4'); } else if (p.film === 1) { L.coachTrust -= 1.5; lines.push('Coach wants to see you in the film room more. Coach Trust −1.5'); }
     if (L.energy < 35) lines.push('You look worn down. Consider more rest hours.');
     if (L.gpa < 2.3) lines.push('<b>Eligibility warning:</b> core GPA below 2.3.');
     // recruiting

@@ -112,9 +112,16 @@ const AUDIO = {
     if (!this.ctx || !this.on) return; [0, 0.32, 0.95, 1.2, 1.45].forEach((d) => setTimeout(() => this.clap(), d * 1000));
   },
   // PA announcer / referee mic via the browser's speech engine (optional)
-  say(text, ref) {
+  // hype: 0 calm, 1 excited, 2 screaming. Picks the most energetic English voice the browser has.
+  say(text, ref, hype) {
     if (typeof speechSynthesis === 'undefined' || !this.on || (typeof PREFS !== 'undefined' && !PREFS.d.announcer)) return;
-    try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = ref ? 1.0 : 1.08; u.pitch = ref ? 0.8 : 0.95; u.volume = Math.min(1, this.vol + 0.2); speechSynthesis.speak(u); } catch (e) { }
+    try {
+      speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text), h = ref ? 0 : (hype == null ? 1 : hype);
+      if (!this._voice) { const vs = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang)); this._voice = vs.find((v) => /Daniel|Google US English|Aaron|Alex|Guy|Fred/i.test(v.name)) || vs[0] || null; }
+      if (this._voice && !ref) u.voice = this._voice;
+      u.rate = ref ? 1.0 : [1.05, 1.18, 1.3][h]; u.pitch = ref ? 0.8 : [1.0, 1.2, 1.4][h]; u.volume = ref ? Math.min(1, this.vol + 0.2) : 1;
+      speechSynthesis.speak(u);
+    } catch (e) { }
   },
   whistle(at) {
     const c = this.ctx, o = c.createOscillator(), lfo = c.createOscillator(), lg = c.createGain(), g = c.createGain();

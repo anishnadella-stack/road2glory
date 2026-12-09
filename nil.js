@@ -89,13 +89,13 @@ const NIL = {
     CAREER.clampLife(); SAVE.autosave(C);
   },
   buy(C, id) {
-    const it = COL_SHOP.find((x) => x.id === id), c = C.col; if (!it || c.cash < it.cost || (it.once && C.owned[it.id])) return;
-    c.cash -= it.cost; if (it.once) C.owned[it.id] = true;
+    const it = COL_SHOP.find((x) => x.id === id), c = C.col, pr = it && Math.round(CAREER.priceOf(C, it)); if (!it || c.cash < pr || (it.once && C.owned[it.id])) return;
+    c.cash -= pr; CAREER.bought(C, it); if (it.once) C.owned[it.id] = true;
     if (it.kind === 'boost') C.boosts.push({ id: it.id, name: it.name, fx: it.fx, games: it.games, inj: it.inj || 1 });
     if (it.kind === 'perm') { C.perks[it.id] = true; if (it.id === 'cnutri') C.player.ratings.STA = Math.min(99, C.player.ratings.STA + 2); }
     if (it.id === 'cinvest') c.invest += it.cost;
     if (it.brand) C.life.brand += it.brand; if (it.energy) C.life.energy += it.energy;
-    CAREER.clampLife(); CAREER.news('<b>Bought:</b> ' + it.name + ' (' + this.fmt(it.cost) + ')'); UI.toast('Purchased: ' + it.name); SAVE.autosave(C);
+    CAREER.clampLife(); CAREER.news('<b>Bought:</b> ' + it.name + ' (' + this.fmt(pr) + ')'); UI.toast('Purchased: ' + it.name); SAVE.autosave(C);
   },
   tickBoosts(C) { C.boosts = (C.boosts || []).map((b) => Object.assign(b, { games: b.games - 1 })).filter((b) => b.games > 0); },
   offseason(C) {
@@ -105,7 +105,7 @@ const NIL = {
   },
   tab(C) {
     this.ensure(C); const c = C.col, own = C.owned;
-    const row = (it) => { const owned = it.once && own[it.id], can = c.cash >= it.cost && !owned; return `<div class="shop-i ${it.kind}"><div><b>${it.name}</b><small>${it.d}</small></div><span>${this.fmt(it.cost)}</span>${owned ? '<em class="offer">OWNED</em>' : `<button class="btn sm ${can ? 'gold' : 'ghost'}" data-cbuy="${it.id}" ${can ? '' : 'disabled'}>Buy</button>`}</div>`; };
+    const row = (it) => { const pr = Math.round(CAREER.priceOf(C, it)), owned = it.once && own[it.id], can = c.cash >= pr && !owned; return `<div class="shop-i ${it.kind}"><div><b>${it.name}</b><small>${it.d}</small></div><span>${this.fmt(pr)}</span>${owned ? '<em class="offer">OWNED</em>' : `<button class="btn sm ${can ? 'gold' : 'ghost'}" data-cbuy="${it.id}" ${can ? '' : 'disabled'}>Buy</button>`}</div>`; };
     const wkInc = (C.life.brand >= 40 ? (C.life.brand - 35) * 12 * (0.5 + COLLEGE_BY[c.abbr].p * 0.1) : 0) + c.revShare / 12 + c.deals.reduce((a, d) => a + d.pay, 0);
     return `<div class="grid2"><div class="card"><h4>BANK ACCOUNT</h4><div class="dvg"><div><small>BALANCE</small><b class="${c.cash < 0 ? 'dn' : ''}">${this.fmt(c.cash)}</b></div><div><small>WEEKLY IN</small><b>${this.fmt(wkInc)}</b><span>before taxes</span></div><div><small>WEEKLY OUT</small><b>${this.fmt(this.expenses(C))}</b><span>living costs</span></div></div>
         <p>NIL earned so far: <b>${this.fmt(c.nil)}</b> · Invested: <b>${this.fmt(c.invest)}</b> · School revenue share: <b>${c.revShare ? this.fmt(c.revShare) + '/season' : 'none yet'}</b></p>

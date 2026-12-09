@@ -21,6 +21,9 @@ Object.assign(ROUTES, {
   in5: { pts: [[5, 0], [5.6, -12]] }, out5: { pts: [[5, 0], [5.6, 12]] }, stick: { pts: [[6, 0], [6, -1.5]], stop: true },
   screen: { pts: [[-2.5, 3], [-2, 6]], stop: true }, bubble: { pts: [[-1, 2.5], [-0.5, 6]], stop: true },
   sail: { pts: [[8, 0], [15, 7], [16, 16]] }, fade: { pts: [[4, 1.5], [26, 4]] }, shallow: { pts: [[1.5, 0], [3, -26]] },
+  sluggo: { pts: [[2.5, 0], [5, -2.5], [40, -3]] }, outup: { pts: [[6, 0], [6.5, 4], [40, 5]] }, spot: { pts: [[6, 0], [5.5, -3]], stop: true },
+  deepcross: { pts: [[3, 0], [14, -12], [16, -40]] }, angle: { pts: [[1, 4], [5, -2], [8, -14]] }, tunnel: { pts: [[-1, -3], [-0.5, -7]], stop: true },
+  whip: { pts: [[5, -3], [5.5, 4], [6, 14]] },
 });
 
 // pull: offensive linemen who pull to the hole. cat drives the play-call tabs.
@@ -45,6 +48,16 @@ const PLAYBOOK = [
   { id: 'rpo', name: 'Zone RPO Bubble', cat: 'rpo', type: 'pass', pa: true, form: 'GUN_DUBS', routes: { X: 'slant', SL: 'bubble', Z: 'go', TE: 'block', RB: 'block' }, read: ['SL', 'X'], drop: 0.6, depth: 5.5, tag: 'RPO', desc: 'Zone mesh — pull and throw the bubble or slant.' },
   { id: 'pa', name: 'PA Boot', cat: 'pa', type: 'pass', pa: true, boot: true, form: 'SINGLEBACK', routes: { X: 'post', Z: 'comeback', SL: 'corner', TE: 'drag', RB: 'flat' }, read: ['TE', 'Z', 'SL', 'X', 'RB'], drop: 1.8, depth: 7, tag: 'Play Action', desc: 'Sell the run, roll out to the flood.' },
   { id: 'pa_post', name: 'PA Shot Post', cat: 'pa', type: 'pass', pa: true, form: 'I_FORM', routes: { X: 'post', Z: 'dig', TE: 'out', SL: 'block', RB: 'block' }, read: ['X', 'Z', 'TE'], drop: 2.0, depth: 8, tag: 'Play Action', desc: 'Max protect, take the deep shot.' },
+  { id: 'ycross', name: 'Y-Cross', cat: 'pass', type: 'pass', form: 'GUN_TRIPS', routes: { TE: 'deepcross', Z: 'go', SL: 'flat', X: 'post', RB: 'block' }, read: ['TE', 'SL', 'X', 'Z'], drop: 1.6, depth: 7.5, tag: 'Medium', desc: 'Deep crosser under a clear-out.' },
+  { id: 'snag', name: 'Snag', cat: 'pass', type: 'pass', form: 'BUNCH', routes: { Z: 'corner', SL: 'spot', TE: 'flat', X: 'slant', RB: 'block' }, read: ['SL', 'TE', 'Z', 'X'], drop: 0.9, depth: 5.5, tag: 'Quick', desc: 'Spot, corner, flat triangle.' },
+  { id: 'teseam', name: 'TE Seam', cat: 'pass', type: 'pass', form: 'SINGLEBACK', routes: { TE: 'seam', X: 'dig', Z: 'comeback', SL: 'flat', RB: 'block' }, read: ['TE', 'X', 'SL', 'Z'], drop: 1.5, depth: 7, tag: 'Medium', desc: 'Split the safeties with the tight end.' },
+  { id: 'texas', name: 'HB Texas', cat: 'pass', type: 'pass', form: 'GUN_DUBS', routes: { RB: 'angle', X: 'go', Z: 'curl', SL: 'out5', TE: 'hitch' }, read: ['RB', 'SL', 'TE', 'Z'], drop: 1.1, depth: 6.5, tag: 'Short', desc: 'Back runs an angle route at the linebacker.' },
+  { id: 'shallowx', name: 'Shallow Cross', cat: 'pass', type: 'pass', form: 'GUN_TRIPS', routes: { X: 'shallow', SL: 'dig', TE: 'stick', Z: 'go', RB: 'whip' }, read: ['X', 'SL', 'TE', 'RB', 'Z'], drop: 1.2, depth: 6.5, tag: 'Short', desc: 'Drag underneath, dig over the top.' },
+  { id: 'sluggo', name: 'Sluggo', cat: 'pass', type: 'pass', form: 'GUN_DUBS', routes: { X: 'sluggo', Z: 'hitch', SL: 'out5', TE: 'flat', RB: 'block' }, read: ['Z', 'SL', 'X', 'TE'], drop: 1.7, depth: 8, tag: 'Deep', desc: 'Slant-and-go double move.' },
+  { id: 'outup', name: 'Out & Up', cat: 'pass', type: 'pass', form: 'GUN_TRIPS', routes: { Z: 'outup', X: 'curl', SL: 'drag', TE: 'stick', RB: 'block' }, read: ['TE', 'SL', 'X', 'Z'], drop: 1.7, depth: 8, tag: 'Deep', desc: 'Sell the out, go over the top.' },
+  { id: 'wrscreen', name: 'WR Tunnel Screen', cat: 'screen', type: 'pass', form: 'GUN_DUBS', screen: true, routes: { X: 'tunnel', Z: 'go', SL: 'block', TE: 'block', RB: 'block' }, read: ['X'], drop: 0.5, depth: 5, tag: 'Screen', desc: 'Receiver comes back inside behind blockers.' },
+  { id: 'pa_cross', name: 'PA Crossers', cat: 'pa', type: 'pass', pa: true, form: 'I_FORM', routes: { X: 'post', Z: 'deepcross', TE: 'drag', RB: 'flat', SL: 'block' }, read: ['Z', 'TE', 'RB', 'X'], drop: 1.9, depth: 7.5, tag: 'Play Action', desc: 'Fake the run, cross the field.' },
+  { id: 'hail', name: 'Hail Mary', cat: 'pass', type: 'pass', form: 'EMPTY', routes: { X: 'go', Z: 'go', SL: 'go', TE: 'go', RB: 'seam' }, read: ['X', 'SL', 'TE', 'Z', 'RB'], drop: 2.0, depth: 9, tag: 'Hail Mary', hail: true, desc: 'Everybody deep. Only when you need a miracle.' },
   // ---- run ----
   { id: 'iz', name: 'Inside Zone', cat: 'run', type: 'run', form: 'GUN_TRIPS', hole: 1.5, carrier: 'RB', tag: 'Run', desc: 'Read the playside A/B gap, cut back if it closes.' },
   { id: 'oz', name: 'Outside Zone', cat: 'run', type: 'run', form: 'PISTOL', hole: 7, carrier: 'RB', tag: 'Run', desc: 'Stretch the edge, one cut and go.' },
@@ -57,6 +70,11 @@ const PLAYBOOK = [
   { id: 'qbp', name: 'QB Power', cat: 'run', type: 'run', form: 'GUN_TRIPS', hole: 2.5, carrier: 'QB', pull: ['LG'], tag: 'QB Run', desc: 'Designed QB run behind a puller.' },
   { id: 'qbd', name: 'QB Draw', cat: 'run', type: 'run', form: 'GUN_DUBS', hole: 1, carrier: 'QB', draw: true, tag: 'QB Run', desc: 'Drop like a pass, then take off.' },
   { id: 'ro', name: 'Read Option', cat: 'run', type: 'run', form: 'PISTOL', hole: 4, carrier: 'QB', option: true, tag: 'Option · 5 = give', desc: 'Read the end man: give (5) or keep.' },
+  { id: 'stretch', name: 'Stretch', cat: 'run', type: 'run', form: 'SINGLEBACK', hole: 9, carrier: 'RB', tag: 'Run', desc: 'Get to the edge, cut up behind the tight end.' },
+  { id: 'trap', name: 'Trap', cat: 'run', type: 'run', form: 'I_FORM', hole: 1, carrier: 'RB', pull: ['LG'], quick: true, tag: 'Run', desc: 'Let the tackle in, trap him with the guard.' },
+  { id: 'pinpull', name: 'Pin & Pull', cat: 'run', type: 'run', form: 'PISTOL', hole: 8, carrier: 'RB', pull: ['LG', 'LT'], tag: 'Run', desc: 'Linemen pull and lead the sweep.' },
+  { id: 'speedopt', name: 'Speed Option', cat: 'run', type: 'run', form: 'PISTOL', hole: 9, carrier: 'QB', option: true, tag: 'Option · 5 = pitch', desc: 'Attack the edge, pitch or keep.' },
+  { id: 'qbcounter', name: 'QB Counter', cat: 'run', type: 'run', form: 'GUN_DUBS', hole: 3, carrier: 'QB', pull: ['LG'], counter: true, tag: 'QB Run', desc: 'Counter step, QB follows the puller.' },
   { id: 'sneak', name: 'QB Sneak', cat: 'run', type: 'run', form: 'GOAL_LINE', hole: 0, carrier: 'QB', quick: true, tag: 'QB Run', desc: 'Push the pile for a yard.' },
 ];
 for (const p of PLAYBOOK) { if (!p.routes) p.routes = { X: 'block', Z: 'block', SL: 'block', TE: 'block', RB: 'block' }; }
@@ -97,6 +115,7 @@ const CALLER = {
       if (p.form === 'GOAL_LINE') w *= s.gl ? 3 : 0.05;
       if (p.id === 'sneak') w *= s.togo <= 1 ? 2 : 0.02;
       if (p.id === 'fade') w *= s.rz ? 2.5 : 0.1;
+      if (p.hail) w *= (s.late || (s.q === 2 && s.clock < 15)) && s.lead < 0 && s.ballOn < 70 && s.clock < 15 ? 20 : 0;
       if (p.form === 'I_FORM' && s.togo <= 3) w *= 1.4;
       if (p.carrier === 'QB' && !p.option) w *= 0.45;
       if (recent.includes(p.id)) w *= 0.25;
@@ -117,4 +136,31 @@ const CALLER = {
     return r < 0.25 ? 'C3' : r < 0.45 ? 'C2' : r < 0.65 ? 'C1' : r < 0.78 ? 'C4' : r < 0.88 ? 'FZ' : 'SPY';
   },
   remember(M, p) { M.recentPlays = [...(M.recentPlays || []), p.id].slice(-3); if (p.type === 'run') M.driveRuns = (M.driveRuns || 0) + 1; },
+};
+
+// ---------------- play scouting / overuse ----------------
+// Call the same shot play too often and the defense sits on it: deep shots lock after 2 calls a half,
+// any pass after 4 a game (6 for runs) — unless it's desperation time (3rd/4th & 20+, or the last 2:00 of a half).
+// Every repeat also "keys" the defense: faster breaks on the ball, more INTs, tighter coverage.
+const PLAYLOCK = {
+  deep(p) { return p.tag === 'Deep' || p.id === 'pa_post' || p.id === '4v'; },
+  desperate(G) { return (G.down >= 3 && G.toGo >= 20) || ((G.q === 2 || G.q >= 4) && G.clock <= 120); },
+  hailOK(G) { return ((G.q === 2 || G.q >= 4) && G.clock <= 20) || (G.down >= 3 && G.toGo >= 25); },
+  half(G) { return G.q <= 2 ? 1 : 2; },
+  use(G, p) { return (G.playUse && G.playUse[p.id]) || 0; },
+  hUse(G, p) { const h = G.playUseH; return h && h.h === this.half(G) ? h.c[p.id] || 0 : 0; },
+  reason(G, p) {
+    if (p.hail) return this.hailOK(G) ? null : 'LATE ONLY';
+    if (this.desperate(G)) return null;
+    if (this.deep(p) && this.hUse(G, p) >= 2) return 'SCOUTED';
+    if (this.use(G, p) >= (p.type === 'pass' ? 4 : 6)) return 'SCOUTED';
+    return null;
+  },
+  keyed(G, p) { return p ? U.clamp(this.use(G, p) * 0.12 + (this.deep(p) ? this.hUse(G, p) * 0.15 : 0), 0, 0.7) : 0; },
+  mark(G, p) {
+    G.playUse = G.playUse || {}; G.playUse[p.id] = (G.playUse[p.id] || 0) + 1;
+    const h = this.half(G); if (!G.playUseH || G.playUseH.h !== h) G.playUseH = { h, c: {} };
+    G.playUseH.c[p.id] = (G.playUseH.c[p.id] || 0) + 1;
+  },
+  flipped(p) { return p.flip ? p : Object.assign({}, p, { flip: true }); },
 };

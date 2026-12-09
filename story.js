@@ -8,7 +8,7 @@ const FX = {
   sp(C, v) { C.player.sp += v; },
   attr(C, k, v) { C.player.ratings[k] = U.clamp((C.player.ratings[k] || 50) + v, 25, 99); },
   film(C, v) { C.week.filmBoost = (C.week.filmBoost || 0) + v; },
-  chem(C, v) { if (C.col) C.col.chem = U.clamp((C.col.chem || 50) + v, 0, 100); },
+  chem(C, v) { if (C.level === 'nfl' && C.pro) C.pro.chem = U.clamp((C.pro.chem || 50) + v, 0, 100); else if (C.level === 'college' && C.col) C.col.chem = U.clamp((C.col.chem || 50) + v, 0, 100); else C.chem = U.clamp((C.chem || 50) + v, 0, 100); },
   nil(C, v) { if (C.col) { if (v > 0) C.col.nil = (C.col.nil || 0) + v; C.col.cash = (C.col.cash || 0) + (v > 0 ? v * (1 - NIL_TAX) : v); } },
   school(C, abbr, v) { const s = C.recruit && C.recruit.schools[abbr]; if (s) s.interest = U.clamp(s.interest + v, 0, 100); },
   posAttr(C) { const k = POSITIONS[C.player.pos].key; return k[U.randi(0, Math.min(5, k.length - 1))]; },

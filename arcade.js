@@ -52,7 +52,8 @@ const ARCADE = {
   // stop the needle in the window
   t_timing(def, st) {
     const rounds = def.rounds || 6; let r = 0, x = 0, dir = 1, spd = 1.1, zone = null, flashT = 0, flashTxt = '', hits = [];
-    const newZone = () => { const w = U.clamp(0.22 - r * 0.022, 0.07, 0.3); zone = { a: U.rand(0.1, 0.9 - w), w }; spd = 1.0 + r * 0.17; };
+    let shrink = 0; // the window only tightens after a non-perfect rep
+    const newZone = (keep) => { if (!keep && r > 0) shrink++; const w = U.clamp(0.22 - shrink * 0.022, 0.07, 0.3); zone = { a: U.rand(0.1, 0.9 - w), w }; spd = 1.0 + r * 0.17; };
     newZone();
     return {
       hud: () => `${Math.min(r + 1, rounds)}/${rounds}`,
@@ -69,7 +70,7 @@ const ARCADE = {
         if (st.keys.includes('Space')) {
           const c = zone.a + zone.w / 2, d = Math.abs(x - c) / (zone.w / 2); const q = d <= 1 ? 1 - d * 0.65 : Math.max(0, 0.25 - (d - 1) * 0.3);
           hits.push(q); flashT = 0.7; flashTxt = q > 0.85 ? 'PERFECT' : q > 0.5 ? 'GOOD' : q > 0.3 ? 'OK' : 'MISS';
-          r++; if (r >= rounds) st.over = true; else newZone();
+          r++; if (r >= rounds) st.over = true; else newZone(q > 0.85);
         }
       },
       score: () => hits.reduce((a, b) => a + b, 0) / rounds * 100,

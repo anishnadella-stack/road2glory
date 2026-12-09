@@ -299,10 +299,10 @@ const MATCH = {
     let cards = '', title, sub, tabs = '';
     this._call = null; this._def = null; this._press = false;
     if (pos === 'QB') {
-      title = 'CALL YOUR PLAY'; sub = 'Pick a play · Space snaps · H+1-5 hot route · V audible';
-      this._rec = CALLER.recommend(M, 4).map((p) => p.id);
+      title = 'CALL YOUR PLAY'; sub = '';
+      this._rec = CALLER.recommend(M, 10).filter((p) => !PLAYLOCK.reason(M, p)).slice(0, 4).map((p) => p.id);
       this._tab = this._tab || 'rec';
-      tabs = `<div class="ps-tabs">${[['rec', 'RECOMMENDED'], ['run', 'RUN'], ['pass', 'PASS'], ['pa', 'PLAY ACTION / RPO'], ['screen', 'SCREENS']].map(([k, n]) => `<button class="${this._tab === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</div>`;
+      tabs = `<div class="ps-tabs">${[['rec', 'RECOMMENDED'], ['run', 'RUN'], ['pass', 'PASS'], ['pa', 'PLAY ACTION / RPO'], ['screen', 'SCREENS']].map(([k, n]) => `<button class="${this._tab === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}<button class="flipb ${this._flip ? 'on' : ''}" data-flip="1">⇄ FLIP</button></div>`;
       cards = this.qbCards();
     } else if (this.isOffUser()) {
       const c = this.coachCall(); this._call = c;
@@ -324,8 +324,9 @@ const MATCH = {
     el.classList.remove('hidden');
     el.onclick = (e) => {
       const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.flip) { this._flip = !this._flip; b.classList.toggle('on', this._flip); document.getElementById('psGrid').innerHTML = this.qbCards(); return; }
       if (b.dataset.tab) { this._tab = b.dataset.tab; el.querySelectorAll('.ps-tabs button').forEach((x) => x.classList.toggle('on', x === b)); document.getElementById('psGrid').innerHTML = this.qbCards(); return; }
-      if (b.dataset.play) this.launchScrimmage(PLAYS.find((p) => p.id === b.dataset.play), null);
+      if (b.dataset.play) { let pl = PLAYS.find((p) => p.id === b.dataset.play); if (PLAYLOCK.reason(M, pl)) return; PLAYLOCK.mark(M, pl); if (this._flip) pl = PLAYLOCK.flipped(pl); this.launchScrimmage(pl, null); }
       else if (b.dataset.go) this.launchScrimmage(this._call, null);
       else if (b.dataset.def) { const pb = document.getElementById('pressBox'); this._press = pb && pb.checked; this.launchScrimmage(this._aiPlay || this.coachCall(), b.dataset.def); }
       else if (b.dataset.act === 'replay') { this.stopJumble(); el.classList.add('hidden'); REPLAY.play(this, this.lastRec, () => this.showPresnap()); }
@@ -343,14 +344,15 @@ const MATCH = {
   },
   qbCards() {
     const tab = this._tab || 'rec', rec = this._rec || [];
-    const list = tab === 'rec' ? rec.map((id) => PLAYS.find((p) => p.id === id)) : PLAYS.filter((p) => tab === 'pa' ? (p.cat === 'pa' || p.cat === 'rpo') : p.cat === tab);
-    return list.map((p) => `<button class="pcard art" data-play="${p.id}"><svg class="rsvg" viewBox="0 0 120 64" data-pid="${p.id}">${this.routeArt(p, 0, false)}</svg><b class="pname">${p.name}</b><span>${(FORMATIONS[p.form] || {}).name} · ${p.tag}</span>${rec.includes(p.id) ? '<em class="recb">REC</em>' : ''}</button>`).join('');
+    const M = this.M, list0 = tab === 'rec' ? rec.map((id) => PLAYS.find((p) => p.id === id)) : PLAYS.filter((p) => (tab === 'pa' ? (p.cat === 'pa' || p.cat === 'rpo') : p.cat === tab) && (!p.hail || PLAYLOCK.hailOK(M)));
+    const list = list0.map((p) => (this._flip ? PLAYLOCK.flipped(p) : p));
+    return list.map((p) => { const lk = PLAYLOCK.reason(M, p); return `<button class="pcard art ${lk ? 'locked' : ''}" ${lk ? 'disabled' : ''} data-play="${p.id}"><svg class="rsvg" viewBox="0 0 120 64" data-pid="${p.id}">${this.routeArt(p, 0, false)}</svg><b class="pname">${p.name}</b><span>${(FORMATIONS[p.form] || {}).name} · ${p.tag}</span>${lk ? `<em class="lockb">🔒 ${lk}</em>` : rec.includes(p.id) ? '<em class="recb">REC</em>' : ''}</button>`; }).join('');
   },
   // play art is generated from the real engine formation + routes, so the diagram always matches the play
-  artData(p) {
-    this._art = this._art || {}; const key = p.id + ':' + Math.round(this.M.hashY);
+  artData(p, mk) {
+    this._art = this._art || {}; const key = (mk ? 'mp' : '') + p.id + (p.flip ? 'F' : '') + ':' + Math.round(mk ? 0 : this.M.hashY);
     if (this._art[key]) return this._art[key];
-    const S = createPlay(this.setupFor('scrimmage', p, 'C2')), L = S.los, by = S.by;
+    const S = createPlay(mk ? mk(p) : this.setupFor('scrimmage', p, 'C2')), L = S.los, by = S.by;
     const X = (y) => U.clamp(60 + (y - by) * 2.05, 3, 117), Y = (x) => U.clamp(46 - (x - L) * 1.2, 3, 61);
     const COL = { X: '#3ba9ff', SL: '#ff4d6d', TE: '#ffd23f', Z: '#3ddc84', RB: '#c084fc' };
     const D = { ol: [], qb: null, rec: [], run: null, pulls: [] };
@@ -363,8 +365,8 @@ const MATCH = {
     if (p.type === 'run') { const c = p.carrier === 'QB' ? S.P.find((q) => q.slot === 'QB') : S.P.find((q) => q.slot === 'RB'); const hy = by + (p.hole || 0); D.run = { col: p.carrier === 'QB' ? '#ffd23f' : '#c084fc', pts: [[X(c.y), Y(c.x)], [X(by + (p.hole || 0) * 0.3), Y(L - 3)], [X(hy), Y(L + 1)], [X(hy + Math.sign(p.hole || 0) * 2), Y(L + 12)]] }; }
     return (this._art[key] = D);
   },
-  routeArt(p, amp, swap) {
-    const D = this.artData(p), j = () => (Math.random() - 0.5) * amp;
+  routeArt(p, amp, swap, mk) {
+    const D = this.artData(p, mk), j = () => (Math.random() - 0.5) * amp;
     let routes = D.rec.map((r) => r.pts);
     if (swap) routes = routes.slice().sort(() => Math.random() - 0.5);
     let out = `<defs><marker id="ah" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6z" fill="#ffd23f"/></marker></defs><line x1="2" y1="46" x2="118" y2="46" stroke="#3c82ff" stroke-width="1"/>`;
@@ -428,6 +430,13 @@ const MATCH = {
     if (home) return { jersey: c1, num: L(c2) || c2 === '#ffffff' ? c2 : '#ffffff', pants: L(c2) ? '#eeeeee' : c2, helmet: L(c1) ? c2 : c1, stripe: c2, socks: c1 };
     return { jersey: '#f4f4f4', num: L(c1) ? c2 : c1, pants: L(c1) ? c2 : c1, helmet: L(c1) ? c2 : c1, stripe: L(c2) ? c2 : '#ffffff', socks: '#f4f4f4' };
   },
+  // real names/numbers by engine slot for offense (O) and defense (D)
+  rostersFor(usOff) {
+    if (typeof ROSTERS === 'undefined') return null;
+    const M = this.M, mine = ROSTERS.slots(M.level, M.usAbbr, true, this.pos()), theirs = ROSTERS.slots(M.level, M.oppAbbr, false);
+    if (!mine && !theirs) return null;
+    return { O: (usOff ? mine : theirs) || null, D: (usOff ? theirs : mine) || null };
+  },
   setupFor(kind, play, defCall) {
     const M = this.M;
     // goalposts: NFL & NCAA 18'6" wide, NFHS 23'4". Hashes: NFL 18'6" apart, NCAA 40', NFHS 53'4"
@@ -442,10 +451,12 @@ const MATCH = {
       pulse: { v: this.pulse() / 100, vsUser: !M.home }, weather: WEATHER.mods(M.weather), level: M.level,
       offUni: this.uniFor(us ? M.usCol : M.oppCol, us ? M.home : !M.home), defUni: this.uniFor(us ? M.oppCol : M.usCol, us ? !M.home : M.home),
       targetBias: this.pos() === 'WR' ? 0.3 + trust / 250 : this.pos() === 'HB' ? 0.25 : 0,
+      chem: CAREER.chemOf(this.C), rosters: this.rostersFor(us), keyed: us && this.pos() === 'QB' && play ? PLAYLOCK.keyed(M, play) * 0.8 : 0,
       desperate: (M.q === 2 || M.q >= 4) && M.clock <= 10 && (M.q < 4 || (M.score.us < M.score.them && M.score.them - M.score.us <= 8 && us) || (M.score.them < M.score.us && M.score.us - M.score.them <= 8 && !us)),
     };
     if (((this.C.pro && this.C.pro.perks && this.C.pro.perks.mind) || (this.C.perks && this.C.perks.cmind)) && s.pulse) s.pulse.v *= 0.6;
     if (kind !== 'scrimmage') { s.offR = M.ourR; s.defR = M.oppR; s.offCol = cbc; s.defCol = opp; s.userSide = 'O'; s.hashY = 0; s.offUni = this.uniFor(M.usCol, M.home); s.defUni = this.uniFor(M.oppCol, !M.home); }
+    if (kind !== 'scrimmage') s.rosters = this.rostersFor(true);
     if (kind === 'pat') s.los = 97;
     if (kind === 'kickoff') s.los = M.kickFrom;
     return s;
@@ -534,13 +545,15 @@ const MATCH = {
     const M = this.M, home = M.home ? 'us' : 'them', off = M.poss, def = this.other(M.poss), homeOff = off === home;
     const name = (t) => t === 'us' ? M.usMascot : M.oppMascot;
     if (R.type === 'penalty') { const onHome = (R.penYds < 0) === homeOff; onHome ? AUDIO.boo() : AUDIO.pop(0.4); AUDIO.say(R.desc.replace(/🚩|·/g, ',').toLowerCase(), true); return; }
-    if (R.td) { homeOff ? AUDIO.pop(1.25) : AUDIO.groan(); AUDIO.say('Touchdown, ' + name(off) + '!'); return; }
-    if (R.defTD) { homeOff ? AUDIO.groan() : AUDIO.pop(1.25); AUDIO.say('Touchdown, ' + name(def) + '!'); return; }
-    if (R.turnover) { homeOff ? AUDIO.groan() : AUDIO.pop(1.1); AUDIO.say(/INTERCEPT|PICK/.test(R.desc) ? 'Intercepted!' : 'Fumble, recovered by the defense!'); return; }
-    if (R.sack) { homeOff ? AUDIO.ooh(0.8) : AUDIO.pop(0.9); return; }
-    if (R.safety) { homeOff ? AUDIO.groan() : AUDIO.pop(1); AUDIO.say('Safety!'); return; }
-    if (R.kind === 'fg' || R.kind === 'pat') { R.good ? AUDIO.pop(0.8) : AUDIO.groan(); if (R.kind === 'fg') AUDIO.say(R.good ? 'The kick is good!' : 'No good!'); return; }
-    if (R.yards >= 15) { homeOff ? AUDIO.pop(0.75) : AUDIO.groan(); return; }
+    const S = this.S, who = S && S.carrier && S.carrier.name ? S.carrier.name : null, P = (a) => a[U.randi(0, a.length - 1)];
+    const late = M.q >= 4 && Math.abs(M.score.us - M.score.them) <= 8, H = late ? 2 : 1;
+    if (R.td) { homeOff ? AUDIO.pop(1.25) : AUDIO.groan(); AUDIO.say(P([`TOUCHDOWN ${name(off).toUpperCase()}!`, `${who ? who + '! ' : ''}He's gone! Touchdown!`, `Into the end zone! ${who || name(off)} scores!`, `Six! ${who ? who + ' takes it to the house!' : 'What a drive!'}`]), false, 2); return; }
+    if (R.defTD) { homeOff ? AUDIO.groan() : AUDIO.pop(1.25); AUDIO.say(P([`Pick six! Touchdown ${name(def)}!`, `The defense scores! Unbelievable!`]), false, 2); return; }
+    if (R.turnover) { homeOff ? AUDIO.groan() : AUDIO.pop(1.1); AUDIO.say(/INTERCEPT|PICK/.test(R.desc) ? P(['Picked off!', 'Intercepted! What a play!', 'Oh, he threw it right to him!']) : P(['Fumble! Defense has it!', 'Ball is out! Recovered by the defense!']), false, H + 0); return; }
+    if (R.sack) { homeOff ? AUDIO.ooh(0.8) : AUDIO.pop(0.9); if (U.chance(0.6)) AUDIO.say(P(['Sacked!', 'Down goes the quarterback!', 'Got him!']), false, 1); return; }
+    if (R.safety) { homeOff ? AUDIO.groan() : AUDIO.pop(1); AUDIO.say('Safety! Two points!', false, 2); return; }
+    if (R.kind === 'fg' || R.kind === 'pat') { R.good ? AUDIO.pop(0.8) : AUDIO.groan(); if (R.kind === 'fg') AUDIO.say(R.good ? (late ? 'IT IS GOOD! Right down the middle!' : 'The kick is good!') : 'No good! Wide!', false, late ? 2 : 1); return; }
+    if (R.yards >= 15) { homeOff ? AUDIO.pop(0.75) : AUDIO.groan(); AUDIO.say(P([`${who ? who + ' ' : ''}breaks free!`, `Big gain! ${R.yards} yards!`, `Look at him go!`, `What a play${who ? ' by ' + who : ''}!`]), false, R.yards >= 30 ? 2 : H); return; }
     if (R.type === 'inc' && M.down >= 3) { homeOff ? AUDIO.groan() : AUDIO.pop(0.6); return; }
     if (R.yards > 0 && R.yards >= M.toGo && M.toGo > 0) { if (homeOff) AUDIO.pop(0.35); AUDIO.say('First down.', true); }
   },

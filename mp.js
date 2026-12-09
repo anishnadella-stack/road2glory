@@ -1,0 +1,660 @@
+'use strict';
+// =====================================================================
+//  1v1 HEAD-TO-HEAD (Madden-style online versus)
+//  - Each player picks a college or NFL team (ranked by a weighted team rating).
+//  - Offense: you call the play and control the QB; whoever gets the ball (catch, handoff) becomes you.
+//  - Defense: you call the coverage, pick the defender you control, and can switch (Tab).
+//  - You kick your own kickoffs, field goals, PATs and punts; 4th-down, 2-pt, onside and timeout calls are yours.
+//  - Injuries, penalties, clock rules, halftime, overtime.
+//  Networking: the host runs the simulation; the guest sends inputs and receives frames.
+//    Online = WebRTC data channels (signalled through Firestore). Same computer = two tabs (BroadcastChannel).
+// =====================================================================
+
+// 1v1 team ratings (game ratings, not official). OVR = 45% offense + 45% defense + 10% special teams.
+const MP_NFL = { // [overall, offense lean]
+  PHI: [90, 0], SEA: [89, -2], BUF: [89, 3], BAL: [89, 3], KC: [88, 0], DET: [88, 3], LAR: [88, 2], DEN: [87, -3], NE: [86, 2], GB: [86, 0],
+  HOU: [85, -4], LAC: [85, -1], SF: [85, 1], TB: [84, 3], MIN: [84, -2], CHI: [84, 1], JAX: [84, 1], WAS: [83, 2], PIT: [82, -3], CIN: [82, 6],
+  IND: [82, 1], DAL: [81, 4], ATL: [80, 2], CAR: [80, 0], NYG: [79, -2], ARI: [78, 1], MIA: [78, 2], CLE: [76, -6], LV: [76, 1], NYJ: [75, -3],
+  NO: [75, -1], TEN: [75, 0],
+};
+const MPT = {
+  hash(s) { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 1000; return h; },
+  list(level) {
+    let L;
+    if (level === 'nfl') L = NFL_TEAMS.map((t) => { const [o, lean] = MP_NFL[t.abbr] || [80, 0]; return { abbr: t.abbr, name: t.city, mascot: t.name, c1: t.c1, c2: t.c2, off: o + lean, def: o - lean, st: o - 2 + (this.hash(t.abbr) % 5) }; });
+    else L = COLLEGES.filter((c) => c.conf !== 'FCS').map((c) => { const o = Math.round(63 + c.p * 4.3), lean = (this.hash(c.abbr) % 7) - 3; return { abbr: c.abbr, name: c.name, mascot: c.mascot, c1: c.c1, c2: c.c2, off: o + lean, def: o - lean, st: o - 3 + (this.hash(c.abbr + 'k') % 6) }; });
+    L.forEach((t) => { t.ovr = Math.round(0.45 * t.off + 0.45 * t.def + 0.1 * t.st); });
+    L.sort((a, b) => b.ovr - a.ovr || b.off - a.off); L.forEach((t, i) => { t.rank = i + 1; });
+    return L;
+  },
+  get(level, abbr) { return this.list(level).find((t) => t.abbr === abbr); },
+};
+
+// ---------------- transports ----------------
+const MPNET = {
+  ICE: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] }],
+  code() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 5; i++) s += A[U.randi(0, A.length - 1)]; return s; },
+  // same computer, two browser tabs
+  local(code, role, h) {
+    const bc = new BroadcastChannel('rtg1v1-' + code), T = { kind: 'local', role };
+    T.send = (o) => bc.postMessage({ f: role, o });
+    T.bin = (a) => bc.postMessage({ f: role, b: a });
+    T.close = () => { try { T.send({ t: 'bye' }); bc.close(); } catch (e) { } };
+    bc.onmessage = (e) => { const m = e.data; if (!m || m.f === role) return; if (m.b) h.onBin(m.b); else h.onMsg(m.o); };
+    setTimeout(() => h.onOpen && h.onOpen(), 0);
+    return T;
+  },
+  // two computers: WebRTC peer-to-peer, signalled through Firestore rooms/{code}
+  async online(code, role, h) {
+    if (typeof RTCPeerConnection === 'undefined') throw new Error('This browser does not support online play.');
+    if (!ACCOUNT.db) throw new Error('Sign in to play online.');
+    const db = ACCOUNT.db, ref = db.collection('rooms').doc(code);
+    const pc = new RTCPeerConnection({ iceServers: this.ICE }), T = { kind: 'online', role, pc, unsub: [], q: [], opened: false };
+    const ready = () => T.rel && T.rel.readyState === 'open' && T.fast && T.fast.readyState === 'open';
+    const wire = (ch) => {
+      ch.binaryType = 'arraybuffer';
+      ch.onmessage = (e) => { if (typeof e.data === 'string') h.onMsg(JSON.parse(e.data)); else h.onBin(new Float32Array(e.data)); };
+      ch.onopen = () => { if (ready() && !T.opened) { T.opened = true; h.onOpen && h.onOpen(); } };
+      ch.onclose = () => h.onClose && h.onClose('closed');
+    };
+    T.send = (o) => { if (T.rel && T.rel.readyState === 'open') T.rel.send(JSON.stringify(o)); };
+    T.bin = (a) => { const c = T.fast; if (c && c.readyState === 'open' && c.bufferedAmount < 96000) c.send(a); };
+    T.close = () => { try { T.send({ t: 'bye' }); } catch (e) { } T.unsub.forEach((f) => f()); try { pc.close(); } catch (e) { } if (role === 'host') ref.delete().catch(() => { }); };
+    const mine = ref.collection(role === 'host' ? 'hc' : 'gc'), theirs = ref.collection(role === 'host' ? 'gc' : 'hc');
+    pc.onicecandidate = (e) => { if (e.candidate) mine.add(e.candidate.toJSON()).catch(() => { }); };
+    const addC = (c) => pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => { });
+    T.unsub.push(theirs.onSnapshot((snap) => snap.docChanges().forEach((c) => { if (c.type !== 'added') return; if (pc.remoteDescription) addC(c.doc.data()); else T.q.push(c.doc.data()); })));
+    const flushQ = () => { T.q.forEach(addC); T.q = []; };
+    pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState)) h.onClose && h.onClose(pc.connectionState); };
+    if (role === 'host') {
+      T.rel = pc.createDataChannel('rel', { ordered: true }); T.fast = pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 });
+      wire(T.rel); wire(T.fast);
+      const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
+      await ref.set({ host: ACCOUNT.uid(), created: Date.now(), offer: { type: offer.type, sdp: offer.sdp } });
+      T.unsub.push(ref.onSnapshot((d) => { const v = d.data(); if (v && v.answer && !pc.currentRemoteDescription) pc.setRemoteDescription(new RTCSessionDescription(v.answer)).then(flushQ).catch(() => { }); }));
+    } else {
+      pc.ondatachannel = (e) => { if (e.channel.label === 'rel') T.rel = e.channel; else T.fast = e.channel; wire(e.channel); };
+      const d = await ref.get(); if (!d.exists) throw new Error('No game with code ' + code + '.');
+      const v = d.data(); if (v.answer) throw new Error('That game is already full.');
+      await pc.setRemoteDescription(new RTCSessionDescription(v.offer)); flushQ();
+      const ans = await pc.createAnswer(); await pc.setLocalDescription(ans);
+      await ref.update({ answer: { type: ans.type, sdp: ans.sdp }, guest: ACCOUNT.uid() });
+    }
+    return T;
+  },
+};
+
+// guest keyboard state, replayed on the host
+class VInput {
+  constructor() { this.down = {}; this.pr = {}; this.rl = {}; }
+  d(c) { return !!this.down[c]; } p(c) { return !!this.pr[c]; } r(c) { return !!this.rl[c]; }
+  feed(m) { if (m.d) { this.down = {}; for (const c of m.d) this.down[c] = true; } for (const c of m.p || []) this.pr[c] = true; for (const c of m.r || []) this.rl[c] = true; }
+  flush() { this.pr = {}; this.rl = {}; }
+}
+
+const MP = {
+  T: null, role: null, side: null, G: null, S: null, vin: null, raf: 0, picks: {}, level: 'college', qlen: 300,
+  // ------------------------------------------------------------------ lobby
+  menu() {
+    UI.render(`<div class="title-screen live mp-lobby">
+      <div class="t-logo"><div class="t-kicker">HEAD TO HEAD</div><h1>1V1</h1></div>
+      <div class="t-menu">
+        <div class="mp-seg" id="mpLevel"><button data-l="college" class="on">COLLEGE</button><button data-l="nfl">NFL</button></div>
+        <div class="mp-seg" id="mpLen"><button data-q="180">3 MIN</button><button data-q="300" class="on">5 MIN</button><button data-q="480">8 MIN</button></div>
+        <button class="t-btn hot" id="mpHost"><i>▶</i><span>HOST ONLINE<small>Get a code for your friend</small></span></button>
+        <div class="mp-join"><input id="mpCode" maxlength="5" placeholder="CODE" autocomplete="off"><button class="t-btn" id="mpJoin"><i>⇢</i><span>JOIN</span></button></div>
+        <button class="t-btn" id="mpLocal"><i>⧉</i><span>SAME COMPUTER<small>Two browser tabs</small></span></button>
+        <button class="t-btn" id="mpBack"><i>←</i><span>BACK</span></button>
+        <div class="mp-msg" id="mpMsg"></div>
+      </div></div>`);
+    if (typeof ATTRACT !== 'undefined') ATTRACT.start();
+    const $ = (id) => document.getElementById(id), msg = (t) => { $('mpMsg').innerHTML = t; };
+    $('mpLevel').onclick = (e) => { const b = e.target.closest('[data-l]'); if (!b) return; this.level = b.dataset.l; $('mpLevel').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); };
+    $('mpLen').onclick = (e) => { const b = e.target.closest('[data-q]'); if (!b) return; this.qlen = +b.dataset.q; $('mpLen').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); };
+    $('mpBack').onclick = () => CAREER.title();
+    $('mpHost').onclick = async () => {
+      const code = MPNET.code(); msg(`Starting… `);
+      try { await this.connect(code, 'host', true); msg(`CODE <b class="mp-code">${code}</b><br><small>Waiting for your opponent…</small>`); }
+      catch (e) { msg('⚠ ' + U.esc(e.message || String(e))); }
+    };
+    $('mpJoin').onclick = async () => {
+      const code = ($('mpCode').value || '').trim().toUpperCase(); if (code.length !== 5) return msg('Enter the 5-letter code.');
+      msg('Connecting…'); try { await this.connect(code, 'guest', true); } catch (e) { msg('⚠ ' + U.esc(e.message || String(e))); }
+    };
+    $('mpLocal').onclick = () => {
+      const code = new URLSearchParams(location.search).get('mp') || MPNET.code();
+      const url = location.origin + location.pathname + '?mp=' + code;
+      msg(`Open this in a second tab:<br><a href="${url}" target="_blank">${U.esc(url)}</a><br><small>Waiting…</small>`);
+      this.connect(code, 'host', false);
+    };
+  },
+  // second tab opened with ?mp=CODE joins the local game automatically
+  autoJoin() { const code = new URLSearchParams(location.search).get('mp'); if (!code) return false; this.connect(code.toUpperCase(), 'guest', false); return true; },
+  async connect(code, role, online) {
+    this.role = role; this.code = code; this.vin = new VInput(); this.picks = {};
+    const h = {
+      onMsg: (m) => this.onMsg(m), onBin: (b) => this.onBin(b),
+      onOpen: () => { if (role === 'guest') this.helloLoop(); },
+      onClose: (why) => { if (this.T && !this.ended) { UI.toast('Opponent disconnected'); this.leave(true); } },
+    };
+    this.T = online ? await MPNET.online(code, role, h) : MPNET.local(code, role, h);
+  },
+  helloLoop() {
+    clearInterval(this._hello); let n = 0;
+    const say = () => { if (this.welcomed || n++ > 60) return clearInterval(this._hello); this.T.send({ t: 'hello' }); };
+    say(); this._hello = setInterval(say, 500);
+  },
+  send(o) { if (this.T) this.T.send(o); },
+  leave(silent) {
+    this.ended = true; cancelAnimationFrame(this.raf); clearInterval(this._hello); clearInterval(this._inTimer);
+    if (this.T) { this.T.close(); this.T = null; }
+    IN.active = false; this.S = null; this.G = null; stopIdle(this); this.inGame = false; this.live = false; this.pickShown = false; this.welcomed = false;
+    if (this._kh) document.getElementById('keyhint').textContent = this._kh;
+    document.getElementById('presnap').classList.add('hidden'); document.getElementById('banner').classList.add('hidden');
+    UI.show('app'); CAREER.title();
+  },
+
+  // ------------------------------------------------------------------ messages
+  onMsg(m) {
+    if (!m || !m.t) return;
+    if (m.t === 'bye') { if (!this.ended) { UI.toast('Opponent left the game'); this.leave(true); } return; }
+    if (this.role === 'host') {
+      if (m.t === 'hello') { this.send({ t: 'welcome', level: this.level, qlen: this.qlen }); if (!this.pickShown) this.teamPick(); return; }
+      if (m.t === 'pick') { this.picks.B = m.abbr; this.sendLobby(); this.maybeStart(); return; }
+      if (m.t === 'in') { this.vin.feed(m); return; }
+      if (m.t === 'choice') { this.choice('B', m.c); return; }
+      if (m.t === 'rematch') { this.rematch(); return; }
+    } else {
+      if (m.t === 'welcome') { this.welcomed = true; this.level = m.level; this.qlen = m.qlen; if (!this.pickShown) this.teamPick(); return; }
+      if (m.t === 'lobby') { this.picks = m.picks; this.paintPicks(); return; }
+      if (m.t === 'state') { this.G = m.G; if (!this.inGame) this.enterGame(); this.onState(); return; }
+      if (m.t === 'start') { this.G = m.G; if (!this.inGame) this.enterGame(); this.guestStart(m.setup, m.G); return; }
+      if (m.t === 'meta') { this.meta = m; return; }
+      if (m.t === 'result') { this.G = m.G; this.showResult(m.R, () => { }); return; }
+      if (m.t === 'toast') { UI.toast(m.s); return; }
+    }
+  },
+  onBin(b) { if (this.role === 'guest') this.frame = b; },
+
+  // ------------------------------------------------------------------ team select
+  teamPick() {
+    this.pickShown = true; const L = MPT.list(this.level), me = this.role === 'host' ? 'A' : 'B';
+    UI.render(`<div class="page mp-pick"><div class="mp-head"><div class="kicker">${this.level === 'nfl' ? 'NFL' : 'COLLEGE'} · ${this.qlen / 60}-MIN QUARTERS</div><h1>PICK YOUR TEAM</h1>
+      <div class="mp-vs" id="mpVs"></div></div>
+      <div class="mp-teams">${L.map((t) => `<button class="mp-team" data-t="${t.abbr}" style="--c1:${t.c1};--c2:${t.c2}"><i>#${t.rank}</i><b>${U.esc(t.abbr)}</b><span>${U.esc(t.name)}</span><div class="mp-r"><em>${t.ovr}</em><small>OFF ${t.off} · DEF ${t.def}</small></div></button>`).join('')}</div>
+      <div class="mp-go"><button class="btn gold big" id="mpReady" disabled>READY</button><button class="btn ghost" id="mpQuit">Leave</button></div></div>`);
+    UI.show('app');
+    document.querySelector('.mp-teams').onclick = (e) => {
+      const b = e.target.closest('[data-t]'); if (!b) return; const other = this.picks[me === 'A' ? 'B' : 'A'];
+      if (b.dataset.t === other) return UI.toast('Your opponent already took them');
+      this.myPick = b.dataset.t; document.querySelectorAll('.mp-team').forEach((x) => x.classList.toggle('on', x === b)); document.getElementById('mpReady').disabled = false;
+    };
+    document.getElementById('mpReady').onclick = () => {
+      if (!this.myPick) return; document.getElementById('mpReady').disabled = true; document.getElementById('mpReady').textContent = 'WAITING…';
+      if (this.role === 'host') { this.picks.A = this.myPick; this.sendLobby(); this.maybeStart(); } else this.send({ t: 'pick', abbr: this.myPick });
+    };
+    document.getElementById('mpQuit').onclick = () => this.leave();
+    this.paintPicks();
+  },
+  sendLobby() { this.send({ t: 'lobby', picks: this.picks }); this.paintPicks(); },
+  paintPicks() {
+    const el = document.getElementById('mpVs'); if (!el) return;
+    const t = (k) => { const a = this.picks[k], T = a && MPT.get(this.level, a); return T ? `<div class="mp-side" style="--c1:${T.c1}"><b>${T.abbr}</b><small>${T.ovr} OVR</small></div>` : `<div class="mp-side empty"><b>?</b><small>${k === (this.role === 'host' ? 'A' : 'B') ? 'YOU' : 'OPPONENT'}</small></div>`; };
+    el.innerHTML = `${t('A')}<span>VS</span>${t('B')}`;
+    document.querySelectorAll('.mp-team').forEach((x) => { const taken = Object.values(this.picks).includes(x.dataset.t) && x.dataset.t !== this.myPick; x.classList.toggle('taken', taken); });
+  },
+  maybeStart() { if (this.role === 'host' && this.picks.A && this.picks.B) setTimeout(() => this.hostStart(), 400); },
+
+  // ------------------------------------------------------------------ host: game state
+  other(s) { return s === 'A' ? 'B' : 'A'; },
+  hostStart() {
+    const lv = this.level, TA = MPT.get(lv, this.picks.A), TB = MPT.get(lv, this.picks.B);
+    const recv = U.chance(0.5) ? 'A' : 'B';
+    this.G = {
+      level: lv, qlen: this.qlen, teams: { A: TA, B: TB }, score: { A: 0, B: 0 }, q: 1, clock: this.qlen, poss: recv, ballOn: 25, down: 1, toGo: 10, mark: 35, hashY: 0,
+      to: { A: 3, B: 3 }, phase: 'kickoff', kicking: this.other(recv), openRecv: recv, clockRunning: false, kickFrom: lv === 'nfl' ? 35 : 35, tb: lv === 'nfl' ? 35 : 25,
+      stats: { A: {}, B: {}, inj: [] }, inj: [], log: [U.esc(TA.abbr) + ' vs ' + U.esc(TB.abbr) + ' · ' + (recv === 'A' ? TA.abbr : TB.abbr) + ' receives'], use: { A: {}, B: {} }, playN: 0, ot: 0, warned: {},
+    };
+    for (const s of ['A', 'B']) { const T = this.G.teams[s], r = this.rost(T); T.qb = r && r.QB ? r.QB : { name: U.pick(LAST), num: U.pick([2, 5, 7, 9, 10, 11, 12, 15, 16, 18]) }; }
+    this.choices = {}; this.ended = false;
+    this.enterGame(); this.push(); this.nextPhase();
+  },
+  push() { this.send({ t: 'state', G: this.G }); this.onState(); },
+  log(s) { const G = this.G; G.log.push(s); if (G.log.length > 30) G.log.shift(); },
+  give(team, ballOn) { const G = this.G; G.poss = team; G.ballOn = U.clamp(Math.round(ballOn), 1, 99); G.down = 1; G.toGo = Math.min(10, 100 - G.ballOn); G.mark = G.ballOn + G.toGo; G.hashY = 0; G.clockRunning = false; if (G.ot) this.otPossEnd(); },
+  // what each side has to decide right now
+  needs(side) {
+    const G = this.G; if (!G) return null;
+    if (G.phase === 'kickoff') return side === G.kicking ? 'ko' : 'wait';
+    if (G.phase === 'pat') return side === G.poss ? 'pat' : (G.patTwo ? 'def' : 'wait');
+    if (G.phase === 'two') return side === G.poss ? 'off2' : 'def';
+    if (G.phase === 'call') return side === G.poss ? 'off' : 'def';
+    return 'wait';
+  },
+  nextPhase() {
+    const G = this.G; this.choices = {};
+    if (G.phase === 'over') return this.push();
+    this.push();
+  },
+  // a side locked in its decision
+  choice(side, c) {
+    const G = this.G; if (!G || this.live) return;
+    const need = this.needs(side);
+    if (c.k === 'to') { if (G.clockRunning && G.to[side] > 0) { G.to[side]--; G.clockRunning = false; this.log(G.teams[side].abbr + ' timeout'); this.toastAll('⏱ ' + G.teams[side].abbr + ' TIMEOUT'); this.push(); } return; }
+    if (need === 'wait') return;
+    if (need === 'pat' && c.k === 'two') { G.phase = 'two'; this.choices = {}; this.push(); return; }
+    this.choices[side] = c;
+    const o = this.other(side), needO = this.needs(o);
+    if (needO !== 'wait' && !this.choices[o]) { this.push(); return; }
+    this.resolveChoices();
+  },
+  resolveChoices() {
+    const G = this.G, C = this.choices, off = G.poss, def = this.other(off);
+    if (G.phase === 'kickoff') {
+      const k = C[G.kicking]; if (k.onside) return this.onside();
+      return this.launch('kickoff', null, null, null);
+    }
+    if (G.phase === 'pat') return this.launch('pat', null, null, null);
+    const oc = C[off], dc = C[def] || { id: 'C3', slot: 'LB2' };
+    if (oc.k === 'punt') return this.punt(oc);
+    if (oc.k === 'fg') return this.launch('fg', null, null, dc.slot);
+    const play = PLAYS.find((p) => p.id === oc.id) || PLAYS[0];
+    if (G.phase === 'call' && PLAYLOCK.reason(this.lockG(off), play)) { this.choices[off] = null; this.push(); return; }
+    if (G.phase === 'call') PLAYLOCK.mark(this.lockG(off), play);
+    this.launch('scrimmage', oc.flip ? PLAYLOCK.flipped(play) : play, dc.id, dc.slot);
+  },
+  lockG(side) { const G = this.G, u = G.use[side]; return { down: G.down, toGo: G.toGo, q: G.q, clock: G.clock, get playUse() { return u.all; }, set playUse(v) { u.all = v; }, get playUseH() { return u.h; }, set playUseH(v) { u.h = v; } }; },
+  toastAll(s) { UI.toast(s); this.send({ t: 'toast', s }); },
+
+  // ------------------------------------------------------------------ setup for the engine
+  ctlOf(side) { return side === 'A' ? 'A' : 'B'; },
+  qbRatings(T, side) {
+    const R = aiRatings(T.off + 4, 'QB'); const inj = this.G.inj.filter((x) => x.side === side && x.pos === 'QB' && x.out > 0).length;
+    if (inj) for (const k in R) R[k] = Math.max(30, R[k] - 9);
+    return R;
+  },
+  kRatings(T) { const R = aiRatings(T.st, 'K'); R.KPW = U.clamp(T.st + 6, 50, 99); R.KAC = U.clamp(T.st + 4, 50, 99); return R; },
+  uni(T, home) { return MATCH.uniFor([T.c1, T.c2], home); },
+  rost(T) { return this.G.level === 'nfl' && typeof ROSTERS !== 'undefined' ? ROSTERS.slots('nfl', T.abbr, false) : null; },
+  injMod(side, unit) { return this.G.inj.filter((x) => x.side === side && x.out > 0 && x.unit === unit).length * 1.5; },
+  mkSetup(kind, play, defCall, defSlot, two) {
+    const G = this.G, off = kind === 'kickoff' ? G.kicking : G.poss, def = this.other(off), TO = G.teams[off], TD = G.teams[def];
+    const pos = kind === 'scrimmage' ? 'QB' : 'K', ro = this.rost(TO), rd = this.rost(TD);
+    const R = pos === 'QB' ? this.qbRatings(TO, off) : this.kRatings(TO);
+    const nm = pos === 'QB' ? TO.qb : null;
+    const s = {
+      kind, los: kind === 'pat' ? (G.level === 'nfl' ? 85 : 97) : kind === 'kickoff' ? G.kickFrom : G.ballOn, hashY: kind === 'scrimmage' ? G.hashY : 0, play, defCall: defCall || 'C3',
+      user: { pos, R, abil: '', num: nm ? nm.num : pos === 'K' ? 3 : 12, w: 220, stamina: 1, last: nm ? nm.name : TO.abbr + ' ' + pos },
+      offR: Math.round((kind === 'scrimmage' ? TO.off : TO.st) - this.injMod(off, 'O')), defR: Math.round((kind === 'scrimmage' ? TD.def : TD.st) - this.injMod(def, 'D')),
+      offCol: [TO.c1, TO.c2], defCol: [TD.c1, TD.c2], offUni: this.uni(TO, off === 'A'), defUni: this.uni(TD, def === 'A'),
+      userSide: 'O', firstDownX: G.mark, wind: { x: 0, y: 0 }, diff: { ai: 0, user: 0, pd: 1 }, level: G.level, targetBias: 0,
+      weather: null, pulse: { v: 0.35, vsUser: false }, rosters: { O: ro, D: rd }, keyed: kind === 'scrimmage' && play ? PLAYLOCK.keyed(this.lockG(off), play) * 0.6 : 0,
+      mp: { off: this.ctlOf(off), def: this.ctlOf(def), defSlot: defSlot || (kind === 'fg' || kind === 'pat' ? 'R0' : 'LB2') },
+    };
+    if (two && kind === 'scrimmage') { s.los = G.level === 'nfl' ? 98 : 97; s.firstDownX = 100; }
+    return s;
+  },
+  enterGame() {
+    this.inGame = true; if (typeof ATTRACT !== 'undefined') ATTRACT.stop();
+    UI.show('match'); IN.active = true;
+    if (!RN.cv) RN.init(document.getElementById('field')); else RN.resize();
+    RN.view = this.role === 'host' ? 'A' : 'B';
+    RN.crowdKey = null; RN.initAgents(this.fieldInfo());
+    const kh = document.getElementById('keyhint'); this._kh = this._kh || kh.textContent; kh.textContent = 'Esc: leave · Tab: switch defender';
+    this.startIdle();
+  },
+  fieldInfo() {
+    const G = this.G, H = G.teams.A, V = G.teams.B, mas = (H.mascot || H.abbr).toUpperCase();
+    return { weather: { type: 'clear', temp: 62, night: true }, venue: { rows: 16, upper: 12, board: 2, press: true, fill: 0.96, light: true },
+      board: { l: V.abbr + ' ' + G.score.B, r: H.abbr + ' ' + G.score.A, c: 'Q' + Math.min(4, G.q) + ' ' + U.clock(Math.ceil(G.clock)) },
+      homeCol: H.c1, homeCol2: H.c2, awayCol: V.c1, homeAbbr: H.abbr, ezCol: [H.c1, H.c1], ezTxt: [mas, mas], level: G.level };
+  },
+
+  // ------------------------------------------------------------------ host: running a live play
+  launch(kind, play, defCall, defSlot) {
+    const G = this.G; this.two = G.phase === 'two';
+    const setup = this.mkSetup(kind, play, defCall, defSlot, this.two);
+    this.live = true; G.phase = 'live'; G.playN++;
+    this.S = createPlay(setup); this.S.inp2 = this.vin; this.playClock = 30;
+    this.send({ t: 'start', setup, G }); this.onState();
+    this.flash(kind === 'scrimmage' ? play.name.toUpperCase() : kind === 'kickoff' ? 'KICKOFF' : kind === 'pat' ? 'PAT' : 'FIELD GOAL');
+    this.runHost();
+  },
+  runHost() {
+    cancelAnimationFrame(this.raf); stopIdle(this); let last = performance.now(), acc = 0, fT = 0; const S = this.S;
+    RN.follow(S, 0, true); IN.flush(); this.vin.flush();
+    const loop = (now) => {
+      if (this.S !== S || this.ended) return;
+      this.raf = requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      if (IN.p('Escape')) { IN.flush(); return this.confirmLeave(); }
+      acc += dt; let first = true;
+      while (acc >= PHY.DT) { stepPlay(S, PHY.DT, IN); if (first) { IN.flush(); this.vin.flush(); first = false; } acc -= PHY.DT; if (S.over) break; }
+      this.clock(dt);
+      RN.follow(S, dt); RN.draw(S, this.fieldInfo());
+      if (S.sfx && S.sfx.length) { for (const e of S.sfx) AUDIO.play(e); }
+      if ((fT += dt) >= 1 / 30) { fT = 0; this.T.bin(this.encode(S)); this.send(this.metaOf(S)); }
+      if (S.sfx) S.sfx.length = 0;
+      this.msgs(S);
+      if (S.over) { cancelAnimationFrame(this.raf); this.T.bin(this.encode(S)); this.send(this.metaOf(S)); this.afterPlay(S.result); }
+    };
+    this.raf = requestAnimationFrame(loop);
+  },
+  clock(dt) {
+    const G = this.G, S = this.S;
+    const runs = S.kind !== 'pat' && !this.two && (S.phase === 'live' || (S.phase === 'pre' && S.kind === 'scrimmage' && G.clockRunning));
+    if (runs && G.clock > 0) G.clock = Math.max(0, G.clock - dt);
+    if (S.kind === 'scrimmage' && S.phase === 'pre') {
+      this.playClock -= dt;
+      if (this.playClock <= 0) { S.phase = 'live'; S.falseStart = true; endPlay(S, 'penalty', S.los - 5); S.result.desc = 'DELAY OF GAME · 5 YARDS'; }
+    }
+    if ((this._bt = (this._bt || 0) + dt) > 0.25) { this._bt = 0; this.renderBug(); }
+  },
+  encode(S) {
+    const P = S.P, f = new Float32Array(P.length * 10 + 8);
+    for (let i = 0; i < P.length; i++) { const p = P[i], o = i * 10; f[o] = p.x; f[o + 1] = p.y; f[o + 2] = p.z; f[o + 3] = p.vx; f[o + 4] = p.vy; f[o + 5] = p.anim; f[o + 6] = p.down ? 1 : 0; f[o + 7] = p.face[0]; f[o + 8] = p.face[1]; f[o + 9] = p.eng ? 1 : 0; }
+    const b = S.ball, o = P.length * 10; f[o] = b.x; f[o + 1] = b.y; f[o + 2] = b.z; f[o + 3] = b.spin; f[o + 4] = { held: 1, air: 2, kick: 2, lat: 2, loose: 3, snap: 4, tee: 5 }[b.st] || 0;
+    f[o + 5] = S.carrier ? S.P.indexOf(S.carrier) : -1; f[o + 6] = this.G.clock; f[o + 7] = this.playClock || 0;
+    return f;
+  },
+  metaOf(S) {
+    const m = { t: 'meta', ph: S.phase, u: S.P.map((p, i) => (p.isUser ? [i, p.ctl] : null)).filter(Boolean), th: S.thrown ? 1 : 0, msg: (S.msgs || []).slice(this._mSent || 0), sfx: (S.sfx || []).slice() };
+    this._mSent = (S.msgs || []).length;
+    if (S.pass && S.pass.land) m.land = [S.pass.land.x, S.pass.land.y, S.pass.t0, S.pass.T];
+    if (S.kick) m.k = { stage: S.kick.stage, aim: S.kick.aim, power: S.kick.power, acc: S.kick.acc, t: S.kick.t };
+    if (S.result) m.R = { desc: S.result.desc };
+    return m;
+  },
+  msgs(S) {
+    if (!S.msgs) return; this._mShown = this._mShown || 0;
+    while (this._mShown < S.msgs.length) { const t = S.msgs[this._mShown++]; if (/INTERCEPT|TOUCHDOWN|SACK|SWITCH|BROKEN|CAUGHT|JUKE|SPIN|TRUCK|HURDLE/.test(t)) this.flash(t); }
+  },
+
+  // ------------------------------------------------------------------ host: after the whistle
+  afterPlay(R) {
+    const G = this.G, S = this.S, off = S.kind === 'kickoff' ? G.kicking : G.poss, def = this.other(off);
+    this.live = false; this._mShown = 0; this._mSent = 0;
+    this.teamStats(S, R, off, def);
+    const wasTwo = !!this.two; this.two = false; G.phase = 'result';
+    if (S.kind === 'kickoff') {
+      if (R.retTD) { this.log(G.teams[def].abbr + ' KICK RETURN TD'); this.score(def, 6); G.poss = def; G.phase = 'pat'; }
+      else { this.give(def, 100 - R.retSpot); G.phase = 'call'; G.clockRunning = !R.desc.includes('TOUCHBACK'); this.log(R.desc); }
+    } else if (S.kind === 'pat') {
+      if (R.good) this.score(off, 1); this.log(G.teams[off].abbr + ' PAT ' + (R.good ? 'good' : 'no good')); this.afterTry(off);
+    } else if (S.kind === 'fg') {
+      if (R.good) { this.score(off, 3); this.log(G.teams[off].abbr + ' ' + R.desc); G.kicking = off; G.phase = 'kickoff'; if (G.ot) this.otPossEnd(); }
+      else { this.log(G.teams[off].abbr + ' ' + R.desc); this.give(def, Math.max(20, 100 - (S.los - 7))); G.phase = 'call'; }
+    } else if (wasTwo) {
+      const ok = R.td && !R.turnover; if (ok) this.score(off, 2); this.log(G.teams[off].abbr + ' 2-PT ' + (ok ? 'GOOD' : 'FAILED')); this.afterTry(off);
+    } else this.applyScrimmage(R, off, def);
+    // clock
+    const scrim = S.kind === 'scrimmage' && !wasTwo;
+    if (scrim) {
+      const stop = R.type === 'inc' || R.turnover || R.td || R.defTD || R.safety || R.type === 'penalty' || (R.type === 'oob' && (G.level === 'college' || this.late())) || G.phase !== 'call';
+      G.clockRunning = !stop;
+      if (G.clockRunning) G.clock = Math.max(0, G.clock - 18); // accelerated huddle clock
+    }
+    // two-minute warning (NFL)
+    if (G.level === 'nfl' && (G.q === 2 || G.q === 4) && G.clock <= 120 && !G.warned[G.q]) { G.warned[G.q] = true; if (G.clock > 0) { G.clock = Math.min(G.clock, 120); G.clockRunning = false; this.toastAll('⏱ TWO-MINUTE WARNING'); } }
+    if (scrim) this.injuries(S, off, def);
+    this.tickInjuries();
+    if (G.clock <= 0 && !['pat', 'two'].includes(G.phase)) this.endQuarter();
+    this.send({ t: 'result', R: this.slimR(R), G }); this.renderBug();
+    this.showResult(this.slimR(R), () => { if (!this.ended) { this.S = null; this.nextPhase(); } });
+  },
+  slimR(R) { return { desc: R.desc, td: R.td, defTD: R.defTD, turnover: R.turnover, yards: R.yards, kind: R.kind, good: R.good, retTD: R.retTD, safety: R.safety, type: R.type }; },
+  late() { const G = this.G; return (G.q === 2 && G.clock <= 120) || (G.q >= 4 && G.clock <= 300); },
+  score(side, n) { this.G.score[side] += n; this.renderBug(); },
+  afterTry(side) { const G = this.G; G.kicking = side; G.phase = 'kickoff'; G.patTwo = false; if (G.ot) { G.phase = 'call'; this.otPossEnd(); } },
+  applyScrimmage(R, off, def) {
+    const G = this.G, T = G.teams, before = G.ballOn;
+    if (R.type === 'penalty') {
+      let py = R.penYds == null ? 5 : R.penYds;
+      if (py > 0 && G.ballOn + py >= 100) py = Math.floor((100 - G.ballOn) / 2);
+      if (py < 0 && G.ballOn + py <= 0) py = -Math.floor(G.ballOn / 2);
+      G.ballOn = U.clamp(G.ballOn + py, 1, 99);
+      if (R.autoFirst || G.ballOn >= G.mark) { G.down = 1; G.toGo = Math.min(10, 100 - G.ballOn); G.mark = G.ballOn + G.toGo; }
+      else { G.toGo = G.mark - G.ballOn; if (R.lossOfDown) { G.down++; if (G.down > 4) { this.log('Turnover on downs'); this.give(def, 100 - G.ballOn); } } }
+      G.stats[py >= 0 ? def : off].pen = (G.stats[py >= 0 ? def : off].pen || 0) + 1;
+      this.log(R.desc); G.phase = 'call'; return;
+    }
+    if (R.td) { this.score(off, 6); this.log(T[off].abbr + ' TOUCHDOWN'); G.phase = 'pat'; return; }
+    if (R.defTD) { this.score(def, 6); this.log(T[def].abbr + ' ' + R.desc); G.poss = def; G.phase = 'pat'; return; }
+    if (R.safety) { this.score(def, 2); this.log('SAFETY · ' + T[def].abbr + ' +2'); G.kicking = off; G.phase = 'kickoff'; return; }
+    if (R.turnover) { this.log(T[off].abbr + ' ' + R.desc); this.give(def, R.touchback ? 20 : 100 - Math.round(R.endX)); G.phase = 'call'; return; }
+    G.ballOn = U.clamp(Math.round(R.endX), 1, 99);
+    this.log(T[off].abbr + ' · ' + (R.desc || '').toLowerCase());
+    if (G.ballOn >= G.mark) { G.down = 1; G.toGo = Math.min(10, 100 - G.ballOn); G.mark = G.ballOn + G.toGo; G.stats[off].fd = (G.stats[off].fd || 0) + 1; }
+    else { G.down++; G.toGo = G.mark - G.ballOn; if (G.down > 4) { this.log('Turnover on downs'); this.give(def, 100 - G.ballOn); } }
+    if (R.endY != null) G.hashY = U.clamp(R.endY, -PHY.HASH, PHY.HASH);
+    G.phase = 'call';
+  },
+  teamStats(S, R, off, def) {
+    if (S.kind !== 'scrimmage' || R.type === 'penalty') return;
+    const st = this.G.stats[off], ds = this.G.stats[def], y = R.yards || 0;
+    if (S.thrown && !(S.pass && S.pass.away)) { st.att = (st.att || 0) + 1; if (S.caught && S.caught.team === 'O') { st.comp = (st.comp || 0) + 1; st.pass = (st.pass || 0) + y; if (R.td) st.ptd = (st.ptd || 0) + 1; } if (S.intBy) { st.int = (st.int || 0) + 1; ds.ints = (ds.ints || 0) + 1; } }
+    else if (R.sack) { st.sk = (st.sk || 0) + 1; ds.sacks = (ds.sacks || 0) + 1; }
+    else if (!S.thrown) { st.ra = (st.ra || 0) + 1; st.rush = (st.rush || 0) + y; if (R.td) st.rtd = (st.rtd || 0) + 1; }
+    if (S.ev.fumbleBy && R.turnover && !S.intBy) st.fum = (st.fum || 0) + 1;
+    st.yds = (st.yds || 0) + (R.turnover ? 0 : y); st.plays = (st.plays || 0) + 1;
+  },
+  // ------------------------------------------------------------------ injuries
+  INJ: [['ankle', 0.4, 6], ['hamstring', 0.25, 14], ['shoulder', 0.15, 999], ['knee', 0.1, 999], ['concussion', 0.1, 999]],
+  injuries(S, off, def) {
+    const G = this.G;
+    for (const [side, team] of [[off, 'O'], [def, 'D']]) {
+      if (!U.chance(0.012)) continue;
+      const cand = S.P.filter((p) => p.team === team && !p.isUser && p.role !== 'K' && (p.slot !== 'QB' || U.chance(0.15)));
+      const p = U.pick(cand); if (!p) continue;
+      let r = Math.random(), it = this.INJ[0]; for (const x of this.INJ) { if ((r -= x[1]) <= 0) { it = x; break; } }
+      const out = it[2], pos = p.slot === 'QB' ? 'QB' : p.role;
+      G.inj.push({ side, unit: team, pos, num: p.num, name: p.name || '', type: it[0], out });
+      this.toastAll(`🚑 ${G.teams[side].abbr} #${p.num} ${p.name || pos} · ${it[0]} · ${out >= 999 ? 'out for the game' : out > 8 ? 'out a while' : 'back soon'}`);
+      this.log(`Injury: ${G.teams[side].abbr} #${p.num} ${pos} (${it[0]})`);
+    }
+  },
+  tickInjuries() { for (const x of this.G.inj) if (x.out > 0 && x.out < 999) x.out--; },
+  // ------------------------------------------------------------------ punt / onside (simulated, your timing decides it)
+  punt(c) {
+    const G = this.G, off = G.poss, def = this.other(off), T = G.teams[off], D = G.teams[def];
+    const pw = U.clamp(c.power || 0.7, 0, 1), ac = U.clamp(c.acc || 0.5, 0, 1);
+    let dist = Math.round(28 + pw * 22 * (T.st / 85) + U.gauss() * 3 - Math.abs(ac - 0.5) * 30);
+    if (Math.abs(ac - 0.5) > 0.42) { dist = U.randi(12, 25); this.toastAll('SHANKED!'); }
+    let land = G.ballOn + dist, ret = 0, desc;
+    if (land >= 100) { desc = 'PUNT · TOUCHBACK'; this.give(def, 20); }
+    else {
+      const fair = land >= 88 || U.chance(0.3 + (pw > 0.85 ? 0.2 : 0));
+      if (!fair) { ret = Math.round(U.clamp(6 + (D.st - T.st) * 0.4 + U.gauss() * 6, -2, 40)); if (U.chance(0.012 * (D.st / T.st))) ret = 100; }
+      if (ret >= 100 - (100 - land)) { this.log(D.abbr + ' PUNT RETURN TD'); this.score(def, 6); G.poss = def; G.phase = 'pat'; desc = 'PUNT RETURNED FOR A TOUCHDOWN!'; this.afterSim(desc); return; }
+      desc = `PUNT ${dist} YDS · ${fair ? 'FAIR CATCH' : 'RETURN ' + ret}`; this.give(def, 100 - land + ret);
+    }
+    this.log(T.abbr + ' ' + desc); G.phase = 'call'; G.clock = Math.max(0, G.clock - 8); this.afterSim(desc);
+  },
+  onside() {
+    const G = this.G, k = G.kicking, r = this.other(k), got = U.chance(0.12 + (G.teams[k].st - G.teams[r].st) * 0.005);
+    const desc = got ? 'ONSIDE KICK RECOVERED BY ' + G.teams[k].abbr + '!' : 'ONSIDE KICK · ' + G.teams[r].abbr + ' RECOVERS';
+    if (got) this.give(k, G.kickFrom + 11); else this.give(r, 100 - (G.kickFrom + 11));
+    this.log(desc); G.phase = 'call'; this.afterSim(desc);
+  },
+  afterSim(desc) {
+    const G = this.G; this.tickInjuries(); if (G.clock <= 0 && G.phase === 'call') this.endQuarter();
+    const R = { desc, kind: 'sim' }; this.send({ t: 'result', R, G }); this.renderBug();
+    this.showResult(R, () => this.nextPhase());
+  },
+  // ------------------------------------------------------------------ quarters, halftime, overtime
+  endQuarter() {
+    const G = this.G;
+    if (G.ot) return;
+    G.q++;
+    if (G.q === 3) { G.clock = G.qlen; G.kicking = G.openRecv; G.phase = 'kickoff'; G.to = { A: 3, B: 3 }; this.log('— HALFTIME —'); this.toastAll('HALFTIME'); return; }
+    if (G.q === 5) {
+      if (G.score.A !== G.score.B) { G.phase = 'over'; this.log('FINAL'); return; }
+      // college-style overtime: each side gets a possession from the 25
+      G.ot = 1; G.otFirst = U.chance(0.5) ? 'A' : 'B'; G.otTurn = 0; G.clock = 0; G.q = 5; this.toastAll('OVERTIME');
+      G.ot = 0; this.give(G.otFirst, 75); G.ot = 1; G.phase = 'call'; this.log('OVERTIME · ' + G.teams[G.otFirst].abbr + ' ball at the 25');
+      return;
+    }
+    G.clock = G.qlen; this.log('— END OF Q' + (G.q - 1) + ' —');
+  },
+  otPossEnd() {
+    const G = this.G; G.otTurn++;
+    if (G.otTurn % 2 === 0 && G.score.A !== G.score.B) { G.phase = 'over'; this.log('FINAL / OT'); return; }
+    const next = G.otTurn % 2 === 0 ? G.otFirst : this.other(G.otFirst);
+    G.ot = 0; this.give(next, 75); G.ot = G.ot || 1; G.phase = 'call';
+  },
+
+  // ------------------------------------------------------------------ guest: mirror the host's play
+  guestStart(setup, G) {
+    this.G = G; cancelAnimationFrame(this.raf); stopIdle(this);
+    this.S = createPlay(setup); this.S.mirror = true; this.frame = null; this.meta = null; this.onState();
+    const S = this.S; let last = performance.now(); RN.follow(S, 0, true);
+    this.flash(setup.kind === 'scrimmage' ? setup.play.name.toUpperCase() : setup.kind.toUpperCase());
+    const loop = (now) => {
+      if (this.S !== S || this.ended) return;
+      this.raf = requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      if (IN.p('Escape')) { IN.flush(); return this.confirmLeave(); }
+      this.sendInput();
+      this.applyFrame(S);
+      RN.follow(S, dt); RN.draw(S, this.fieldInfo());
+      if ((this._bt = (this._bt || 0) + dt) > 0.25) { this._bt = 0; this.renderBug(); }
+    };
+    this.raf = requestAnimationFrame(loop);
+  },
+  sendInput() {
+    const d = Object.keys(IN.down).filter((k) => IN.down[k]), p = Object.keys(IN.pr), r = Object.keys(IN.rl), key = d.join(',');
+    if (p.length || r.length || key !== this._lastDown) { this.send({ t: 'in', d, p, r }); this._lastDown = key; }
+    IN.flush();
+  },
+  applyFrame(S) {
+    const f = this.frame, m = this.meta; if (!f) return;
+    const P = S.P; if (f.length < P.length * 10 + 8) return;
+    for (let k = 0; k < P.length; k++) { const p = P[k], o = k * 10; p.x = f[o]; p.y = f[o + 1]; p.z = f[o + 2]; p.vx = f[o + 3]; p.vy = f[o + 4]; p.anim = f[o + 5]; p.down = f[o + 6] > 0; p.face = [f[o + 7], f[o + 8]]; p.eng = f[o + 9] > 0 ? p.eng || {} : null; }
+    const o = P.length * 10, b = S.ball; b.x = f[o]; b.y = f[o + 1]; b.z = f[o + 2]; b.spin = f[o + 3];
+    b.st = ['dead', 'held', 'air', 'loose', 'snap', 'tee'][f[o + 4]] || 'dead';
+    const ci = f[o + 5]; S.carrier = ci >= 0 ? P[ci] : null; if (b.st === 'held') b.holder = S.carrier;
+    this.G.clock = f[o + 6]; this.playClock = f[o + 7];
+    if (m) {
+      S.phase = m.ph; S.thrown = !!m.th;
+      if (m.u) { for (const p of P) p.isUser = false; for (const [i, c] of m.u) { if (P[i]) { P[i].isUser = true; P[i].ctl = c; } } S.user = P.find((p) => p.isUser && p.ctl === 'B') || S.user; }
+      if (m.land) S.pass = { land: { x: m.land[0], y: m.land[1] }, t0: m.land[2], T: m.land[3], target: null, tried: new Set(), prev: {} }; else if (!S.thrown) S.pass = null;
+      if (m.k && S.kick) Object.assign(S.kick, m.k);
+      for (const t of m.msg || []) if (/INTERCEPT|TOUCHDOWN|SACK|SWITCH|BROKEN|CAUGHT|JUKE|SPIN|TRUCK|HURDLE/.test(t)) this.flash(t);
+      for (const e of m.sfx || []) AUDIO.play(e);
+      m.msg = []; m.sfx = [];
+    }
+  },
+
+  // ------------------------------------------------------------------ shared UI
+  mySide() { return this.role === 'host' ? 'A' : 'B'; },
+  onState() {
+    const G = this.G; if (!G) return; this.renderBug();
+    if (G.phase === 'over') return this.final();
+    if (G.phase === 'live' || G.phase === 'result') { document.getElementById('presnap').classList.add('hidden'); return; }
+    const key = [G.phase, G.playN, G.down, G.ballOn, G.poss, G.q].join('|');
+    if (key !== this._key) { this._key = key; this._sent = null; this._tab = null; }
+    if (this.S && !this.live) { if (this.role === 'guest') cancelAnimationFrame(this.raf); this.S = null; }
+    if (!this.S && !this._idle) this.startIdle();
+    this.callPanel();
+  },
+  startIdle() {
+    stopIdle(this); if (!this.G) return;
+    // between plays: show the field at the current spot
+    const G = this.G, fake = createPlay(Object.assign(this.mkSetupSafe(), {}));
+    let last = performance.now(); RN.follow(fake, 0, true);
+    const loop = (now) => { this._idle = requestAnimationFrame(loop); const dt = Math.min(0.05, (now - last) / 1000); last = now; RN.follow(fake, dt); RN.draw(fake, this.fieldInfo()); if (this.role === 'guest' && !this._meter) this.sendInput(); };
+    this._idle = requestAnimationFrame(loop);
+  },
+  mkSetupSafe() {
+    const G = this.G, off = G.phase === 'kickoff' ? G.kicking : G.poss, def = this.other(off), TO = G.teams[off], TD = G.teams[def];
+    return { kind: 'scrimmage', los: G.phase === 'kickoff' ? G.kickFrom : G.ballOn, hashY: G.hashY, play: PLAYS[0], defCall: 'C3', user: { pos: 'QB', R: aiRatings(80, 'QB'), abil: '', num: 12, w: 220, stamina: 1, last: 'QB' },
+      offR: TO.off, defR: TD.def, offCol: [TO.c1, TO.c2], defCol: [TD.c1, TD.c2], offUni: this.uni(TO, off === 'A'), defUni: this.uni(TD, def === 'A'), userSide: this.mySide() === off ? 'O' : 'D', firstDownX: G.mark, wind: { x: 0, y: 0 }, diff: { ai: 0, user: 0 }, level: G.level };
+  },
+  renderBug() {
+    const G = this.G; if (!G) return; const T = G.teams, me = this.mySide();
+    const team = (s) => `<div class="sb-team" style="--tc:${T[s].c1}"><span class="sb-abbr">${T[s].abbr}${s === me ? '<small> YOU</small>' : ''}</span><span class="sb-score">${G.score[s]}</span>${G.poss === s ? '<i class="sb-poss"></i>' : ''}</div>`;
+    const dd = G.phase === 'kickoff' ? 'KICKOFF' : G.phase === 'pat' || G.phase === 'two' ? 'TRY' : U.ord(G.down).toUpperCase() + ' & ' + (G.mark >= 100 ? 'GOAL' : G.toGo);
+    const spot = G.ballOn === 50 ? '50' : G.ballOn < 50 ? T[G.poss].abbr + ' ' + G.ballOn : T[this.other(G.poss)].abbr + ' ' + (100 - G.ballOn);
+    document.getElementById('scorebug').innerHTML = `${team('B')}${team('A')}<div class="sb-q">${G.ot ? 'OT' : U.ord(Math.min(G.q, 4)).toUpperCase()}<b id="sbClock">${U.clock(Math.ceil(G.clock))}</b><small>TO ${'●'.repeat(G.to[me])}</small></div><div class="sb-dd">${dd}<small>${spot}</small></div>`;
+    const pc = document.getElementById('playclock');
+    if (this.S && this.S.phase === 'pre' && this.S.kind === 'scrimmage') { pc.classList.remove('hidden'); pc.textContent = Math.max(0, Math.ceil(this.playClock || 0)); pc.classList.toggle('low', (this.playClock || 0) < 6); } else pc.classList.add('hidden');
+  },
+  flash(t) { const el = document.getElementById('flash'); el.textContent = t; el.classList.remove('hidden'); clearTimeout(this._fl); this._fl = setTimeout(() => el.classList.add('hidden'), 1400); },
+  showResult(R, done) {
+    const el = document.getElementById('banner'), big = R.td || R.defTD || R.turnover || R.retTD || R.safety;
+    el.innerHTML = `<div class="bn ${big ? 'big' : ''}"><b>${U.esc(R.desc || '')}</b></div>`; el.classList.remove('hidden');
+    if (R.td || R.defTD || R.retTD) AUDIO.say && AUDIO.say('Touchdown!', false, 2);
+    setTimeout(() => { el.classList.add('hidden'); done && done(); }, big ? 2200 : 1300);
+  },
+  // the play-call screen, from this player's side of the ball
+  callPanel() {
+    const G = this.G, me = this.mySide(), need = this.needs(me), el = document.getElementById('presnap'), T = G.teams;
+    const mine = this.role === 'host' ? this.choices && this.choices[me] : this._sent;
+    const top = `<div class="ps-top"><div><div class="ps-dd">${G.phase === 'kickoff' ? 'KICKOFF' : G.phase === 'pat' || G.phase === 'two' ? 'TRY' : U.ord(G.down).toUpperCase() + ' & ' + (G.mark >= 100 ? 'GOAL' : G.toGo)}</div><div class="ps-spot">${T.B.abbr} ${G.score.B} · ${T.A.abbr} ${G.score.A} · ${G.ot ? 'OT' : 'Q' + Math.min(4, G.q)} ${U.clock(Math.ceil(G.clock))}</div></div>`;
+    let body = '', title = '';
+    const toBtn = G.clockRunning && G.to[me] > 0 ? `<button data-to="1">TIMEOUT (${G.to[me]})</button>` : '';
+    if (need === 'wait' || mine) { title = mine ? 'LOCKED IN' : 'OPPONENT IS DECIDING'; body = `<div class="mp-wait"><i></i><i></i><i></i></div>`; }
+    else if (need === 'ko') { title = 'YOUR KICKOFF'; body = `<div class="ps-grid"><button class="pcard" data-c='{"k":"ko"}'><b>KICK DEEP</b><span>Aim A/D · Space ×3</span></button><button class="pcard" data-c='{"k":"ko","onside":1}'><b>ONSIDE</b><span>~12% recovery</span></button></div>`; }
+    else if (need === 'pat') { title = 'TRY'; body = `<div class="ps-grid"><button class="pcard" data-c='{"k":"xp"}'><b>EXTRA POINT</b><span>Kick it</span></button><button class="pcard" data-c='{"k":"two"}'><b>GO FOR 2</b><span>Pick a play</span></button></div>`; }
+    else if (need === 'off' || need === 'off2') { title = need === 'off2' ? '2-POINT TRY' : 'YOUR CALL'; body = this.offCards(need === 'off2'); }
+    else if (need === 'def') { title = 'DEFENSE'; body = this.defCards(); }
+    el.innerHTML = `${top}<div class="ps-title"><b>${title}</b></div></div>${body}<div class="ps-log">${G.log.slice(-3).map((l) => '<div>' + l + '</div>').join('')}</div><div class="ps-actions">${toBtn}<button data-leave="1">LEAVE</button></div>`;
+    el.classList.remove('hidden');
+    el.onclick = (e) => {
+      const b = e.target.closest('button'); if (!b || b.disabled) return;
+      if (b.dataset.leave) return this.confirmLeave();
+      if (b.dataset.to) return this.decide({ k: 'to' });
+      if (b.dataset.tab) { this._tab = b.dataset.tab; return this.callPanel(); }
+      if (b.dataset.flip) { this._flip = !this._flip; return this.callPanel(); }
+      if (b.dataset.slot) { this._slot = b.dataset.slot; return this.callPanel(); }
+      if (b.dataset.c) { const c = JSON.parse(b.dataset.c); if (c.k === 'punt') return this.puntMeter(c); return this.decide(c); }
+      if (b.dataset.play) return this.decide({ k: 'play', id: b.dataset.play, flip: this._flip ? 1 : 0 });
+      if (b.dataset.def) return this.decide({ k: 'def', id: b.dataset.def, slot: this._slot || 'LB2' });
+    };
+  },
+  decide(c) {
+    if (c.k !== 'to') this._sent = c;
+    if (this.role === 'host') this.choice('A', c); else { this.send({ t: 'choice', c }); this.callPanel(); }
+  },
+  artSetup(p) { const s = this.mkSetupSafe(); s.play = p; s.los = 30; s.hashY = 0; return s; },
+  offCards(two) {
+    const G = this.G, me = this.mySide(), LG = this.lockG(me), tab = this._tab || 'pass';
+    const fg4 = !two && (G.down === 4 || (this.late() && G.clock <= 30)) && 100 - G.ballOn + 17 <= 62;
+    const tabs = `<div class="ps-tabs">${[['pass', 'PASS'], ['run', 'RUN'], ['pa', 'PLAY ACTION'], ['screen', 'SCREEN']].map(([k, n]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}<button class="flipb ${this._flip ? 'on' : ''}" data-flip="1">⇄ FLIP</button></div>`;
+    const ST = !two && G.down === 4 ? `<div class="ps-grid st">${fg4 ? `<button class="pcard" data-c='{"k":"fg"}'><b>FIELD GOAL</b><span>${100 - G.ballOn + 17} yds</span></button>` : ''}<button class="pcard" data-c='{"k":"punt"}'><b>PUNT</b><span>Space ×2</span></button></div>` : (fg4 ? `<div class="ps-grid st"><button class="pcard" data-c='{"k":"fg"}'><b>FIELD GOAL</b><span>${100 - G.ballOn + 17} yds</span></button></div>` : '');
+    const list = PLAYS.filter((p) => (tab === 'pa' ? (p.cat === 'pa' || p.cat === 'rpo') : p.cat === tab) && (!p.hail || PLAYLOCK.hailOK(G)));
+    const cards = list.map((p0) => { const p = this._flip ? PLAYLOCK.flipped(p0) : p0, lk = two ? null : PLAYLOCK.reason(LG, p0); return `<button class="pcard art ${lk ? 'locked' : ''}" ${lk ? 'disabled' : ''} data-play="${p0.id}"><svg class="rsvg" viewBox="0 0 120 64">${MATCH.routeArt(p, 0, false, (q) => this.artSetup(q))}</svg><b class="pname">${p.name}</b><span>${(FORMATIONS[p.form] || {}).name}</span>${lk ? `<em class="lockb">🔒 ${lk}</em>` : ''}</button>`; }).join('');
+    return `${ST}${tabs}<div class="ps-grid" id="psGrid">${cards}</div>`;
+  },
+  defCards() {
+    const slot = this._slot || 'LB2', slots = [['DE2', 'DE'], ['DT1', 'DT'], ['LB2', 'MLB'], ['LB1', 'OLB'], ['CB1', 'CB'], ['S2', 'S']];
+    return `<div class="ps-tabs">${slots.map(([s, n]) => `<button class="${slot === s ? 'on' : ''}" data-slot="${s}">${n}</button>`).join('')}</div>
+      <div class="ps-grid">${DEF_CALLS.map((d) => `<button class="pcard" data-def="${d.id}"><b>${d.name}</b><span>${d.rush} rush</span></button>`).join('')}</div>`;
+  },
+  // two-press punt meter: power, then accuracy (sweet spot in the middle)
+  puntMeter(c) {
+    const el = document.getElementById('presnap');
+    el.innerHTML = `<div class="mp-punt"><h3>PUNT</h3><div class="pm-bar"><i id="pmFill"></i><em></em></div><p id="pmTxt">SPACE: power</p></div>`;
+    let stage = 0, t = 0, power = 0, last = performance.now(); IN.flush(); this._meter = true;
+    const loop = (now) => {
+      const dt = (now - last) / 1000; last = now; t += dt;
+      const v = (Math.sin(t * (stage ? 4.2 : 3)) + 1) / 2, fill = document.getElementById('pmFill'); if (!fill) return;
+      fill.style.width = (v * 100).toFixed(0) + '%';
+      if (IN.p('Space')) { IN.flush(); if (stage === 0) { power = v; stage = 1; t = 0; document.getElementById('pmTxt').textContent = 'SPACE: accuracy (middle)'; } else { this._meter = false; this.decide({ k: 'punt', power, acc: v }); return; } }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  },
+  confirmLeave() { UI.modal(`<h2>LEAVE GAME?</h2><div class="choices"><button class="btn" data-m="stay">Keep playing</button><button class="btn ghost" data-m="leave">Leave</button></div>`, (m) => { UI.closeModal(); if (m === 'leave') this.leave(); }); },
+  final() {
+    stopIdle(this); cancelAnimationFrame(this.raf); const G = this.G, T = G.teams, me = this.mySide(), won = G.score[me] > G.score[this.other(me)];
+    const row = (k, n) => `<tr><td>${G.stats.B[k] || 0}</td><th>${n}</th><td>${G.stats.A[k] || 0}</td></tr>`;
+    document.getElementById('presnap').classList.add('hidden');
+    UI.modal(`<div class="mp-final"><div class="kicker">${G.ot ? 'FINAL / OT' : 'FINAL'}</div><h2>${won ? 'YOU WIN' : 'YOU LOSE'}</h2>
+      <div class="mp-fs"><div style="--c1:${T.B.c1}"><b>${T.B.abbr}</b><em>${G.score.B}</em></div><div style="--c1:${T.A.c1}"><b>${T.A.abbr}</b><em>${G.score.A}</em></div></div>
+      <table class="mp-box">${row('yds', 'Total yards')}${row('pass', 'Passing')}${row('rush', 'Rushing')}${row('fd', 'First downs')}${row('int', 'INTs thrown')}${row('fum', 'Fumbles lost')}${row('sacks', 'Sacks')}${row('pen', 'Penalties')}</table>
+      <div class="choices">${this.role === 'host' ? '<button class="btn gold" data-m="again">REMATCH</button>' : ''}<button class="btn ghost" data-m="leave">Leave</button></div></div>`, (m) => { UI.closeModal(); if (m === 'again') this.rematch(); else this.leave(); });
+  },
+  rematch() { if (this.role !== 'host') return; UI.closeModal(); this.inGame = false; stopIdle(this); UI.show('app'); this.pickShown = false; this.picks = {}; this.myPick = null; this.S = null; this.send({ t: 'welcome', level: this.level, qlen: this.qlen }); this.teamPick(); },
+};
+function stopIdle(M) { if (M._idle) cancelAnimationFrame(M._idle); M._idle = 0; }

@@ -21,26 +21,37 @@ const RN = {
   },
   // follow focus with physical smoothing
   // camera system: QB cam pre-snap / in the pocket, run cam on ball carriers, ball cam on passes, kick cam, replay angles
+  // the player this screen belongs to (1v1: each side sees its own guy)
+  meOf(S) { return S.setup && S.setup.mp ? S.P.find((p) => p.isUser && p.ctl === (this.view || 'A')) || null : S.user; },
   follow(S, dt, snap) {
     this.t += dt || 0; this.lastDt = dt || 0.016; if (this.agents.length && dt && !S.replaying) this.updateAgents(S, dt);
     const c = this.cam, O = this.camOverride, preset = CAMERAS[(typeof PREFS !== 'undefined' && PREFS.d.camera) || 'standard'] || CAMERAS.standard;
-    const dir = S.camDir * (O && O.flip ? -1 : 1); if (dir !== c.dir) snap = true; c.dir = dir;
+    const me = S.setup && S.setup.mp ? S.P.find((p) => p.isUser && p.ctl === (this.view || 'A')) : S.user;
+    const dir = (S.setup && S.setup.mp && me ? (me.team === 'O' ? 1 : -1) : S.camDir) * (O && O.flip ? -1 : 1); if (dir !== c.dir) snap = true; c.dir = dir;
     c.F = this.H * 0.95; c.hz = this.H * 0.07;
     let fx, fy, back = preset.back, h = preset.h;
     const b = S.ball, car = S.carrier;
     if (S.kind !== 'scrimmage' && (!S.kick || S.kick.stage < 4)) { fx = S.kind === 'kickoff' ? S.los : S.los - 6; fy = 0; back = 9; h = 3.6; }
     else if (S.phase === 'pre') {
-      if (S.user && S.user.team === 'D') { fx = S.los + 2; fy = U.lerp(S.by, S.user.y, 0.5); } // defensive cam: assignment + formation
-      else { fx = S.los - 3; fy = S.by * 0.6; if (S.user) fy = U.lerp(fy, S.user.y, 0.3); } // QB cam: read the shell
+      if (me && me.team === 'D') { fx = U.lerp(S.los + 2, me.x, 0.4); fy = U.lerp(S.by, me.y, 0.6); back = preset.back + 4; h = preset.h + 3; } // defensive cam: assignment + formation
+      else { fx = S.los - 3; fy = S.by * 0.6; if (RN.meOf(S)) fy = U.lerp(fy, RN.meOf(S).y, 0.3); } // QB cam: read the shell
     }
     else if (b.st === 'kick' && S.kind !== 'kickoff') { fx = b.x - 2; fy = b.y * 0.5; back = 12; h = 4.5; }
     else if (b.st === 'air' && S.pass && S.pass.land) { const k = 0.55; fx = U.lerp(b.x, S.pass.land.x, k); fy = U.lerp(b.y, S.pass.land.y, k); back = preset.back + 2; h = preset.h + 1.3; }
-    else if (car && car.slot === 'QB' && !S.thrown && !S.runPhase && S.kind === 'scrimmage') { fx = car.x + 4 * S.camDir; fy = car.y * 0.8; } // pocket view
+    else if (car && car.slot === 'QB' && !S.thrown && !S.runPhase && S.kind === 'scrimmage') { fx = car.x + 4 * c.dir; fy = car.y * 0.8; } // pocket view
     else if (car) { const sp = Math.hypot(car.vx, car.vy) || 1; fx = car.x + car.vx / sp * 3; fy = car.y + car.vy / sp * 1.5; back = preset.back - 1.5; h = preset.h - 0.8; } // run cam leads the carrier
     else { fx = b.x; fy = b.y; }
     if (S.kind === 'kickoff' && S.kick && S.kick.stage >= 4) { back = 16; h = 9; }
+    // defense cam: keep YOUR defender and the ball both in frame — higher and further back, centred between them
+    const du = me && me.team === 'D' ? me : null;
+    let defCam = false;
+    if (!O && du && !du.down && S.phase !== 'pre' && S.kind === 'scrimmage' && car !== du) {
+      const ax = car ? car.x : b.x, ay = car ? car.y : b.y, gap = Math.hypot(du.x - ax, du.y - ay);
+      fx = U.lerp(ax, du.x, 0.5); fy = U.lerp(ay, du.y, 0.55);
+      back = preset.back + 3 + Math.min(10, gap * 0.35); h = preset.h + 3 + Math.min(8, gap * 0.25); defCam = true;
+    }
     if (O) { fx = b.x; fy = b.y; back = O.back; h = O.h; }
-    const tx = fx - c.dir * back, ty = U.clamp(fy * 0.75, -14, 14);
+    const tx = fx - c.dir * back, ty = U.clamp(fy * (defCam ? 0.9 : 0.75), -18, 18);
     const k = snap ? 1 : 1 - Math.exp(-dt * 3.5);
     c.x = U.lerp(c.x, tx, k); c.y = U.lerp(c.y, ty, k); c.h = U.lerp(c.h, h, k);
     const PU = S.setup.pulse; if (!O && PU && PU.vsUser && PU.v > 0.55) { const a = (PU.v - 0.55) * 0.12 * (S.phase === 'pre' ? 1 : 0.5); c.y += Math.sin(this.t * 31) * a; c.h += Math.cos(this.t * 27) * a; }
@@ -77,9 +88,10 @@ const RN = {
   },
 
   draw(S, M) {
+    this._mpView = !!(S.setup && S.setup.mp);
     this.last = [S, M];
     const PU = S.setup.pulse; this.pulse = PU ? PU.v : 0;
-    this.shake = PU && PU.vsUser && S.user && S.user.slot === 'QB' && PU.v > 0.25 ? (PU.v - 0.25) / 0.75 : 0;
+    this.shake = PU && PU.vsUser && RN.meOf(S) && RN.meOf(S).slot === 'QB' && PU.v > 0.25 ? (PU.v - 0.25) / 0.75 : 0;
     const g = this.g, W = this.W, H = this.H, c = this.cam;
     // sky / stadium
 WEATHER.sky(g, W, H, c.hz, M && M.weather);
@@ -127,14 +139,14 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       this.line3(gx, ph, PHY.BAR, gx, ph, PHY.BAR + 7, pc, 0.12);
     }
     // routes / assignment pre-snap
-    if (S.phase === 'pre' && S.user && S.kind === 'scrimmage') {
-      const showFor = S.user.slot === 'QB' ? S.P.filter((p) => p.team === 'O' && p.route) : (S.user.route ? [S.user] : []);
+    if (S.phase === 'pre' && RN.meOf(S) && S.kind === 'scrimmage') {
+      const showFor = RN.meOf(S).slot === 'QB' ? S.P.filter((p) => p.team === 'O' && p.route) : (RN.meOf(S).route ? [RN.meOf(S)] : []);
       for (const p of showFor) this.drawRoute(p, p.isUser ? '#ffd23f' : 'rgba(255,255,255,0.55)');
-      if (S.user.team === 'D' && S.user.assign) {
-        const A = S.user.assign;
+      if (RN.meOf(S).team === 'D' && RN.meOf(S).assign) {
+        const A = RN.meOf(S).assign;
         if (A.type === 'zone') { const p = this.proj(A.x, A.y, 0); if (p) { g.strokeStyle = 'rgba(80,180,255,0.9)'; g.lineWidth = 2; g.beginPath(); g.ellipse(p.x, p.y, (A.deep ? 7 : 4) * p.s, (A.deep ? 7 : 4) * p.s * 0.35, 0, 0, Math.PI * 2); g.stroke(); } }
-        if (A.type === 'man') { const r = S_get(S, A.tgt, 'O'); if (r) this.line3(S.user.x, S.user.y, 0.05, r.x, r.y, 0.05, 'rgba(255,80,80,0.8)', 0.08); }
-        if (A.type === 'rush') { const q = S_get(S, 'QB', 'O'); if (q) this.line3(S.user.x, S.user.y, 0.05, q.x, q.y, 0.05, 'rgba(255,80,80,0.8)', 0.08); }
+        if (A.type === 'man') { const r = S_get(S, A.tgt, 'O'); if (r) this.line3(RN.meOf(S).x, RN.meOf(S).y, 0.05, r.x, r.y, 0.05, 'rgba(255,80,80,0.8)', 0.08); }
+        if (A.type === 'rush') { const q = S_get(S, 'QB', 'O'); if (q) this.line3(RN.meOf(S).x, RN.meOf(S).y, 0.05, q.x, q.y, 0.05, 'rgba(255,80,80,0.8)', 0.08); }
       }
     }
     // landing marker
@@ -151,7 +163,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     for (const e of ents) if (e.k === 'p') this.shadow(e.o); else if (e.k === 'b') this.ballShadow(S.ball);
     for (const e of ents) e.k === 'p' ? this.player(e.o, S) : e.k === 'a' ? this.agent(e.o) : this.drawBall(S.ball, S);
     // QB receiver icons
-    if (S.user && S.user.slot === 'QB' && S.kind === 'scrimmage' && !S.thrown && S.play.type === 'pass') {
+    if (RN.meOf(S) && RN.meOf(S).slot === 'QB' && S.kind === 'scrimmage' && !S.thrown && S.play.type === 'pass') {
       QB_KEYS.forEach((slot, i) => {
         const r = S_get(S, slot, 'O'); if (!r || !r.route) return; const p = this.proj(r.x, r.y, 2.6); if (!p) return;
         const col = ['#3ba9ff', '#ff4d6d', '#ffd23f', '#3ddc84', '#c084fc'][i], sh = this.shake;
@@ -178,7 +190,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
   shadow(p) {
     const s = this.proj(p.x, p.y, 0); if (!s) return; const g = this.g;
     g.fillStyle = 'rgba(0,0,0,0.32)'; g.beginPath(); g.ellipse(s.x, s.y, (p.down ? 1.1 : 0.55) * s.s, 0.18 * s.s, 0, 0, Math.PI * 2); g.fill();
-    if (p.isUser) {
+    if (p.isUser && (!this._mpView || p.ctl === this.view)) {
       const pulse = 1 + Math.sin(this.t * 6) * 0.06;
       g.strokeStyle = 'rgba(61,220,132,0.95)'; g.lineWidth = Math.max(2, 0.1 * s.s); g.beginPath(); g.ellipse(s.x, s.y, 0.85 * s.s * pulse, 0.27 * s.s * pulse, 0, 0, Math.PI * 2); g.stroke();
       g.strokeStyle = 'rgba(255,210,63,0.9)'; g.lineWidth = Math.max(1, 0.05 * s.s); g.beginPath(); g.ellipse(s.x, s.y, 0.6 * s.s, 0.19 * s.s, 0, 0, Math.PI * 2); g.stroke();
@@ -351,9 +363,9 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       } else if (k > 10) { g.fillStyle = U_.num; g.font = `800 ${0.16 * k}px Oswald, Impact, sans-serif`; g.textAlign = 'center'; g.fillText(String(p.num), hxh, hy + hr * 0.62); }
     }
     // selected-player marker (CFB style: ring + star above)
-    if (p.isUser) {
-      const sh = shY - 0.95 * k; g.fillStyle = '#ffd23f'; g.beginPath();
-      for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? 0.08 * k : 0.19 * k; g.lineTo(s.x + Math.cos(a) * rr, sh + Math.sin(a) * rr); }
+    if (p.isUser && (!this._mpView || p.ctl === this.view)) {
+      const kk = Math.max(k, 34), sh = shY - 0.95 * k - (kk - k) * 0.25; g.fillStyle = p.team === 'D' ? '#3ddc84' : '#ffd23f'; g.beginPath();
+      for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? 0.08 * kk : 0.19 * kk; g.lineTo(s.x + Math.cos(a) * rr, sh + Math.sin(a) * rr); }
       g.closePath(); g.fill();
     }
     if (p.trailer && S.phase === 'live' && S.carrier && S.carrier.team === p.team && S.carrier.isUser && k > 3) { g.fillStyle = 'rgba(61,220,132,0.95)'; g.font = `800 ${Math.max(9, 0.3 * k)}px Oswald, sans-serif`; g.textAlign = 'center'; g.fillText('Z ⟲', s.x, shY - 0.78 * k); }
@@ -412,7 +424,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
   },
   // venue architecture: upper deck, press box, video boards, light towers (scaled by venue tier)
   venueExtras(M, V, layer) {
-    const g = this.g, c = this.cam, HW = PHY.HALFW, P = (x, y, z) => this.proj(x, y, z), xs = [this.clipX(-30), this.clipX(130)];
+    const g = this.g, c = this.cam, HW = PHY.HALFW, P = (x, y, z) => this.proj(x, y, z), xs = [this.clipX(-21 - V.rows * 1.35), this.clipX(121 + V.rows * 1.35)];
     const lowerTop = HW + 11 + V.rows * 1.35, lowerZ = 1.2 + V.rows * 0.75;
     for (const side of [-1, 1]) {
       if (V.upper) { // second deck: a facade then a steep upper bowl full of crowd color
@@ -427,7 +439,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     }
     // video board behind the far end zone
     if (V.board) {
-      const bx = c.dir > 0 ? 128 : -28, w = V.board === 2 ? 15 : 9, z0 = 9, z1 = z0 + w * 0.56;
+      const bx = c.dir > 0 ? 121 + V.rows * 1.35 + 1 : -21 - V.rows * 1.35 - 1, w = V.board === 2 ? 15 : 9, z0 = lowerZ + 2, z1 = z0 + w * 0.56;
       const q = [P(bx, -w, z0), P(bx, w, z0), P(bx, w, z1), P(bx, -w, z1)];
       if (q.every(Boolean)) {
         this.quad([P(bx, -w - 0.6, z0 - 0.6), P(bx, w + 0.6, z0 - 0.6), P(bx, w + 0.6, z1 + 0.6), P(bx, -w - 0.6, z1 + 0.6)], '#0c0f16');
@@ -460,9 +472,31 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     const g = this.g, c = this.cam, HW = PHY.HALFW, y0 = HW + 11, rows = V.rows, rowW = 1.35, rise = 0.75;
     const homeC = M ? M.homeCol : '#4f2683', home2 = M ? M.homeCol2 : '#c5a253', awayC = M ? (M.awayCol || '#1d3c8f') : '#1d3c8f';
     const pal = [homeC, homeC, home2, homeC, '#f2f2f2', awayC, homeC, '#202020', home2, '#9a9a9a'];
+    const depth = rows * rowW, eFront = 121, yOut = y0 + depth;
+    // end-zone stands: close the bowl behind the end line the camera faces (corners overlap the sideline decks)
+    {
+      const d = c.dir > 0 ? 1 : -1, xf = d > 0 ? eFront : 100 - eFront, Q = (dx, y, z) => this.proj(xf + d * dx, y, z);
+      if ((xf - c.x) * d > 2) {
+        this.quad([Q(-0.5, -yOut, 0), Q(-0.5, yOut, 0), Q(-0.5, yOut, 1.2), Q(-0.5, -yOut, 1.2)], this.shade(homeC, -20));
+        this.quad([Q(0, -yOut, 1.2), Q(0, yOut, 1.2), Q(depth, yOut, 1.2 + rows * rise), Q(depth, -yOut, 1.2 + rows * rise)], '#2b3142');
+        for (let r = rows - 1; r >= 0; r--) {
+          const dx = r * rowW + 0.4, zz = 1.2 + r * rise;
+          for (let y = -yOut + 0.6; y <= yOut - 0.6; y += 1.25) {
+            const seed = ((y * 17.3 + r * 71 + d * 33) | 0) & 1023;
+            if (seed % 11 === 0 || (seed % 100) / 100 > V.fill) continue;
+            const bob = Math.max(0, Math.sin(this.t * (2 + (seed % 7) * 0.3) + seed)) * (0.05 + this.hype * 0.45) * ((seed % 4) ? 1 : 0.3);
+            const p = Q(dx, y + ((seed % 5) - 2) * 0.12, zz + bob); if (!p || p.s < 0.8) continue;
+            const k = p.s, col = pal[seed % pal.length]; g.fillStyle = col;
+            if (k < 3) { g.fillRect(p.x - k * 0.25, p.y - k * 0.9, k * 0.5, k * 0.7); continue; }
+            g.fillRect(p.x - 0.22 * k, p.y - 0.85 * k, 0.44 * k, 0.6 * k);
+            g.fillStyle = this.skinFor(seed); g.beginPath(); g.arc(p.x, p.y - 1.0 * k, 0.15 * k, 0, Math.PI * 2); g.fill();
+          }
+        }
+      }
+    }
     for (const side of [-1, 1]) {
-      // concrete bowl + front wall
-      const xs = [this.clipX(-30), this.clipX(130)];
+      // concrete bowl + front wall (runs the full length so it meets the end-zone decks)
+      const xs = [this.clipX(100 - eFront - depth), this.clipX(eFront + depth)];
       const P = (x, yy, z) => this.proj(x, side * yy, z);
       this.quad([P(xs[0], y0 - 0.5, 0), P(xs[1], y0 - 0.5, 0), P(xs[1], y0 - 0.5, 1.2), P(xs[0], y0 - 0.5, 1.2)], this.shade(homeC, -20));
       this.quad([P(xs[0], y0, 1.2), P(xs[1], y0, 1.2), P(xs[1], y0 + rows * rowW, 1.2 + rows * rise), P(xs[0], y0 + rows * rowW, 1.2 + rows * rise)], '#2b3142');
@@ -529,7 +563,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       g.fillStyle = '#fff'; g.font = '600 12px Oswald, sans-serif'; g.textAlign = 'center'; g.fillText(p < 0.35 ? 'TOUCH' : p < 0.8 ? 'FIRM' : 'BULLET', W / 2, y - 8);
     }
     // kick meter
-    if (S.kick && S.kick.stage < 4 && S.user && S.user.slot === 'K') {
+    if (S.kick && S.kick.stage < 4 && RN.meOf(S) && RN.meOf(S).slot === 'K') {
       const k = S.kick, x = W / 2 - 160, y = H - 140;
       g.fillStyle = 'rgba(0,0,0,0.65)'; g.fillRect(x - 10, y - 34, 340, 92);
       g.fillStyle = '#fff'; g.font = '600 12px Oswald, sans-serif'; g.textAlign = 'left';
@@ -550,8 +584,8 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       for (let i = 0; i < 10; i++) { const on = i < Math.round(v * 10) + (v > 0.6 ? Math.round(Math.sin(this.t * 12) * 0.6) : 0); g.fillStyle = on ? (i >= 8 ? '#ff4d6d' : i >= 6 ? '#ff9f1c' : '#ffd23f') : '#333'; g.fillRect(x + 8 + i * 17, y + 22, 14, 10); }
     }
     // stamina
-    if (S.user && S.kind === 'scrimmage' && !minimal) {
-      g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(16, H - 108, 120, 8); g.fillStyle = '#3ddc84'; g.fillRect(16, H - 108, 120 * S.user.stamina, 8);
+    if (RN.meOf(S) && S.kind === 'scrimmage' && !minimal) {
+      g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(16, H - 108, 120, 8); g.fillStyle = '#3ddc84'; g.fillRect(16, H - 108, 120 * RN.meOf(S).stamina, 8);
       g.fillStyle = '#ccc'; g.font = '600 10px Oswald, sans-serif'; g.textAlign = 'left'; g.fillText('STAMINA', 16, H - 114);
     }
     // wind

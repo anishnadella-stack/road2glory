@@ -19,18 +19,23 @@ You can also just open `index.html`, but then saves live only in that browser.
 - A copy is always mirrored in browser storage; the newest copy wins on load.
 - **Export / Import** a `.json` save from Save / Settings to back up or move computers.
 
-## Controls (keyboard mapping of the CFB 26 controller layout)
+## Controls
 | Who | Key | Action |
 |---|---|---|
-| All | WASD / arrows · Shift · Esc | Move · Sprint · Pause |
-| QB | Space · hold 1–5 then release · WASD on release · G · C · 5 (Read Option) | Snap · throw (tap = touch, hold = bullet) · lead the pass · throw away · slide · give to the RB |
-| Ball carrier | Shift · Q/E · R · F · T · Space · C · hold X | Turbo sprint (drains stamina 2.6× faster) · juke · spin · stiff arm · truck · hurdle · dive · protect ball |
-| Receiver (ball in air) | J · K · L | Aggressive · possession · RAC catch |
-| Defense | A/D pre-snap · Q · E · Space · F · R · J/K · L | Shade · finesse rush · power rush · dive tackle · hit stick · strip · go for INT · swat |
-| Kicker | A/D · Space ×3 | Aim · start meter → power → accuracy |
-| QB pre-snap | V · hold H + 1–5 | Audible (cycles plays in the same formation) · hot route that receiver |
-| Replay | Space/Esc · C · P · ←/→ · ↑/↓ | Skip · change angle · pause · scrub · speed |
+| All | WASD · Shift · Esc | Move · sprint · pause |
+| QB | Space · hold 1–5 then release · G · H + 1–5 · V | Snap · throw · throw away · hot route · audible |
+| Ball carrier | ← / → · ↑ · R · Space · F · Z · hold X | Juke · truck · spin · hurdle · stiff arm · lateral · protect ball |
+| Receiver | ↓ · B | Catch · call for the ball |
+| Defense | ↑ · ↓ · ← / → · Space · R · Tab (1v1) | Hit stick · play the ball · rush moves · dive · strip · switch player |
+| Kicker | A/D · Space ×3 | Aim · power → accuracy |
 | Anywhere | M | Mute |
+
+## v9: difficulty, play calling, 1v1
+- **Harder pass defense** scaled by difficulty (Heisman hardest): defenders break on the ball faster, contest at the catch point, and deep throws are less accurate. Receivers no longer block downfield while the ball is in the air (that was letting deep balls go uncovered).
+- **Scouted plays:** deep shots lock after 2 calls per half, any pass after 4 per game, any run after 6 — unless it's 3rd/4th & 20+ or the last 2:00 of a half. Repeats also make the defense sit on that play. Hail Mary appears only when you need it.
+- **Flip any play** (⇄ FLIP) and 15 new plays (Y-Cross, Snag, TE Seam, HB Texas, Shallow Cross, Sluggo, Out & Up, WR Tunnel Screen, PA Crossers, Hail Mary, Stretch, Trap, Pin & Pull, Speed Option, QB Counter).
+- **Defense camera** pulls back and frames both you and the ball.
+- **1V1:** host online (share a 5-letter code) or play in two tabs on one computer. Pick college or NFL teams (ranked by a weighted rating), call your own plays, control the QB (then whoever gets the ball), pick and switch defenders, kick your own kicks, punt with a meter, go for 2, onside, timeouts, injuries, penalties, halftime and overtime.
 
 ## What's simulated
 Every play runs in a physics engine (yards/seconds): acceleration- and agility-limited movement, momentum-based collisions and tackles, blocking leverage and shedding, a 3D ball with gravity, drag and wind, arm-strength limits and accuracy cones, catch windows vs contested defenders, kick power/angle/wind with doinks off NFHS-width uprights, and fumbles that bounce like a football.

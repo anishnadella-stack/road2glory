@@ -244,7 +244,7 @@ const NFL = {
     if (C.pro.incRoll == null) C.pro.incRoll = U.rand(-3, 3);
     const eff = CAREER.ovr(C) + (C.life.coachTrust - 50) * 0.1 + (C.pro.round === 1 && C.pro.exp === 0 ? 2.5 : 0) + (C.pro.team && C.pro.chem ? (C.pro.chem - 50) * 0.03 : 0);
     const gap = Math.round((eff - this.incumbent(C)) * 10) / 10, old = C.pro.depth;
-    C.pro.depth = gap >= 0 ? 'Starter' : gap >= -6 || C.pro.exp > 0 || C.pro.round ? 'Backup' : 'Practice Squad';
+    C.pro.depth = BATTLE.depth(C, gap) || (gap >= 0 ? 'Starter' : gap >= -6 || C.pro.exp > 0 || C.pro.round ? 'Backup' : 'Practice Squad');
     C.pro.gap = gap;
     if (!quiet && old !== C.pro.depth) CAREER.release(C.pro.depth === 'Starter' ? `${C.player.first} ${C.player.last} named the ${this.team(C).name}' starting ${C.player.pos}` : `${this.team(C).name} shuffle depth chart at ${C.player.pos}`, `${C.player.last} is listed as ${C.pro.depth.toLowerCase()} on this week's depth chart.`, null, 'team');
     return gap;
@@ -253,6 +253,15 @@ const NFL = {
     const C = this.C, T = this.team(C);
     if (!C.season || C.season.year !== C.pro.year || C.season.kind !== 'nfl') this.newSeason(C);
     this.depthEval(C, true);
+    if (!C.season.btStarted && C.player.pos !== 'K') { // camp battle: a real veteran, or the guy they just drafted
+      C.season.btStarted = true;
+      const gap = C.pro.gap, real = (typeof ROSTERS !== 'undefined') && NFL_ROSTER[C.pro.team] && NFL_ROSTER[C.pro.team][ROSTERS.POS_GROUP[C.player.pos]];
+      const vet = real && (Array.isArray(real[0]) ? real[0] : real), mine = vet && vet[0] === C.player.first + ' ' + C.player.last;
+      const pick = C.pro.exp > 0 && C.pro.depth === 'Starter' && U.chance(0.18);
+      if (pick) BATTLE.start(C, { tag: 'Round 1 pick', ovr: CAREER.ovr(C) + U.randi(-4, 1), pts: 15, weeks: 4 });
+      else if (Math.abs(gap) <= 6) BATTLE.start(C, Object.assign({ tag: 'Veteran', ovr: Math.round(this.incumbent(C)), pts: U.clamp(gap * 6, -40, 40), weeks: 4 }, vet && !mine ? { rival: vet[0] } : {}));
+      this.depthEval(C, true);
+    }
     const cut = C.pro.depth === 'Practice Squad';
     if (!C.story.seen['camp' + C.pro.year]) {
       C.story.seen['camp' + C.pro.year] = 1;
@@ -261,7 +270,7 @@ const NFL = {
       if (U.chance(0.18)) C.story.queue.push({ pool: 'n_hardknocks', X: {} });
     }
     UI.render(`<div class="page post"><div class="kicker">${C.pro.year} TRAINING CAMP · ${T.city.toUpperCase()} ${T.name.toUpperCase()}</div><h2>${cut ? 'ROSTER CUTDOWN: PRACTICE SQUAD' : 'CUTDOWN DAY: YOU MADE THE 53'}</h2>
-      <div class="grid2"><div class="card"><h4>DEPTH CHART · ${C.player.pos}</h4><p><b>${C.pro.depth}</b> · grade gap ${C.pro.gap >= 0 ? '+' : ''}${C.pro.gap}</p><p class="dim">${cut ? 'You were waived at cutdown and signed to the practice squad. You practice every day and can be promoted to the active roster when your grade passes the backup bar.' : 'Rosters were cut to 53. Starters are set by OVR, coach trust and team chemistry.'}</p>${CAREER.meters()}</div>
+      <div class="grid2">${BATTLE.card(C)}<div class="card"><h4>DEPTH CHART · ${C.player.pos}</h4><p><b>${C.pro.depth}</b> · grade gap ${C.pro.gap >= 0 ? '+' : ''}${C.pro.gap}</p><p class="dim">${cut ? 'You were waived at cutdown and signed to the practice squad. You practice every day and can be promoted to the active roster when your grade passes the backup bar.' : 'Rosters were cut to 53. Starters are set by OVR, coach trust and team chemistry.'}</p>${CAREER.meters()}</div>
       <div class="card"><h4>${C.pro.year} SCHEDULE</h4><div class="sched">${C.season.schedule.slice(0, 18).map((g) => `<div class="sg"><span>${g.label}</span><b>${g.o ? (g.home ? 'vs ' : '@ ') + this.tname(g.o) : 'BYE'}</b><span>${g.prime || ''}</span></div>`).join('')}</div></div></div>
       <div class="row end"><button class="btn big" id="sgo">START THE SEASON</button></div></div>`);
     document.getElementById('sgo').onclick = () => { C.phase = 'nfl-season'; SAVE.autosave(C); this.tab = 'home'; this.hub('home'); };
@@ -354,8 +363,9 @@ const NFL = {
   hub(tab) {
     const C = this.C; this.tab = tab || this.tab || 'home';
     if (C.phase !== 'nfl-season') return this.route();
+    if (!C.season.styleSet && C.season.gi === 0 && !C.currentMatch) return CAREER.seasonStyle(C, () => this.hub(tab));
     const P = C.player, T = this.team(C), ovr = CAREER.ovr(C), s = C.season;
-    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['team', 'STANDINGS'], ['plan', 'WEEKLY PLAN'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['money', 'CONTRACT & MONEY'], ['shop', 'SHOP'], ['legacy', 'LEGACY'], ['save', 'SAVE / SETTINGS']];
+    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['team', 'STANDINGS'], ['plan', 'PLAN'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['money', 'MONEY'], ['shop', 'SHOP'], ['legacy', 'LEGACY'], ['save', 'SETTINGS']];
     UI.render(`<div class="hub">
       <header class="hub-head" style="--tc:${T.c1};--tc2:${T.c2}">
         <div class="pc-num">${P.num}</div>
@@ -391,10 +401,10 @@ const NFL = {
       main = `<div class="card hero matchup"><div class="kicker">${U.esc(ctx.label)}${g.neutral ? ' · neutral site' : ''}</div>
         <div class="mu"><div class="mu-t" style="--tc:${T.c1}"><b>${T.abbr}</b><span>${T.city} ${T.name} · ${R(T.abbr)}</span></div><div class="mu-vs">${g.home ? 'VS' : '@'}</div><div class="mu-t" style="--tc:${O.c1}"><b>${O.abbr}</b><span>${O.city} ${O.name} · ${R(O.abbr)}</span></div></div>
         <p class="dim">${roleTxt} · Team ratings ${C.nfl.teams[T.abbr].r} vs ${C.nfl.teams[O.abbr].r} · ${WEATHER.label(ctx.weather)}</p>
-        <div class="row">${inProg ? `<button class="btn big" data-act="nresume">RESUME GAME<small>${C.currentMatch.score.us}-${C.currentMatch.score.them}</small></button>` : `<button class="btn big" data-act="nplay">PLAY GAME</button>`}<button class="btn ghost" data-act="nsim">Sim game</button><button class="btn ghost" data-tab="plan">Weekly plan</button>${C.week.drill ? '' : '<button class="btn ghost" data-act="drill">Extra reps (drill)</button>'}</div></div>`;
+        <div class="row">${inProg ? `<button class="btn big" data-act="nresume">RESUME GAME<small>${C.currentMatch.score.us}-${C.currentMatch.score.them}</small></button>` : (g.play === false ? `<button class="btn big" data-act="nsim">SIM WEEK<small>Not one of your 5</small></button><button class="btn ghost" data-act="nplay">Play anyway</button>` : `<button class="btn big" data-act="nplay">PLAY GAME</button><button class="btn ghost" data-act="nsim">Sim game</button>`)}<button class="btn ghost" data-tab="plan">Weekly plan</button>${C.week.drill ? '' : '<button class="btn ghost" data-act="drill">Extra reps (drill)</button>'}</div></div>`;
     }
     const div = this.divStandings(C, T.conf, T.div);
-    return `<div class="grid2">${main}
+    return `<div class="grid2">${main}${BATTLE.card(C)}${ROSTERS.card(C)}
       <div class="card"><h4>${T.conf} ${T.div.toUpperCase()}</h4><div class="rtable">${div.map((r, i) => `<div class="rr st ${r.a === T.abbr ? 'me' : ''}"><span><i style="background:${NFL_BY[r.a].c1}"></i><b>${i + 1}. ${NFL_BY[r.a].city} ${NFL_BY[r.a].name}</b></span><span>${r.w}-${r.l}</span><span>${r.pf}-${r.pa}</span></div>`).join('')}</div></div>
       <div class="card"><h4>STATUS</h4><p>Depth: <b>${C.pro.depth}</b> (gap ${C.pro.gap >= 0 ? '+' : ''}${C.pro.gap})${C.pro.injury ? ' · <b class="dn">Injured ' + C.pro.injury + ' wk</b>' : ''}<br>Active boosts: ${(C.pro.boosts || []).map((b) => b.name + ' (' + b.games + ')').join(', ') || 'none'}</p>${CAREER.meters()}</div>
       <div class="card newsfeed"><h4>NEWS & PRESS</h4><div class="news">${CAREER.newsHTML(8)}</div></div></div>`;
@@ -435,7 +445,7 @@ const NFL = {
   },
   tab_shop() {
     const C = this.C, own = C.pro.owned || {};
-    const row = (it) => { const owned = it.once && own[it.id], can = C.pro.cash >= it.cost && !owned; return `<div class="shop-i ${it.kind}"><div><b>${it.name}</b><small>${it.d}</small></div><span>${this.money(it.cost)}</span>${owned ? '<em class="offer">OWNED</em>' : `<button class="btn sm ${can ? 'gold' : 'ghost'}" data-buy="${it.id}" ${can ? '' : 'disabled'}>Buy</button>`}</div>`; };
+    const row = (it) => { const pr = CAREER.priceOf(C, it), owned = it.once && own[it.id], can = C.pro.cash >= pr && !owned; return `<div class="shop-i ${it.kind}"><div><b>${it.name}</b><small>${it.d}</small></div><span>${this.money(pr)}</span>${owned ? '<em class="offer">OWNED</em>' : `<button class="btn sm ${can ? 'gold' : 'ghost'}" data-buy="${it.id}" ${can ? '' : 'disabled'}>Buy</button>`}</div>`; };
     return `<div class="card"><h4>SHOP · CASH ${this.money(C.pro.cash)}</h4>
       <h4 class="shop-h">PERFORMANCE BOOSTS (temporary)</h4>${SHOP.filter((i) => i.kind === 'boost').map(row).join('')}
       <h4 class="shop-h">PERMANENT UPGRADES</h4>${SHOP.filter((i) => i.kind === 'perm').map(row).join('')}
@@ -443,12 +453,12 @@ const NFL = {
       <p class="hint">Boosts stack on your ratings for the listed number of games you play. Permanent upgrades change how you train, recover and age.</p></div>`;
   },
   buy(id) {
-    const C = this.C, it = SHOP.find((x) => x.id === id); if (!it || C.pro.cash < it.cost || (it.once && C.pro.owned[it.id])) return;
-    C.pro.cash -= it.cost; if (it.once) C.pro.owned[it.id] = true;
+    const C = this.C, it = SHOP.find((x) => x.id === id), pr = it && CAREER.priceOf(C, it); if (!it || C.pro.cash < pr || (it.once && C.pro.owned[it.id])) return;
+    C.pro.cash -= pr; CAREER.bought(C, it); if (it.once) C.pro.owned[it.id] = true;
     if (it.kind === 'boost') C.pro.boosts.push({ id: it.id, name: it.name, fx: it.fx, games: it.games, inj: it.inj || 1 });
     if (it.kind === 'perm') { C.pro.perks[it.id] = true; if (it.id === 'chef') C.player.ratings.STA = Math.min(99, C.player.ratings.STA + 2); if (it.id === 'found') C.life.brand += 6; }
     if (it.brand) C.life.brand += it.brand; if (it.energy) C.life.energy += it.energy;
-    CAREER.clampLife(); CAREER.news('<b>SHOP:</b> bought ' + it.name + ' (' + this.money(it.cost) + ')'); UI.toast('Purchased: ' + it.name); SAVE.autosave(C); this.hub('shop');
+    CAREER.clampLife(); CAREER.news('<b>SHOP:</b> bought ' + it.name + ' (' + this.money(pr) + ')'); UI.toast('Purchased: ' + it.name); SAVE.autosave(C); this.hub('shop');
   },
   tab_legacy() {
     const C = this.C, h = this.hofScore(C);
@@ -464,7 +474,7 @@ const NFL = {
     const C = this.C; const go = () => MATCH.start(C, C.season.gi, resume, (M) => this.postGame(M));
     if (C.story.queue.length) CAREER.showStory(go); else go();
   },
-  sim() { const C = this.C; const go = () => { const M = MATCH.simWhole(C, C.season.gi); C.currentMatch = null; this.postGame(M); }; if (C.story.queue.length) CAREER.showStory(go); else go(); },
+  sim() { const C = this.C; const go = () => { const M = MATCH.simWhole(C, C.season.gi); M.stats = CAREER.paceStats(C, M.stats); M.simmed = true; C.currentMatch = null; this.postGame(M); }; if (C.story.queue.length) CAREER.showStory(go); else go(); },
   bye() {
     const C = this.C, s = C.season, g = s.schedule[s.gi];
     g.res = { bye: true }; this.simWeek(C, g.week - 1, null);
@@ -528,12 +538,13 @@ const NFL = {
     } else if (pr.injury > 0) pr.injury--;
     if (win) s.w++; else s.l++;
     g.res = { w: win, us: M.score.us, them: M.score.them, grade };
-    C.stats.games.push({ label: g.label, opp: g.o, w: win, us: M.score.us, them: M.score.them, st: M.stats, grade });
+    C.stats.games.push({ label: g.label, opp: g.o, w: win, us: M.score.us, them: M.score.them, st: M.stats, grade, sim: !!M.simmed });
     const sp = played ? Math.round(grade / 15) + (win ? 1 : 0) : 1; C.player.sp += sp;
     const oldDepth = pr.depth;
     let note = '';
     if (g.t === 'reg') { const h = g.home || g.neutral ? me.abbr : g.o; const mine = g.home || g.neutral ? { h: M.score.us, a: M.score.them } : { h: M.score.them, a: M.score.us }; this.simWeek(C, g.week - 1, mine); }
     const wk = this.processWeek(grade, false);
+    BATTLE.week(C, played ? grade : null, C.week.drill);
     this.depthEval(C);
     s.gi++;
     if (g.t === 'po') note = this.afterPlayoffGame(C, g, win);

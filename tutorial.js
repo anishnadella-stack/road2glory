@@ -11,24 +11,24 @@ const TUTORIAL = {
     const carry = { play: 'run' };
     const common = {
       sprint: { play: 'run', text: `Hold ${K('Shift')} while you run to <b>turbo</b>. It's faster but burns stamina you don't get back this game.`, check: (S) => S.user.turbo && Math.hypot(S.user.vx, S.user.vy) > S.user.maxSpd * 0.85 },
-      juke: { play: 'run', text: `Make a man miss: press ${K('Q')} to juke left or ${K('E')} to juke right.`, check: (S) => S.user.move === 'juke' },
+      juke: { play: 'run', text: `Make a man miss: press ${K('←')} or ${K('→')} to juke.`, check: (S) => S.user.move === 'juke' },
       spin: { play: 'run', text: `Press ${K('R')} to <b>spin</b> out of a tackle.`, check: (S) => S.user.move === 'spin' },
       stiff: { play: 'run', text: `Press ${K('F')} to throw a <b>stiff arm</b>.`, check: (S) => S.user.move === 'stiff' },
-      truck: { play: 'run', text: `Press ${K('T')} to lower your shoulder and <b>truck</b> a defender.`, check: (S) => S.user.move === 'truck' },
+      truck: { play: 'run', text: `Press ${K('↑')} to lower your shoulder and <b>truck</b> a defender.`, check: (S) => S.user.move === 'truck' },
       hurdle: { play: 'run', text: `Press ${K('Space')} to <b>hurdle</b> a diving tackler.`, check: (S) => S.user.move === 'hurdle' },
       protect: { play: 'run', text: `In traffic, hold ${K('X')} to <b>protect the ball</b> (fewer fumbles, less speed).`, check: (S) => S.user.protect && S.carrier === S.user },
       lateral: { play: 'run', text: `Teammates trailing you show a green <b>Z ⟲</b>. Press ${K('Z')} to <b>lateral</b> it back to them. NPC ball carriers can lateral to you too — press ${K('B')} when you're the trailer to call for it.`, check: (S) => (S.laterals || 0) > 0 },
     };
     if (pos === 'HB') return [
-      Object.assign({ text: `The QB hands you the ball. Hold ${K('W')} / ${K('↑')} to run upfield. ${K('W')}${K('A')}${K('S')}${K('D')} moves you relative to the camera, and behind the line you follow your blockers to the hole.` }, carry, { check: (S) => S.carrier === S.user && S.user.x > S.los + 3 }),
+      Object.assign({ text: `The QB hands you the ball. Hold ${K('W')} to run upfield. ${K('W')}${K('A')}${K('S')}${K('D')} moves you relative to the camera, and behind the line you follow your blockers to the hole.` }, carry, { check: (S) => S.carrier === S.user && S.user.x > S.los + 3 }),
       common.sprint, common.juke, common.spin, common.stiff, common.truck, common.hurdle, common.protect, common.lateral,
       { play: 'rbpass', text: `Pass play: you run a route out of the backfield. When you're open, press ${K('B')} to <b>call for the ball</b> — the QB is more likely to come your way (and might force it).`, check: (S) => S.callBall != null },
-      { play: 'rbpass', text: `As the ball arrives press ${K('J')} (aggressive, high-point), ${K('K')} (possession, secure) or ${K('L')} (run after catch). Catch one.`, check: (S) => S.caught === S.user },
+      { play: 'rbpass', text: `As the ball arrives press ${K('↓')} to catch it.`, check: (S) => S.caught === S.user },
     ];
     if (pos === 'WR') return [
       { play: 'wrpass', text: `The QB snaps automatically. Your route runs itself if you don't steer, or take over with ${K('W')}${K('A')}${K('S')}${K('D')}. Press ${K('B')} to <b>call for the ball</b> when you're open.`, check: (S) => S.callBall != null },
-      { play: 'wrpass', text: `As the ball arrives press ${K('J')} (aggressive), ${K('K')} (possession) or ${K('L')} (run after catch). Catch one.`, check: (S) => S.caught === S.user },
-      { play: 'wrpass', text: `After the catch you're a ball carrier: press ${K('Q')} / ${K('E')} to juke.`, check: (S) => S.carrier === S.user && S.user.move === 'juke' },
+      { play: 'wrpass', text: `As the ball arrives press ${K('↓')} to catch it.`, check: (S) => S.caught === S.user },
+      { play: 'wrpass', text: `After the catch you're a ball carrier: press ${K('←')} / ${K('→')} to juke.`, check: (S) => S.carrier === S.user && S.user.move === 'juke' },
       { play: 'wrpass', text: `Hold ${K('Shift')} after the catch to turbo away.`, check: (S) => S.carrier === S.user && S.user.turbo },
       Object.assign({}, common.lateral, { play: 'wrpass', check: (S) => (S.laterals || 0) > 0 && S.latFrom === S.user }),
     ];
@@ -46,15 +46,15 @@ const TUTORIAL = {
     if (pos === 'DE') return [
       { play: 'run', pre: true, text: `Before the snap, press ${K('A')} / ${K('D')} to <b>shade</b> your alignment. Don't cross the line early — that's offside.`, check: (S, T) => S.user && Math.abs(S.user.y - T.y0) > 0.5 },
       { play: 'pass', text: `Explode off the ball: move forward (${K('W')}) the instant the ball is snapped for a <b>great get-off</b>.`, check: (S) => S.user.gotOff },
-      { play: 'pass', text: `When a blocker engages you, press ${K('Q')} for a <b>finesse</b> move (swim/rip) or ${K('E')} for a <b>power</b> move (bull rush).`, check: (S) => !!S.ev.rushMove },
-      { play: 'run', text: `Make a tackle: run into the ball carrier. ${K('Space')} dives, ${K('F')} is a hit stick.`, check: (S) => S.ev.tackler === S.user || S.ev.assists.includes(S.user) },
+      { play: 'pass', text: `When a blocker engages you, press ${K('←')} for a <b>finesse</b> move or ${K('→')} for a <b>power</b> move.`, check: (S) => !!S.ev.rushMove },
+      { play: 'run', text: `Make a tackle: run into the ball carrier. ${K('Space')} dives, ${K('↑')} is a hit stick.`, check: (S) => S.ev.tackler === S.user || S.ev.assists.includes(S.user) },
       { play: 'run', text: `Near the carrier, press ${K('R')} to go for a <b>strip</b>.`, check: (S) => S.user.move === 'strip' },
     ];
     if (pos === 'LB' || pos === 'CB') return [
       { play: 'pass', pre: true, text: `Before the snap, press ${K('A')} / ${K('D')} to <b>shade</b> your alignment. Your assignment (man or zone) is shown on the play call.`, check: (S, T) => S.user && Math.abs(S.user.y - T.y0) > 0.5 },
       { play: 'pass', text: `After the snap, play your assignment with ${K('W')}${K('A')}${K('S')}${K('D')} — stay between your man and the end zone.`, check: (S) => moved(S, 4) },
-      { play: 'pass', text: `When the ball is in the air, press ${K('J')} to go for the <b>interception</b> or ${K('L')} to <b>swat</b> it.`, check: (S) => S.thrown && S.userCatch != null },
-      { play: 'run', text: `Make a tackle: run into the ball carrier. ${K('Space')} dives, ${K('F')} lands a hit stick.`, check: (S) => S.ev.tackler === S.user || S.ev.assists.includes(S.user) },
+      { play: 'pass', text: `When the ball is in the air, press ${K('↓')} to play the ball.`, check: (S) => S.thrown && S.user.uCatch != null },
+      { play: 'run', text: `Make a tackle: run into the ball carrier. ${K('Space')} dives, ${K('↑')} lands a hit stick.`, check: (S) => S.ev.tackler === S.user || S.ev.assists.includes(S.user) },
     ];
     // kicker
     return [

@@ -61,7 +61,7 @@ const ACCOUNT = {
   screen(done, msg) {
     let mode = 'in';
     const draw = (note, isErr) => {
-      UI.render(`<div class="title-screen auth">
+      UI.render(`<div class="title-screen live auth">
         <div class="t-logo"><div class="t-kicker">CBC · COLLEGE · NFL</div><h1>ROAD TO<br>GLORY</h1><div class="t-sub">${mode === 'in' ? 'SIGN IN TO PLAY' : 'CREATE YOUR ACCOUNT'}</div></div>
         <form class="t-menu auth-box" id="authF" autocomplete="on">
           <label>Email<input type="email" id="aEmail" autocomplete="email" required></label>
@@ -74,6 +74,7 @@ const ACCOUNT = {
         </form>
         <div class="t-foot">Your careers are saved to your account, so you can keep playing on any computer. Saves already on this computer are kept, and you can copy them into your account after you sign in.</div>
       </div>`);
+      if (typeof ATTRACT !== 'undefined') ATTRACT.start();
       const $ = (id) => document.getElementById(id);
       $('aSwap').onclick = () => { mode = mode === 'in' ? 'up' : 'in'; draw(); };
       if ($('aReset')) $('aReset').onclick = async () => { const em = $('aEmail').value.trim(); if (!em) return draw('Enter your email above, then press "Forgot password?" again.', true); try { await this.reset(em); draw('Password reset email sent to ' + U.esc(em) + '.'); } catch (e) { draw(this.friendly(e), true); } };
@@ -89,7 +90,7 @@ const ACCOUNT = {
     draw(msg, !!msg);
   },
   failScreen() {
-    UI.render(`<div class="title-screen"><div class="t-logo"><h1>ROAD TO<br>GLORY</h1><div class="t-sub">CAN'T REACH THE ACCOUNT SERVER</div></div>
+    UI.render(`<div class="title-screen live"><div class="t-logo"><h1>ROAD TO<br>GLORY</h1><div class="t-sub">CAN'T REACH THE ACCOUNT SERVER</div></div>
       <div class="t-menu"><p>${U.esc(this.err || 'Check your internet connection.')} Accounts are required so your career saves to the cloud.</p><button class="btn big" id="retry">TRY AGAIN</button></div></div>`);
     document.getElementById('retry').onclick = () => location.reload();
   },

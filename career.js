@@ -50,7 +50,7 @@ const CAREER = {
       player: { first: o.first, last: o.last, num: o.num, pos: o.pos, arch: o.arch, startStars: o.stars, stars: o.stars, height: o.height, weight: o.weight,
         hometown: o.hometown || 'St. Louis, MO', ratings: R, abilities: o.stars >= 4 ? [arch.ab.name] : [], sp: 4 },
       settings: { difficulty: o.difficulty || 'Varsity', style: o.style || 'moments', season: o.season || 'full' },
-      season: { gi: 0, schedule: sched, w: 0, l: 0, over: false, champion: false },
+      season: { gi: 0, schedule: sched, w: 0, l: 0, over: false, champion: false, styleSet: true, showcase: o.season === 'showcase' },
       tape: build.tape, life: { gpa: 3.3, energy: 85, brand: 10 + o.stars * 5, coachTrust: 50 },
       plan: { train: 6, film: 4, study: 4, recruit: 4, rest: 2 }, week: {},
       stats: { season: {}, games: [] }, news: [], story: { queue: ['intro', 'media'], seen: {} },
@@ -72,21 +72,25 @@ const CAREER = {
   async title() {
     IN.active = false;
     const saves = await SAVE.list(); const latest = saves.filter((s) => s.data).sort((a, b) => (b.data._savedAt || '').localeCompare(a.data._savedAt || ''))[0];
-    UI.render(`<div class="title-screen">
-      <div class="t-logo"><div class="t-kicker">CBC · COLLEGE · NFL</div><h1>ROAD TO<br>GLORY</h1><div class="t-sub">GRIDIRON CAREER · HIGH SCHOOL → COLLEGE → THE NFL</div></div>
+    UI.render(`<div class="title-screen live">
+      <div class="t-logo"><div class="t-kicker">HS · COLLEGE · NFL</div><h1>ROAD TO<br>GLORY</h1></div>
       <div class="t-menu">
-        ${latest ? `<button class="btn big" id="tContinue">CONTINUE<small>${U.esc(latest.data._meta.name)} · ${latest.data._meta.pos} · ${latest.data._meta.phase} · slot ${latest.slot}</small></button>` : ''}
-        <button class="btn big" id="tNew">NEW CAREER<small>Senior year at Christian Brothers College HS</small></button>
-        <button class="btn big ghost" id="tLoad">LOAD / MANAGE SAVES</button>
-        <button class="btn big ghost" id="tCtrl">CONTROLS</button>
+        ${latest ? `<button class="t-btn hot" id="tContinue"><i>▶</i><span>CONTINUE<small>${U.esc(latest.data._meta.name)} · ${latest.data._meta.pos}</small></span></button>` : ''}
+        <button class="t-btn" id="tNew"><i>＋</i><span>NEW CAREER</span></button>
+        <button class="t-btn" id="tMP"><i>⚔</i><span>1V1<small>Play a friend</small></span></button>
+        <button class="t-btn" id="tLoad"><i>☰</i><span>SAVES</span></button>
+        <button class="t-btn" id="tCtrl"><i>⌨</i><span>CONTROLS</span></button>
       </div>
-      <div class="t-foot">Signed in as <b>${U.esc((ACCOUNT.user && ACCOUNT.user.email) || '')}</b> · saves go to your account · <a href="#" id="tOut">Sign out</a></div>
+      <div class="t-foot">${U.esc((ACCOUNT.user && ACCOUNT.user.email) || '')} · <a href="#" id="tOut">Sign out</a></div>
     </div>`);
+    if (typeof ATTRACT !== 'undefined') ATTRACT.start();
     document.getElementById('tOut').onclick = async (e) => { e.preventDefault(); await ACCOUNT.signOut(); ACCOUNT.screen(async () => { await ACCOUNT.offerImport(); this.title(); }); };
     const $ = (id) => document.getElementById(id);
     if (latest) $('tContinue').onclick = () => this.load(latest.data);
     $('tNew').onclick = () => this.create();
     $('tLoad').onclick = () => this.loadScreen();
+    $('tMP').onclick = () => MP.menu();
+    if (typeof MP !== 'undefined' && !MP._auto && new URLSearchParams(location.search).get('mp')) { MP._auto = true; MP.autoJoin(); }
     $('tCtrl').onclick = () => UI.controlsModal();
   },
   async loadScreen() {
@@ -158,7 +162,7 @@ const CAREER = {
             <label>Difficulty<select id="fDiff">${Object.keys(DIFFICULTY).map((d) => `<option ${d === 'Varsity' ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
             <label>Game style<select id="fStyle"><option value="moments">Key Moments (play ~8–12 snaps/game)</option><option value="full">Every Snap (play all of your unit's snaps)</option></select></label>
             <label>Senior season<select id="fSeason"><option value="full">Full season (10 games + Class 6 playoffs)</option><option value="showcase">Showcase (5 games, like CFB 26)</option></select></label>
-            <label>Save slot<select id="fSlot"><option>1</option><option>2</option><option>3</option></select></label>
+            <label>Save slot<select id="fSlot"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
           </div>
           <div class="summary">${U.stars(st.stars)} ${STAR_BUILDS.find((b) => b.stars === st.stars).name} · ${P.name} · ${ARCHETYPES[st.pos].find((a) => a.id === st.arch).name}</div>
           <div class="row end"><button class="btn big" id="go">START SENIOR YEAR</button></div></div>`);
@@ -225,10 +229,11 @@ const CAREER = {
   // ---------------- hub ----------------
   hub(tab) {
     const C = this.C; if (C.level === 'nfl') return NFL.hub(tab); if (C.level === 'college') return COLLEGE.hub(tab);
+    if (C.phase === 'hs-season' && !C.season.styleSet && C.season.gi === 0 && !C.currentMatch) return this.seasonStyle(C, () => this.hub(tab));
     this.tab = tab || this.tab || 'home';
     if (C.phase === 'hs-offseason') this.tab = tab || (this.tab === 'home' ? 'home' : this.tab);
     const P = C.player, ovr = this.ovr(C), arch = this.arch(C);
-    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['recruit', 'MY RECRUITMENT'], ['plan', 'WEEKLY PLAN'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['save', 'SAVE / SETTINGS']];
+    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['recruit', 'RECRUITING'], ['plan', 'PLAN'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['save', 'SETTINGS']];
     UI.render(`<div class="hub">
       <header class="hub-head" style="--tc:${CBC.c1};--tc2:${CBC.c2}">
         <div class="pc-num">${P.num}</div>
@@ -283,7 +288,7 @@ const CAREER = {
         <div class="row">${inProg ? `<button class="btn big" data-act="resume">RESUME GAME<small>${C.currentMatch.score.us}-${C.currentMatch.score.them} · Q${Math.min(4, C.currentMatch.q)}</small></button>` : `<button class="btn big" data-act="play">PLAY GAME</button>`}<button class="btn ghost" data-act="sim">Sim game</button><button class="btn ghost" data-tab="plan">Weekly plan</button>${C.week.drill ? '' : '<button class="btn ghost" data-act="drill">Extra reps (drill)</button>'}</div></div>`;
     }
     const offers = Object.entries(C.recruit.schools).filter(([, v]) => v.offered).length;
-    return `<div class="grid2">${main}
+    return `<div class="grid2">${main}${ROSTERS.card(C)}
       <div class="card"><h4>RECRUITING SNAPSHOT</h4><div class="mini-list">${this.topSchools(5).map(({ s, st }) => `<div class="ml"><i style="background:${s.c1}"></i><b>${s.name}</b><span>${st.offered ? '<em class="offer">OFFER</em>' : ''}${C.recruit.committed === s.abbr ? '<em class="commit">COMMITTED</em>' : ''}</span><div class="bar"><div style="width:${st.interest}%"></div></div></div>`).join('')}</div>
         <p class="dim">${offers} offer${offers === 1 ? '' : 's'} · Recruit score ${this.recruitScore(C)} · GPA ${C.life.gpa.toFixed(2)}</p></div>
       <div class="card"><h4>WEEKLY STATUS</h4>${this.meters()}</div>
@@ -292,8 +297,10 @@ const CAREER = {
   meters() {
     const L = this.C.life;
     const m = (n, v, max, f) => `<div class="meter"><span>${n}</span><div class="bar"><div style="width:${U.clamp(v / max * 100, 0, 100)}%"></div></div><b>${f || Math.round(v)}</b></div>`;
-    return m('Energy', L.energy, 100) + m('Coach Trust', L.coachTrust, 100) + m('Brand', L.brand, 100) + m('GPA', L.gpa, 4, L.gpa.toFixed(2)) + m('Skill Points', this.C.player.sp, 30, this.C.player.sp);
+    return m('Energy', L.energy, 100) + m('Coach Trust', L.coachTrust, 100) + m('Chemistry', this.chemOf(this.C), 100) + m('Brand', L.brand, 100) + (this.C.level === 'nfl' ? '' : m('GPA', L.gpa, 4, L.gpa.toFixed(2))) + m('Skill Points', this.C.player.sp, 30, this.C.player.sp);
   },
+  // teammate chemistry (0-100): better catches/throws between you and teammates, harder blocking for you
+  chemOf(C) { return Math.round(C.level === 'nfl' && C.pro ? (C.pro.chem || 50) : C.level === 'college' && C.col ? (C.col.chem || 50) : (C.chem || 50)); },
   tab_player() {
     const C = this.C, P = C.player, arch = this.arch(C);
     const keys = POSITIONS[P.pos].key.concat(['STR', 'STA', 'AWR']).filter((k, i, a) => a.indexOf(k) === i);
@@ -339,7 +346,7 @@ const CAREER = {
     const pb = (k, v, n) => `<button class="btn sm ${PREFS.d[k] === v ? '' : 'ghost'}" data-pref="${k}:${v}">${n}</button>`;
     const opt = (k, v, n) => `<button class="btn sm ${C.settings[k] === v ? '' : 'ghost'}" data-set="${k}:${v}">${n}</button>`;
     return `<div class="grid2"><div class="card"><h4>SAVE GAME</h4><p class="dim">Auto-saves to your account (<b>${U.esc((ACCOUNT.user && ACCOUNT.user.email) || '')}</b>) as you play — at most every 10 seconds, and immediately when you leave.</p>
-      <div class="row"><button class="btn" data-save="1">Save slot 1</button><button class="btn" data-save="2">Save slot 2</button><button class="btn" data-save="3">Save slot 3</button></div>
+      <div class="row"><button class="btn" data-save="1">Save slot 1</button><button class="btn" data-save="2">Save slot 2</button><button class="btn" data-save="3">Save slot 3</button><button class="btn" data-save="4">Save slot 4</button><button class="btn" data-save="5">Save slot 5</button></div>
       <div class="row"><button class="btn ghost" data-act="export">Export save file</button><button class="btn ghost" data-act="import">Import save file</button></div>
       <div class="row"><button class="btn ghost" data-act="title">Save &amp; quit to title</button></div></div>
       <div class="card"><h4>SETTINGS</h4><p>Difficulty</p><div class="row">${Object.keys(DIFFICULTY).map((d) => opt('difficulty', d, d)).join('')}</div>
@@ -392,7 +399,7 @@ const CAREER = {
   },
   simGame() {
     const C = this.C; this.pregameStory();
-    const go = () => { const M = MATCH.simWhole(C, C.season.gi); C.currentMatch = null; this.postGame(M); };
+    const go = () => { const M = MATCH.simWhole(C, C.season.gi); M.stats = this.paceStats(C, M.stats); M.simmed = true; C.currentMatch = null; this.postGame(M); };
     if (C.story.queue.length) this.showStory(go); else go();
   },
   letter(g) { return g >= 93 ? 'A+' : g >= 87 ? 'A' : g >= 80 ? 'B+' : g >= 73 ? 'B' : g >= 65 ? 'C+' : g >= 58 ? 'C' : g >= 50 ? 'D' : 'F'; },
@@ -409,6 +416,57 @@ const CAREER = {
     const att = U.randi(0, 3), made = Math.min(att, r(att * (0.65 + n * 0.08), 0.5)), xp = U.randi(2, 6);
     return { fgAtt: att, fgMade: made, fgLong: made ? U.randi(25, 38 + Math.round(n * 4)) : 0, xpAtt: xp, xpMade: xp - (U.chance(0.08) ? 1 : 0) };
   },
+  // prices climb with your OVR, your years in, and every repeat purchase (investments stay at face value)
+  priceOf(C, it) {
+    if (it.id === 'cinvest') return it.cost;
+    const n = (C.buys && C.buys[it.id]) || 0, yrs = C.level === 'nfl' ? (C.pro && C.pro.exp) || 0 : (C.col && C.col.seasons) || 0;
+    const m = (1 + Math.max(0, this.ovr(C) - 60) * 0.035) * Math.pow(1.3, n) * (1 + yrs * 0.12);
+    return it.kind === 'perm' || it.once ? it.cost * m : Math.round(it.cost * m * 1000) / 1000;
+  },
+  bought(C, it) { C.buys = C.buys || {}; C.buys[it.id] = (C.buys[it.id] || 0) + 1; },
+  // start of every season (HS, college, NFL): how much do you want to play?
+  seasonStyle(C, done) {
+    const s = C.season, curStyle = C.settings.style || 'moments', curShow = !!s.showcase;
+    const tile = (k, ic, n, on) => `<button class="ss-tile ${on ? 'on' : ''}" data-ss="${k}"><i>${ic}</i><b>${n}</b></button>`;
+    const html = () => `<div class="story ss"><div class="kicker">${C.level === 'nfl' ? 'NFL SEASON ' + s.year : C.level === 'college' ? 'COLLEGE SEASON ' + (s.year || '') : 'SENIOR SEASON'}</div><h2>HOW DO YOU WANT TO PLAY?</h2>
+      <div class="ss-row">${tile('all', '🏈', 'Every Game', !this._ssShow)}${tile('show', '⭐', '5 Big Games', this._ssShow)}</div>
+      <div class="ss-row">${tile('moments', '⚡', 'Key Moments', this._ssStyle === 'moments')}${tile('full', '🎮', 'Every Snap', this._ssStyle === 'full')}</div>
+      <div class="choices"><button class="btn gold big" data-m="go">LET'S GO</button></div></div>`;
+    this._ssShow = curShow; this._ssStyle = curStyle;
+    const click = (m) => {
+      if (m === 'go') {
+        UI.closeModal(); C.settings.style = this._ssStyle; s.styleSet = true; s.showcase = this._ssShow;
+        const reg = s.schedule.map((g, i) => ({ g, i })).filter((x) => x.g.t !== 'bye' && x.g.t !== 'po' && !x.g.res);
+        const pick = new Set(); if (this._ssShow) { const n = reg.length; [0, 0.25, 0.5, 0.75, 1].forEach((f) => { const x = reg[Math.round(f * (n - 1))]; if (x) pick.add(x.i); }); }
+        reg.forEach((x) => { x.g.play = !this._ssShow || pick.has(x.i); });
+        if (C.level === 'hs' || !C.level) { C.settings.season = this._ssShow ? 'showcase' : 'full'; s.schedule.forEach((g, i) => { if (!g.res) g.play = !this._ssShow || [0, 4, 6, 13, 14].includes(i); }); }
+        SAVE.autosave(C); return done();
+      }
+    };
+    UI.modal(html(), click);
+    const root = document.querySelector('.ss'); if (root) root.parentElement.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ss]'); if (!b) return; const k = b.dataset.ss;
+      if (k === 'all' || k === 'show') this._ssShow = k === 'show'; else this._ssStyle = k;
+      root.querySelectorAll('[data-ss]').forEach((x) => { const v = x.dataset.ss; x.classList.toggle('on', v === (this._ssShow ? 'show' : 'all') || v === this._ssStyle); });
+    });
+  },
+  // simmed games follow the pace you've set in games you actually played (stochastic rounding keeps rare stats rare)
+  paceStats(C, st) {
+    const pl = ((C.stats && C.stats.games) || []).filter((g) => !g.auto && !g.sim && g.st && Object.keys(g.st).length);
+    if (!pl.length) return st;
+    const w = Math.min(0.85, 0.5 + pl.length * 0.08), keys = new Set(Object.keys(st)), out = {};
+    pl.forEach((g) => Object.keys(g.st).forEach((k) => keys.add(k)));
+    const sr = (v) => { const f = Math.floor(v); return Math.max(0, f + (Math.random() < v - f ? 1 : 0)); };
+    for (const k of keys) {
+      if (/Lng$|fgLong/.test(k)) { out[k] = st[k] || 0; continue; }
+      const avg = pl.reduce((a, g) => a + (g.st[k] || 0), 0) / pl.length;
+      out[k] = sr(w * avg * (0.7 + Math.random() * 0.6) + (1 - w) * (st[k] || 0));
+    }
+    const cap = (a, b) => { if (out[a] != null && out[b] != null) out[a] = Math.min(out[a], out[b]); };
+    cap('comp', 'passAtt'); cap('rec', 'targets'); cap('fgMade', 'fgAtt'); cap('xpMade', 'xpAtt');
+    for (const [l, y] of [['passLng', 'passYds'], ['rushLng', 'rushYds'], ['recLng', 'recYds']]) if (out[l] != null) out[l] = Math.min(out[l], out[y] || 0);
+    return out;
+  },
   // shared bookkeeping after any HS game (played, simmed or auto)
   applyGame(M, grade, auto) {
     const C = this.C, s = C.season, g = s.schedule[s.gi];
@@ -418,7 +476,7 @@ const CAREER = {
     if (win) s.w++; else s.l++;
     g.res = { w: win, us: M.score.us, them: M.score.them, grade, auto: !!auto };
     for (const k in M.stats) { if (/Lng$|fgLong/.test(k)) C.stats.season[k] = Math.max(C.stats.season[k] || 0, M.stats[k]); else C.stats.season[k] = (C.stats.season[k] || 0) + M.stats[k]; }
-    C.stats.games.push({ label: g.label, opp: HS_OPPS[g.o].abbr, w: win, us: M.score.us, them: M.score.them, st: M.stats, grade, auto: !!auto });
+    C.stats.games.push({ label: g.label, opp: HS_OPPS[g.o].abbr, w: win, us: M.score.us, them: M.score.them, st: M.stats, grade, auto: !!auto, sim: !!M.simmed });
     const sp = Math.round(grade / 12) + (win ? 2 : 0) - (auto ? 2 : 0);
     C.player.sp += Math.max(1, sp); C.life.coachTrust = U.clamp(C.life.coachTrust + (grade - 62) / 6, 0, 100);
     const wk = this.processWeek(grade);
@@ -438,7 +496,7 @@ const CAREER = {
       const g = s.schedule[s.gi], beforeT = C.tape;
       const M = MATCH.simWhole(C, s.gi); C.currentMatch = null;
       const grade = U.clamp(Math.round(this.rankGrade(C) + U.gauss() * 10 + (M.score.us > M.score.them ? 2 : -3)), 15, 99);
-      M.stats = this.fakeStats(C.player.pos, grade);
+      M.stats = this.paceStats(C, this.fakeStats(C.player.pos, grade));
       const r = this.applyGame(M, grade, true);
       out.push({ label: g.label, opp: HS_OPPS[g.o].name, res: `${r.win ? 'W' : 'L'} ${M.score.us}-${M.score.them}`, line: this.statLine(C.player.pos, M.stats), grade, d: C.tape - beforeT });
     }
@@ -534,12 +592,15 @@ const CAREER = {
     let walk = false;
     if (!offers.length) { walk = true; offers = this.topSchools(4).map((x) => x.s); }
     const com = C.recruit.committed;
+    const dream = walk ? [] : SCHOOLS.filter((s) => !C.recruit.schools[s.abbr].offered).sort((a, b) => b.p - a.p || C.recruit.schools[b.abbr].interest - C.recruit.schools[a.abbr].interest).slice(0, 4);
     UI.render(`<div class="page signing"><div class="kicker">EARLY SIGNING DAY · DECEMBER 2026 · CBC GYM</div><h2>${walk ? 'NO SCHOLARSHIP OFFERS — CHOOSE A PREFERRED WALK-ON SPOT' : 'PICK YOUR HAT'}</h2>
       <p class="lead">Family in the front row, teammates in the bleachers, a local TV camera. ${walk ? 'You can still walk on and earn it.' : 'Hats on the table. One choice.'}</p>
-      <div class="hats">${offers.slice(0, 10).map((s) => `<button class="hat" data-hat="${s.abbr}" style="--c1:${s.c1};--c2:${s.c2}"><div class="cap"><span>${s.abbr}</span></div><b>${s.name}</b><small>${U.stars(Math.min(5, s.p - (s.p > 5 ? 1 : 0)))} prestige · interest ${Math.round(C.recruit.schools[s.abbr].interest)}${com === s.abbr ? ' · COMMITTED' : ''}</small></button>`).join('')}</div></div>`);
+      <div class="hats">${offers.slice(0, 10).map((s) => `<button class="hat" data-hat="${s.abbr}" style="--c1:${s.c1};--c2:${s.c2}"><div class="cap"><span>${s.abbr}</span></div><b>${s.name}</b><small>${U.stars(Math.min(5, s.p - (s.p > 5 ? 1 : 0)))} prestige · interest ${Math.round(C.recruit.schools[s.abbr].interest)}${com === s.abbr ? ' · COMMITTED' : ''}</small></button>`).join('')}</div>
+      ${dream.length ? `<div class="kicker" style="margin-top:22px">OR BET ON YOURSELF · PREFERRED WALK-ON</div><div class="hats walk">${dream.map((s) => `<button class="hat walkon" data-hat="${s.abbr}" data-walk="1" style="--c1:${s.c1};--c2:${s.c2}"><div class="cap"><span>${s.abbr}</span></div><b>${s.name}</b><small>No scholarship · earn it</small></button>`).join('')}</div>` : ''}</div>`);
     UI.app().onclick = (e) => {
       const b = e.target.closest('[data-hat]'); if (!b) return;
       const s = SCHOOLS.find((x) => x.abbr === b.dataset.hat);
+      if (b.dataset.walk) walk = true;
       const flip = com && com !== s.abbr;
       C.signed = { abbr: s.abbr, name: s.name, c1: s.c1, c2: s.c2, p: s.p, walkOn: walk };
       this.release(`${C.player.first} ${C.player.last} signs with ${s.name}`, `On Early Signing Day in the CBC gym, the ${U.stars(C.player.stars)} ${C.player.pos} ${walk ? 'accepted a preferred walk-on spot' : 'signed his National Letter of Intent'} with ${s.name}.`, `"This is for my family and everybody at CBC," ${C.player.last} said.`);
@@ -572,7 +633,7 @@ const CAREER = {
       <div class="grid2"><div class="card"><h4>CAREER CARD</h4><p><b>${U.esc(P.first)} ${U.esc(P.last)}</b> · #${P.num} ${P.pos} · ${this.arch(C).name}<br>${U.stars(P.stars)} · OVR ${this.ovr(C)} · Position rank #${this.rank(C)}<br>Signed: <b>${C.signed.name}</b>${C.signed.walkOn ? ' (walk-on)' : ''} · Depth: ${C.college.depth}</p>
         <p class="statline">Senior season: ${C.season.w}-${C.season.l}${C.season.champion ? ' · STATE CHAMPIONS' : ''}<br>${this.statLine(P.pos, C.stats.season)}</p></div>
       <div class="card"><h4>NEXT: STAGE 2 · COLLEGE</h4><p class="dim">Your player, ratings and story carry into college at ${U.esc(C.signed.name)}.</p><div class="row"><button class="btn big" data-act="stage2">BEGIN STAGE 2: COLLEGE</button></div><h4>SAVE YOUR CAREER</h4>
-        <div class="row"><button class="btn" data-save="1">Slot 1</button><button class="btn" data-save="2">Slot 2</button><button class="btn" data-save="3">Slot 3</button></div>
+        <div class="row"><button class="btn" data-save="1">Slot 1</button><button class="btn" data-save="2">Slot 2</button><button class="btn" data-save="3">Slot 3</button><button class="btn" data-save="4">Slot 4</button><button class="btn" data-save="5">Slot 5</button></div>
         <div class="row"><button class="btn ghost" data-act="export">Export save file</button><button class="btn ghost" data-act="title">Title screen</button></div></div></div></div>`);
     UI.app().onclick = (e) => this.hubClick(e);
   },

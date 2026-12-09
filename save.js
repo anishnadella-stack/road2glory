@@ -7,7 +7,7 @@
 //  Export / import a .json save file for backups.
 // =====================================================================
 const SAVE = {
-  mode: 'local', SLOTS: ['auto', '1', '2', '3'], VERSION: 3, _t: 0, _pending: null,
+  mode: 'local', SLOTS: ['auto', '1', '2', '3', '4', '5'], VERSION: 3, _t: 0, _pending: null,
   async init() {
     if (location.protocol.startsWith('http')) {
       try { const r = await fetch('api/saves', { cache: 'no-store' }); if (r.ok) this.mode = 'disk'; } catch (e) { /* no server */ }
@@ -40,7 +40,7 @@ const SAVE = {
   async importLegacy(list) {
     const have = new Set((await this.list()).filter((s) => s.data).map((s) => s.slot)); let n = 0;
     for (const s of list) {
-      const target = !have.has(s.slot) ? s.slot : ['1', '2', '3', 'auto'].find((x) => !have.has(x));
+      const target = !have.has(s.slot) ? s.slot : ['1', '2', '3', '4', '5', 'auto'].find((x) => !have.has(x));
       if (!target) break;
       const d = JSON.parse(JSON.stringify(s.data)); d.slot = target === 'auto' ? '1' : target; d._importedFrom = 'device:' + s.slot;
       if (await this.write(target, this.migrate(d))) { have.add(target); n++; }

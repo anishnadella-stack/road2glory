@@ -20,7 +20,8 @@ const REPLAY = {
     const P = S.P, f = new Float32Array(P.length * 10 + 5);
     for (let i = 0; i < P.length; i++) { const p = P[i], o = i * 10; f[o] = p.x; f[o + 1] = p.y; f[o + 2] = p.z; f[o + 3] = p.vx; f[o + 4] = p.vy; f[o + 5] = p.anim; f[o + 6] = p.down ? 1 : 0; f[o + 7] = p.face[0]; f[o + 8] = p.face[1]; f[o + 9] = p.eng ? 1 : 0; }
     const b = S.ball, o = P.length * 10; f[o] = b.x; f[o + 1] = b.y; f[o + 2] = b.z; f[o + 3] = b.spin; f[o + 4] = b.st === 'held' ? 1 : b.st === 'air' || b.st === 'kick' ? 2 : 0;
-    r.frames.push(f); if (r.frames.length > 30 * 14) r.frames.shift();
+    if (r.snapI == null && S.phase === 'live') r.snapI = r.frames.length;
+    r.frames.push(f); if (r.frames.length > 30 * 16) { r.frames.shift(); if (r.snapI) r.snapI--; }
   },
   finish() { const r = this.rec; this.rec = null; return r && r.frames.length > 10 ? r : null; },
   worth(R) { return R && (R.td || R.defTD || R.turnover || R.sack || R.safety || (R.yards >= 20 && R.kind === 'scrimmage') || (R.kind === 'fg' && (R.good || R.blocked) && R.dist >= 40)); },
@@ -30,11 +31,12 @@ const REPLAY = {
     const o = P.length * 10; S.ball.x = f[o]; S.ball.y = f[o + 1]; S.ball.z = f[o + 2]; S.ball.spin = f[o + 3]; S.ball.st = f[o + 4] === 1 ? 'held' : f[o + 4] === 2 ? 'air' : 'dead';
     if (S.ball.st === 'held') S.ball.st = 'replay';
   },
-  ANGLES: [{ name: 'REVERSE ANGLE', flip: true, back: 12, h: 5.5 }, { name: 'SKYCAM', flip: false, back: 7, h: 19 }, { name: 'END ZONE', flip: true, back: 24, h: 9 }, { name: 'TIGHT', flip: false, back: 7, h: 3.2 }],
+  ANGLES: [{ name: 'BROADCAST', flip: false, back: 24, h: 15 }, { name: 'REVERSE ANGLE', flip: true, back: 12, h: 5.5 }, { name: 'SKYCAM', flip: false, back: 7, h: 19 }, { name: 'END ZONE', flip: true, back: 24, h: 9 }, { name: 'TIGHT', flip: false, back: 7, h: 3.2 }],
   play(MATCH, r, done) {
     if (!r) return done();
     const tag = document.getElementById('replayTag'); tag.classList.remove('hidden');
-    const n = r.frames.length; let i = Math.max(0, n - 30 * 8), speed = 0.5, paused = false, ang = (this.angIdx = ((this.angIdx || 0) + 1) % this.ANGLES.length), last = performance.now(), acc = 0, snap = true;
+    // from the snap, broadcast angle, normal-ish speed — just the play and the scoreboard
+    const n = r.frames.length; let i = Math.max(0, (r.snapI || 0) - 12), speed = 0.75, paused = false, ang = 0, last = performance.now(), acc = 0, snap = true;
     const S = r.S, savedPhase = S.phase; S.phase = 'dead'; S.replaying = true;
     IN.flush();
     const end = () => { cancelAnimationFrame(this.raf); tag.classList.add('hidden'); RN.camOverride = null; S.replaying = false; S.phase = savedPhase; this.apply(r, n - 1); IN.flush(); done(); };
@@ -53,7 +55,7 @@ const REPLAY = {
       this.apply(r, i);
       const A = this.ANGLES[ang]; RN.camOverride = A;
       RN.follow(S, dt, snap); snap = false; RN.draw(S, MATCH.fieldInfo());
-      tag.innerHTML = `<b>▶ INSTANT REPLAY</b><span>${A.name} · ${paused ? 'PAUSED' : speed + 'x'}</span><small>Space skip · C angle · ←/→ scrub · P pause · ↑/↓ speed</small>`;
+      tag.innerHTML = `<b>▶ REPLAY</b>${paused ? '<span>PAUSED</span>' : ''}<small>Space skip · C angle</small>`;
     };
     this.raf = requestAnimationFrame(loop);
   },

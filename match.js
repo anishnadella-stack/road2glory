@@ -24,6 +24,12 @@ const MATCH = {
       style: C.settings.style, moments: 0, stats: {}, grades: [], log: [], over: false, simDrive: false, simGame: false, ot: false,
     };
     M.kicking = M.openRecv === 'us' ? 'them' : 'us';
+    if (G.level === 'college' && typeof COLLEGE !== 'undefined') {
+      M.usRank = COLLEGE.rank(C, US.abbr); M.oppRank = COLLEGE.rank(C, O.abbr);
+      // College GameDay picks the week's biggest game: two top-15 teams, or a top-8 team in a rivalry
+      const s = C.season, big = M.usRank && M.oppRank && ((M.usRank <= 15 && M.oppRank <= 15) || (M.rival && Math.min(M.usRank, M.oppRank) <= 8));
+      if (s && big && !G.po && (s.gameday === gi || (s.gamedays || 0) < 3)) { if (s.gameday !== gi) { s.gameday = gi; s.gamedays = (s.gamedays || 0) + 1; } M.gameday = true; }
+    }
     M.weather = G.weather || WEATHER.pick(G.level, gi, G.home ? US.abbr : O.abbr);
     if (M.weather.type === 'snow' || M.weather.type === 'rain') { M.wind.x *= 1.3; M.wind.y *= 1.3; }
     M.to = { us: 3, them: 3 };
@@ -48,6 +54,14 @@ const MATCH = {
     if (!this.M.weather) this.M.weather = { type: 'clear', temp: 65, night: true };
     RN.crowdKey = null; RN.initAgents(this.fieldInfo());
     this.renderBug(); this.hidePanels();
+    if (this.M.gameday && !this.M.gdShown) {
+      this.M.gdShown = true; const M = this.M;
+      UI.modal(`<div class="gameday"><div class="kicker">SATURDAY · ${U.esc(M.home ? M.usName : M.oppName)}</div><h2>COLLEGE GAMEDAY<br>IS IN TOWN</h2>
+        <p>${M.usRank ? '#' + M.usRank + ' ' : ''}${U.esc(M.usAbbr)} vs ${M.oppRank ? '#' + M.oppRank + ' ' : ''}${U.esc(M.oppAbbr)} · the whole country is watching. Louder crowd, tighter throws, more mistakes.</p>
+        <div class="choices"><button class="btn gold big" data-m="go">KICK IT OFF</button></div></div>`, () => { UI.closeModal(); this.advance(); });
+      AUDIO.say && AUDIO.say('College GameDay is in the building!', false, 2);
+      return;
+    }
     this.advance();
   },
   simWhole(C, gi) {
@@ -100,7 +114,7 @@ const MATCH = {
   // ---------- STADIUM PULSE: home-crowd intensity (0-100). Hurts the road team, helps the home team ----------
   pulse() {
     const M = this.M; let v = M.level === 'nfl' ? 40 + M.homeP * 2 : M.level === 'college' ? 18 + M.homeP * 4 : 14;
-    if (M.rival) v += 22; if (M.po) v += 16;
+    if (M.rival) v += 22; if (M.po) v += 16; if (M.gameday) v += 18;
     const margin = Math.abs(M.score.us - M.score.them);
     if (M.q >= 4 && margin <= 8) v += M.clock <= 60 ? 34 : M.clock <= 300 ? 18 : 8;
     if (M.down >= 3) v += 8;
@@ -460,7 +474,7 @@ const MATCH = {
       pulse: { v: this.pulse() / 100, vsUser: !M.home }, weather: WEATHER.mods(M.weather), level: M.level,
       offUni: this.uniFor(us ? M.usCol : M.oppCol, us ? M.home : !M.home), defUni: this.uniFor(us ? M.oppCol : M.usCol, us ? !M.home : M.home),
       targetBias: this.pos() === 'WR' ? 0.3 + trust / 250 : this.pos() === 'HB' ? 0.25 : 0,
-      chem: CAREER.chemOf(this.C), rosters: this.rostersFor(us), userSlot: kind === 'scrimmage' ? this._uslot || undefined : undefined, keyed: us && this.pos() === 'QB' && play ? PLAYLOCK.keyed(M, play) * 0.8 : 0,
+      gameday: !!M.gameday, chem: CAREER.chemOf(this.C), rosters: this.rostersFor(us), userSlot: kind === 'scrimmage' ? this._uslot || undefined : undefined, keyed: us && this.pos() === 'QB' && play ? PLAYLOCK.keyed(M, play) * 0.8 : 0,
       desperate: (M.q === 2 || M.q >= 4) && M.clock <= 10 && (M.q < 4 || (M.score.us < M.score.them && M.score.them - M.score.us <= 8 && us) || (M.score.them < M.score.us && M.score.us - M.score.them <= 8 && !us)),
     };
     if (((this.C.pro && this.C.pro.perks && this.C.pro.perks.mind) || (this.C.perks && this.C.perks.cmind)) && s.pulse) s.pulse.v *= 0.6;
@@ -470,7 +484,7 @@ const MATCH = {
     if (kind !== 'scrimmage') { s.offR = M.ourR; s.defR = M.oppR; s.offCol = cbc; s.defCol = opp; s.userSide = 'O'; s.hashY = 0; s.offUni = this.uniFor(M.usCol, M.home); s.defUni = this.uniFor(M.oppCol, !M.home); }
     if (kind !== 'scrimmage') s.rosters = this.rostersFor(true);
     if (kind === 'pat') s.los = 97;
-    if (kind === 'kickoff') s.los = M.kickFrom;
+    if (kind === 'kickoff') s.los = M.kickFrom - (M.celebPen && M.kicking === 'us' ? 15 : 0);
     return s;
   },
   launchScrimmage(play, defCall) { this.M.liveSnaps = (this.M.liveSnaps || 0) + 1;
@@ -519,9 +533,48 @@ const MATCH = {
       if (this.S.phase === 'dead' && this.S.result && !this.bannerOn) this.banner(this.S.result);
       if (this.S.over) {
         cancelAnimationFrame(this.raf); this.bannerOn = false; const rec = REPLAY.finish(); this.lastRec = rec;
-        if (rec && PREFS.d.autoReplay && !this.M.simGame && REPLAY.worth(this.S.result)) { document.getElementById('banner').classList.add('hidden'); REPLAY.play(this, rec, () => this.playDone()); }
-        else this.playDone();
+        const go = () => { if (rec && PREFS.d.autoReplay && !this.M.simGame && REPLAY.worth(this.S.result)) { document.getElementById('banner').classList.add('hidden'); REPLAY.play(this, rec, () => this.playDone()); } else this.playDone(); };
+        const Rz = this.S.result, u = this.S.user, scored = u && Rz && (Rz.td || Rz.defTD) && (this.S.carrier === u || this.S.caught === u || this.S.intBy === u);
+        if (scored && !this.M.simGame) this.celebrate(go); else go();
       }
+    };
+    this.raf = requestAnimationFrame(loop);
+  },
+  // ---------- touchdown celebrations ----------
+  CELEBS: [
+    { id: 'ref', key: '1', n: 'Hand it to the ref', d: 'Act like you\'ve been there', pen: 0 },
+    { id: 'team', key: '2', n: 'Team celebration', d: 'Chemistry +2', pen: 0 },
+    { id: 'dance', key: '3', n: 'Signature dance', d: 'Brand +2 · flag risk', pen: 0.2 },
+    { id: 'pose', key: '4', n: 'Heisman pose / bow', d: 'Brand +3 · bigger flag risk', pen: 0.32 },
+  ],
+  celebrate(done) {
+    const S = this.S, M = this.M, C = this.C, u = S.user, el = document.getElementById('presnap');
+    el.innerHTML = `<div class="celeb"><b>CELEBRATE</b>${this.CELEBS.map((c) => `<button class="pcard" data-cel="${c.id}"><i>${c.key}</i><b>${c.n}</b><span>${c.d}</span></button>`).join('')}</div>`;
+    el.classList.remove('hidden'); IN.flush(); let picked = null, t = 0, last = performance.now();
+    const pick = (id) => { if (picked) return; picked = this.CELEBS.find((c) => c.id === id); el.classList.add('hidden'); u.celeb = id; t = 0; };
+    el.onclick = (e) => { const b = e.target.closest('[data-cel]'); if (b) pick(b.dataset.cel); };
+    const mates = S.P.filter((p) => p.team === u.team && p !== u && !p.down).sort((a, b) => U.dist(a, u) - U.dist(b, u)).slice(0, 5);
+    const loop = (now) => {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
+      for (const c of this.CELEBS) if (IN.p('Digit' + c.key)) pick(c.id);
+      IN.flush();
+      if (!picked && t > 6) pick('ref');
+      if (picked) {
+        const k = picked.id;
+        if (k === 'dance') { u.z = Math.abs(Math.sin(t * 9)) * 0.35; u.face = [Math.cos(t * 6), Math.sin(t * 6)]; }
+        if (k === 'pose') { u.z = 0; u.face = [0, -1]; }
+        if (k === 'team') for (const m of mates) { const d = U.dist(m, u); if (d > 1.2) { m.x += (u.x - m.x) / d * 7 * dt; m.y += (u.y - m.y) / d * 7 * dt; m.anim += dt * 8; } else { m.z = Math.abs(Math.sin(t * 8 + m.num)) * 0.4; m.celeb = 'team'; } }
+        if (k === 'ref' && t < 0.4) { S.ball.st = 'air'; S.ball.z = 1.2 - t; }
+        if (t > 1.8) {
+          u.celeb = null; u.z = 0; for (const m of mates) { m.celeb = null; m.z = 0; }
+          if (k === 'team') FX.chem(C, 2); if (k === 'dance') FX.life(C, 'brand', 2); if (k === 'pose') FX.life(C, 'brand', 3); if (k === 'ref') FX.life(C, 'coachTrust', 1);
+          const pen = picked.pen * (M.level === 'nfl' ? 0.5 : M.level === 'hs' ? 1.2 : 1);
+          if (pen && U.chance(pen)) { M.celebPen = true; FX.life(C, 'coachTrust', -3); this.log('🚩 Unsportsmanlike conduct (celebration) · 15 yards on the kickoff'); UI.toast('🚩 FLAG: excessive celebration — 15 yards on the kickoff'); }
+          CAREER.clampLife && CAREER.clampLife(); return done();
+        }
+      }
+      RN.follow(S, dt); RN.draw(S, this.fieldInfo());
+      this.raf = requestAnimationFrame(loop);
     };
     this.raf = requestAnimationFrame(loop);
   },
@@ -593,7 +646,7 @@ const MATCH = {
     }
     else if (S.kind === 'pat') { this.addStats(R.stats); M.grades.push(R.grade); if (R.good) M.score.us += 1; this.log(M.usAbbr + ' PAT ' + (R.good ? 'good' : 'NO GOOD')); M.patPending = null; M.kickoffPending = true; M.kicking = 'us'; }
     else if (S.kind === 'fg') { this.addStats(R.stats); M.grades.push(R.grade); M.clockRunning = false; if (R.good) { M.score.us += 3; this.log(M.usAbbr + ' ' + R.dist + '-yd FG GOOD'); M.kickoffPending = true; M.kicking = 'us'; M.down = 1; } else { this.log(M.usAbbr + ' ' + R.dist + '-yd FG ' + (R.blocked ? 'BLOCKED' : 'no good')); this.give('them', Math.max(20, 107 - M.ballOn)); } }
-    else if (S.kind === 'kickoff') { this.addStats(R.stats); M.grades.push(R.grade); M.kickoffPending = false; M.clockRunning = false; if (R.retTD) { this.give('them', 99); this.scoreTD('them'); } else { this.give('them', R.retSpot === 80 && /TOUCHBACK/.test(R.desc) ? M.tb : 100 - R.retSpot); this.log('Kickoff · ' + R.desc.toLowerCase()); } }
+    else if (S.kind === 'kickoff') { this.addStats(R.stats); M.grades.push(R.grade); M.kickoffPending = false; M.celebPen = false; M.clockRunning = false; if (R.retTD) { this.give('them', 99); this.scoreTD('them'); } else { this.give('them', R.retSpot === 80 && /TOUCHBACK/.test(R.desc) ? M.tb : 100 - R.retSpot); this.log('Kickoff · ' + R.desc.toLowerCase()); } }
     this.afterPlay();
   },
   afterPlay() { this.renderBug(); this.saveMid(); this.advance(); },
@@ -620,7 +673,7 @@ const MATCH = {
     const M = this.M; if (!M) return; let { dd, spot } = this.situation();
     if (M.patPending) { dd = 'PAT'; spot = 'TRY'; } else if (M.kickoffPending) { dd = 'KICKOFF'; spot = this.abbr(M.kicking) + ' ' + M.kickFrom; }
     const bug = document.getElementById('scorebug');
-    const team = (t) => { const us = t === 'us'; const c = us ? M.usCol[0] : M.oppCol[0]; return `<div class="sb-team" style="--tc:${c}"><span class="sb-abbr">${us ? M.usAbbr : M.oppAbbr}</span><span class="sb-score">${M.score[t]}</span>${M.poss === t ? '<i class="sb-poss"></i>' : ''}</div>`; };
+    const team = (t) => { const us = t === 'us'; const c = us ? M.usCol[0] : M.oppCol[0], rk = us ? M.usRank : M.oppRank; return `<div class="sb-team" style="--tc:${c}"><span class="sb-abbr">${rk ? `<small class="sb-rk">${rk}</small>` : ''}${us ? M.usAbbr : M.oppAbbr}</span><span class="sb-score">${M.score[t]}</span>${M.poss === t ? '<i class="sb-poss"></i>' : ''}</div>`; };
     const away = M.home ? 'them' : 'us', home = M.home ? 'us' : 'them';
     const pv = this.pulse();
     bug.innerHTML = `${team(away)}${team(home)}<div class="sb-pulse" title="Stadium Pulse"><small>PULSE</small><div class="pbar v"><div style="height:${pv}%;background:${pv >= 80 ? '#ff4d6d' : pv >= 60 ? '#ff9f1c' : '#ffd23f'}"></div></div></div><div class="sb-q">${U.ord(Math.min(M.q, 4)).toUpperCase()}<b id="sbClock">${U.clock(Math.ceil(M.clock))}</b><i class="tos">${'●'.repeat((M.to || {us:3}).us)}${'○'.repeat(3 - (M.to || {us:3}).us)}</i></div><div class="sb-pulse"><small>GAS</small><div class="pbar v"><div style="height:${Math.round(this.stam() * 100)}%;background:${this.stam() < 0.35 ? '#ff4d6d' : '#3ddc84'}"></div></div></div><div class="sb-dd">${dd}<small>${spot}</small></div>`;

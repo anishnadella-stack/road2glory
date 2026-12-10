@@ -74,7 +74,7 @@ const ARCADE = {
     const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#0e1730'); sky.addColorStop(1, '#16223e'); g.fillStyle = sky; g.fillRect(0, 0, W, H);
     // indoor stadium lights + banner
     for (let i = 0; i < 6; i++) { g.fillStyle = 'rgba(255,240,200,.07)'; g.beginPath(); g.moveTo(60 + i * 120, 0); g.lineTo(20 + i * 120, 170); g.lineTo(110 + i * 120, 170); g.fill(); }
-    g.fillStyle = 'rgba(255,255,255,.06)'; g.font = '800 26px Oswald, Impact'; g.textAlign = 'center'; g.fillText('NFL SCOUTING COMBINE', W / 2, 34);
+    g.fillStyle = 'rgba(255,255,255,.06)'; g.font = '800 26px Oswald, Impact'; g.textAlign = 'center'; g.fillText(def.kicker === 'NFL COMBINE' ? 'NFL SCOUTING COMBINE' : (def.kicker || 'TRAINING'), W / 2, 34);
     const turf = (y) => { g.fillStyle = '#2f6b3a'; g.fillRect(0, y, W, H - y); g.fillStyle = 'rgba(255,255,255,.05)'; for (let i = 0; i < 12; i++) g.fillRect(i * 60, y, 30, H - y); };
     if (kind === 'forty') {
       turf(175); const x = 40 + U.clamp(st.prog, 0, 1) * 600, ph = (st.tt || 0) * (6 + (st.rate || 0) * 1.1);
@@ -98,6 +98,20 @@ const ARCADE = {
       g.fillStyle = '#c9ced8'; g.fillRect(handX - 150, barY - 2, 300, 5); g.fillStyle = '#d23b3b'; for (const sx of [-1, 1]) { g.fillRect(handX + sx * 120 - 6, barY - 26, 12, 52); g.fillRect(handX + sx * 136 - 5, barY - 20, 10, 40); }
       g.fillStyle = '#fff'; g.font = '800 34px Oswald, Impact'; g.textAlign = 'right'; g.fillText((st.reps || 0) + (st.reps === 1 ? ' REP' : ' REPS'), W - 24, 70);
       if (since < 0.6) { g.fillStyle = st.hitOK ? '#3ddc84' : '#ff4d6d'; g.font = '800 22px Oswald'; g.textAlign = 'center'; g.fillText(st.hitOK ? (st.hitQ > 0.85 ? 'EASY!' : 'UP!') : 'GRIND…', handX, barY - 36); }
+    } else if (kind === 'squat') {
+      g.fillStyle = '#20283a'; g.fillRect(0, 178, W, 52); g.fillStyle = '#555c6b'; g.fillRect(250, 40, 8, 140); g.fillRect(462, 40, 8, 140); // squat rack
+      const rep = since < 1.0 && st.hitOK ? Math.sin(since / 1.0 * Math.PI) : since < 1.6 && !st.hitOK ? 0.85 + Math.sin(since * 30) * 0.04 : 0, d = st.t < 0 ? 0 : rep;
+      const legs = 36 * 1.5, hy = 178 - legs * (1 - 0.42 * d);
+      const f = this.fig(g, 360, hy, 1.5, { lean: 0.15 + 0.45 * d, hipL: -1.3 * d, kneeL: 2.3 * d, hipR: -1.25 * d, kneeR: 2.2 * d, shL: -2.5, elL: -1.2, shR: -2.4, elR: -1.2 }, col);
+      g.fillStyle = '#c9ced8'; g.fillRect(f.sh[0] - 150, f.sh[1] - 4, 300, 5); g.fillStyle = '#d23b3b'; for (const sx of [-1, 1]) { g.fillRect(f.sh[0] + sx * 118 - 6, f.sh[1] - 28, 12, 54); g.fillRect(f.sh[0] + sx * 134 - 5, f.sh[1] - 22, 10, 42); }
+      g.fillStyle = '#fff'; g.font = '800 34px Oswald, Impact'; g.textAlign = 'right'; g.fillText((st.reps || 0) + (st.reps === 1 ? ' REP' : ' REPS'), W - 24, 70);
+      if (since < 0.6) { g.fillStyle = st.hitOK ? '#3ddc84' : '#ff4d6d'; g.font = '800 22px Oswald'; g.textAlign = 'center'; g.fillText(st.hitOK ? (st.hitQ > 0.85 ? 'EXPLODE!' : 'DRIVE!') : 'STUCK…', 360, 46); }
+    } else if (kind === 'sled') {
+      turf(178); const x = 60 + U.clamp(st.prog, 0, 1) * 520, ph = (st.tt || 0) * (5 + (st.rate || 0) * 0.9);
+      g.strokeStyle = '#fff'; g.lineWidth = 3; for (const yd of [0, 10, 20]) { const lx = 60 + yd / 20 * 560; g.beginPath(); g.moveTo(lx, 178); g.lineTo(lx - 12, 230); g.stroke(); g.fillStyle = '#fff'; g.font = '700 14px Oswald'; g.textAlign = 'center'; g.fillText(yd ? yd + ' YD' : 'START', lx, 170); }
+      g.fillStyle = '#3b3f4a'; g.fillRect(x + 34, 132, 16, 46); g.fillRect(x + 40, 168, 70, 10); g.fillStyle = '#d23b3b'; g.fillRect(x + 56, 140, 40, 28); g.fillRect(x + 62, 128, 28, 12); // sled + plates
+      const p = this.runPose(ph, 1.05); p.shL = -1.3; p.shR = -1.2; p.elL = 0.2; p.elR = 0.2;
+      this.fig(g, x, 178 - 46, 1.5, p, col);
     } else if (kind === 'vert' || kind === 'broad') {
       turf(178); const q = st.hitQ, air = since < 1.0 && st.reps > 0, f = U.clamp(since / 0.85, 0, 1);
       if (kind === 'vert') {

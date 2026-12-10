@@ -269,3 +269,11 @@ em.up{color:var(--ok);font-style:normal}em.dn{color:var(--bad);font-style:normal
 .sb-abbr small{font-size:10px;color:#ffd36b;margin-left:4px}
 #arcAnim{display:block;width:100%;max-width:720px;border-radius:12px;margin:6px 0 8px;box-shadow:0 10px 30px -12px #000}
 .mbox.arcade{max-height:96vh;overflow:auto}
+.sb-rk{font-size:.62em;opacity:.85;margin-right:4px;vertical-align:top;font-weight:600}
+.gameday{text-align:center;padding:10px 6px}.gameday h2{font-size:46px;line-height:1;margin:8px 0 12px;background:linear-gradient(90deg,#ffd36b,#ff6a2b);-webkit-background-clip:text;background-clip:text;color:transparent}
+.celeb{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;justify-content:center;padding:6px}
+.celeb > b{width:100%;text-align:center;font-family:var(--disp);font-size:28px;letter-spacing:.1em;color:#ffd36b}
+.celeb .pcard{position:relative;min-width:180px;padding-top:22px}.celeb .pcard i{position:absolute;top:6px;left:10px;font-style:normal;font-family:var(--disp);color:#ffd36b}
+.ss-row.three{grid-template-columns:1fr 1fr 1fr}
+.lift-res{font-family:var(--disp);font-size:18px;color:#3ddc84}
+.attr .up.lift{opacity:.6;cursor:default}

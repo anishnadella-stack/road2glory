@@ -726,7 +726,8 @@ function aiQB(S, p, dt) {
     let order = play.read.slice(); if (play.routes.RB && play.routes.RB !== 'block') order.push('RB');
     const userTgt = S.user && S.user.team === 'O' && order.includes(S.user.slot) ? S.user.slot : null;
     if (userTgt && S.setup.targetBias && !S.biasDone) { S.biasDone = true; if (U.chance(S.setup.targetBias)) order = [userTgt, ...order.filter((s) => s !== userTgt)]; }
-    const miss = 0.22 * (1 - nr(p.R.AWR));
+    const miss = 0.22 * (1 - nr(p.R.AWR)) * (S.setup.gameday ? 1.3 : 1);
+    if (S.setup.gameday && !S._gdLim) { S._gdLim = true; S.gdForce = U.chance(0.25); } // forces a throw into a tight window
     if (userTgt && S.callBall != null && S.t - S.callBall < 1.8 && !S.user.down) {
       const o = openness(S, p, S.user);
       if (o > lim - 1.3) { throwPass(S, p, S.user, o > 4 ? 0.55 : 0.85, [0, 0]); return [0, 0, false]; }
@@ -736,7 +737,7 @@ function aiQB(S, p, dt) {
       const r = S_get(S, slot, 'O'); if (!r || r.down) continue;
       if (U.chance(miss * 0.15)) continue; // missed read this tick
       const open = openness(S, p, r) - (r.x - S.los > 16 ? 0.9 : 0); // HS QBs are careful with deep shots
-      if (open > lim) { throwPass(S, p, r, open > 4 ? 0.55 : 0.85, [0, 0]); return [0, 0, false]; }
+      if (open > lim - (S.gdForce ? 0.8 : 0)) { throwPass(S, p, r, open > 4 ? 0.55 : 0.85, [0, 0]); return [0, 0, false]; }
     }
     if (te > 4.2 || (pressure.d < 1.3 && te > play.drop + 0.3 && U.chance(0.04))) { throwAway(S, p); return [0, 0, false]; }
   }
@@ -1119,6 +1120,7 @@ function throwPass(S, qb, tgt, power, lead) {
   const PU = S.setup.pulse; // stadium pulse rattles the road QB
   if (PU && PU.v > 0.2) { const comp = 1 - 0.35 * nr(qb.R.AWR); if (qb.isUser && PU.vsUser) err *= 1 + (PU.v - 0.2) * 1.3 * comp; else if (!qb.isUser && !PU.vsUser && qb.team !== S.user?.team) err *= 1 + (PU.v - 0.2) * 0.9; }
   if (power > 0.9) err += 0.5;
+  if (S.setup.gameday) err *= qb.isUser ? 1.15 : 1.08; // big-stage nerves
   if (qb.isUser) { // difficulty + scouting: deep balls are the hardest throws in football
     const pd = passD(S), deep = D >= 28 ? 1 : D >= 18 ? 0.45 : 0;
     err = err * (1 + 0.25 * (pd - 1)) + deep * (0.45 + 0.9 * (pd - 1)) + (S.setup.keyed || 0) * 1.2 * deep;
@@ -1455,6 +1457,8 @@ function endPlay(S, type, endX) {
     if (type === 'tackle' || type === 'oob' || type === 'slide') spot = U.clamp(endX, -10, 110);
     const cTeam = c ? c.team : (S.recovered ? S.recovered.team : 'O');
     if (S.intBy || (S.recovered && S.recovered.team === 'D')) R.turnover = true;
+    // possession in the end zone is a touchdown, however the play was whistled dead
+    if (c && ['tackle', 'oob', 'slide'].includes(type) && ((cTeam === 'O' && !R.turnover && spot >= 100) || (cTeam === 'D' && spot <= 0))) { type = R.type = 'td'; spot = cTeam === 'O' ? 100 : 0; }
     if (type === 'td') { if (cTeam === 'O') R.td = true; else R.defTD = true; }
     if (!R.turnover && cTeam === 'O' && type !== 'inc' && spot <= 0) { R.safety = true; type = R.type = 'safety'; }
     if (R.turnover && !R.defTD && spot >= 100) { spot = 80; R.touchback = true; } // touchback on INT in end zone (offense perspective 80 -> their 20)
@@ -1495,7 +1499,7 @@ function endPlay(S, type, endX) {
       else g = 60;
       if (S.pass && S.pass.target === u && !userCaught) { st.targets = 1; g = S.drop === u && S.dropContest < 0.4 ? 30 : 52; }
       if (S.ev.fumbleBy === u) { st.fumbles = 1; g = 10; }
-    } else if (uslot === 'X' && u) {
+    } else if (['X', 'Z', 'SL', 'TE'].includes(uslot) && u && u.team === 'O') {
       if (S.pass && S.pass.target === u) st.targets = 1;
       if (userCaught) { st.rec = 1; st.recYds = R.yards; if (R.td) st.recTD = 1; g = 72 + R.yards * 1.2 + (S.catchContest > 0.4 ? 8 : 0) + (R.td ? 18 : 0); }
       else if (S.pass && S.pass.target === u) g = S.drop === u && S.dropContest < 0.4 ? 28 : (S.intBy ? 40 : 50);

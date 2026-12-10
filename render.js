@@ -45,6 +45,7 @@ const RN = {
     if (S.kind !== 'scrimmage' && (!S.kick || S.kick.stage < 4)) { fx = S.kind === 'kickoff' ? S.los : S.los - 6; fy = 0; back = 9; h = 3.6; }
     else if (S.phase === 'pre') {
       if (me && me.team === 'D') { fx = U.lerp(S.los + 2, me.x, 0.4); fy = U.lerp(S.by, me.y, 0.6); back = preset.back + 4; h = preset.h + 3; } // defensive cam: assignment + formation
+      else if (me && me.slot !== 'QB' && me.team === 'O') { fx = S.los - 2; fy = U.lerp(S.by, me.y, 0.65); back = preset.back + 2; h = preset.h + 1.5; } // skill player: frame YOUR alignment
       else { fx = S.los - 3; fy = S.by * 0.6; if (RN.meOf(S)) fy = U.lerp(fy, RN.meOf(S).y, 0.3); } // QB cam: read the shell
     }
     else if (b.st === 'kick' && S.kind !== 'kickoff') { fx = b.x - 2; fy = b.y * 0.5; back = 12; h = 4.5; }
@@ -60,6 +61,14 @@ const RN = {
       const ax = car ? car.x : b.x, ay = car ? car.y : b.y, gap = Math.hypot(du.x - ax, du.y - ay);
       fx = U.lerp(ax, du.x, 0.5); fy = U.lerp(ay, du.y, 0.55);
       back = preset.back + 3 + Math.min(10, gap * 0.35); h = preset.h + 3 + Math.min(8, gap * 0.25); defCam = true;
+    }
+    // receiver cam: on pass plays follow YOU, pulled back far enough to see the QB deliver it to you
+    if (!O && me && me.team === 'O' && me.slot !== 'QB' && me !== car && S.kind === 'scrimmage' && S.phase !== 'pre' && S.play && S.play.type === 'pass' && !S.caught && !S.runPhase && !(S.pass && S.pass.away)) {
+      const qb = S.P.find((p) => p.team === 'O' && p.slot === 'QB'), air = b.st === 'air';
+      if (qb && (air || car === qb)) {
+        const ax = air ? b.x : qb.x, ay = air ? b.y : qb.y, gap = Math.hypot(me.x - ax, me.y - ay), w = air && S.pass.target === me ? 0.5 : 0.62;
+        fx = U.lerp(ax, me.x, w); fy = U.lerp(ay, me.y, 0.72); back = preset.back + 2 + Math.min(9, gap * 0.3); h = preset.h + 1.5 + Math.min(6, gap * 0.2); defCam = true;
+      }
     }
     if (O) { fx = b.x; fy = b.y; back = O.back; h = O.h; }
     const tx = fx - c.dir * back, ty = U.clamp(fy * (defCam ? 0.9 : 0.75), -18, 18);
@@ -99,7 +108,7 @@ const RN = {
   },
 
   draw(S, M) {
-    this._mpView = !!(S.setup && S.setup.mp);
+    this._mpView = !!(S.setup && S.setup.mp); this._rp = !!S.replaying;
     this.last = [S, M];
     const PU = S.setup.pulse; this.pulse = PU ? PU.v : 0;
     this.shake = PU && PU.vsUser && RN.meOf(S) && RN.meOf(S).slot === 'QB' && PU.v > 0.25 ? (PU.v - 0.25) / 0.75 : 0;
@@ -169,7 +178,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       }
     }
     // landing marker
-    if ((S.ball.st === 'air' || (S.ball.st === 'kick' && S.kind === 'kickoff')) && S.pass && S.pass.land && !S.pass.away) {
+    if (!S.replaying && (S.ball.st === 'air' || (S.ball.st === 'kick' && S.kind === 'kickoff')) && S.pass && S.pass.land && !S.pass.away) {
       const p = this.proj(S.pass.land.x, S.pass.land.y, 0.02);
       if (p) { g.strokeStyle = 'rgba(255,210,63,0.85)'; g.lineWidth = 2; g.beginPath(); g.ellipse(p.x, p.y, 0.9 * p.s, 0.9 * p.s * 0.3, 0, 0, Math.PI * 2); g.stroke(); }
     }
@@ -195,7 +204,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       });
     }
     WEATHER.grade(g, W, H, c.hz, M && M.weather); WEATHER.precip(g, W, H, M && M.weather, this.lastDt || 0.016, S.wind, c.dir);
-    this.hud(S);
+    if (!S.replaying) this.hud(S);
   },
   drawRoute(p, col) {
     let px = p.x, py = p.y; const g = this.g; g.setLineDash([6, 5]);
@@ -209,7 +218,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
   shadow(p) {
     const s = this.proj(p.x, p.y, 0); if (!s) return; const g = this.g;
     g.fillStyle = 'rgba(0,0,0,0.32)'; g.beginPath(); g.ellipse(s.x, s.y, (p.down ? 1.1 : 0.55) * s.s, 0.18 * s.s, 0, 0, Math.PI * 2); g.fill();
-    if (p.isUser && (!this._mpView || p.ctl === this.view)) {
+    if (p.isUser && !this._rp && (!this._mpView || p.ctl === this.view)) {
       const pulse = 1 + Math.sin(this.t * 6) * 0.06;
       g.strokeStyle = 'rgba(61,220,132,0.95)'; g.lineWidth = Math.max(2, 0.1 * s.s); g.beginPath(); g.ellipse(s.x, s.y, 0.85 * s.s * pulse, 0.27 * s.s * pulse, 0, 0, Math.PI * 2); g.stroke();
       g.strokeStyle = 'rgba(255,210,63,0.9)'; g.lineWidth = Math.max(1, 0.05 * s.s); g.beginPath(); g.ellipse(s.x, s.y, 0.6 * s.s, 0.19 * s.s, 0, 0, Math.PI * 2); g.stroke();
@@ -307,6 +316,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     if (p.move === 'hit') { crouch = 0.25; armsFwd = 0.8; }
     if (S.qbCharge && p.slot === 'QB') throwArm = -1; // cocked
     if (S.pass && S.pass.thrower === p && S.t - S.pass.t0 < 0.28) throwArm = 1; // release & follow-through
+    if (p.celeb) armsUp = p.celeb === 'ref' ? 0 : 1;
     if (S.ball.st === 'air' && S.pass && !S.pass.away && p.slot !== 'QB') { const L = S.pass.land, tl = S.pass.t0 + S.pass.T - S.t; if (tl < 0.7 && Math.hypot(L.x - p.x, L.y - p.y) < 2.6) armsUp = 1; }
     if (S.ball.holder === p && S.ball.st === 'held' && p.slot !== 'QB') tuck = 1;
     const waving = (p.isUser && S.callBall != null && S.t - S.callBall < 1.2 && !S.thrown) || (p.trailer && S.phase === 'live' && S.carrier && S.carrier.team === p.team && (p.isUser ? S.callLat != null && S.t - S.callLat < 1.5 : Math.sin(S.t * 6 + p.num) > 0.2));
@@ -382,7 +392,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       } else if (k > 10) { g.fillStyle = U_.num; g.font = `800 ${0.16 * k}px Oswald, Impact, sans-serif`; g.textAlign = 'center'; g.fillText(String(p.num), hxh, hy + hr * 0.62); }
     }
     // selected-player marker (CFB style: ring + star above)
-    if (p.isUser && (!this._mpView || p.ctl === this.view)) {
+    if (p.isUser && !this._rp && (!this._mpView || p.ctl === this.view)) {
       const kk = Math.max(k, 34), sh = shY - 0.95 * k - (kk - k) * 0.25; g.fillStyle = p.team === 'D' ? '#3ddc84' : '#ffd23f'; g.beginPath();
       for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? 0.08 * kk : 0.19 * kk; g.lineTo(s.x + Math.cos(a) * rr, sh + Math.sin(a) * rr); }
       g.closePath(); g.fill();
@@ -602,6 +612,16 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       g.fillStyle = '#fff'; g.font = '600 11px Oswald, sans-serif'; g.textAlign = 'left'; g.fillText('STADIUM PULSE · ' + lab + (S.setup.pulse.vsUser ? ' (ROAD)' : ' (HOME)'), x + 8, y + 15);
       for (let i = 0; i < 10; i++) { const on = i < Math.round(v * 10) + (v > 0.6 ? Math.round(Math.sin(this.t * 12) * 0.6) : 0); g.fillStyle = on ? (i >= 8 ? '#ff4d6d' : i >= 6 ? '#ff9f1c' : '#ffd23f') : '#333'; g.fillRect(x + 8 + i * 17, y + 22, 14, 10); }
     }
+    // who's who for receivers: tag the QB, and call out the ball when it's coming to you
+    { const me = RN.meOf(S);
+      if (me && me.team === 'O' && me.slot !== 'QB' && S.kind === 'scrimmage' && S.play && S.play.type === 'pass' && !S.caught && S.phase !== 'pre' && !S.replaying) {
+        const qb = S.P.find((p) => p.team === 'O' && p.slot === 'QB'), pill = (x, y, t, bg, fg) => { g.font = '800 13px Oswald, Impact'; const w = g.measureText(t).width + 14; g.fillStyle = bg; g.beginPath(); g.roundRect ? g.roundRect(x - w / 2, y - 11, w, 20, 10) : g.rect(x - w / 2, y - 11, w, 20); g.fill(); g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, y); };
+        if (qb && !S.thrown) { const p = this.proj(qb.x, qb.y, 2.6); if (p) pill(p.x, p.y - 8, S.callBall != null ? 'QB · LOOKING YOUR WAY' : 'QB', 'rgba(10,14,26,.8)', '#ffd23f'); }
+        if (S.thrown && S.pass && S.pass.target === me && S.ball.st === 'air') { const p = this.proj(me.x, me.y, 2.8); if (p) pill(p.x, p.y - 10, 'BALL\'S YOURS', '#ffd23f', '#170c00');
+          // throw trail from the QB's hand to the ball
+          const q0 = S.pass.thrower && this.proj(S.pass.thrower.x, S.pass.thrower.y, 2), q1 = this.proj(S.ball.x, S.ball.y, S.ball.z);
+          if (q0 && q1) { g.save(); g.strokeStyle = 'rgba(255,210,63,.55)'; g.lineWidth = 3; g.setLineDash([6, 8]); g.beginPath(); g.moveTo(q0.x, q0.y); g.lineTo(q1.x, q1.y); g.stroke(); g.restore(); } }
+      } }
     // catch-timing meter (50/50 balls): ring closes on the catch point — press ↓ as it locks
     const cm = S.cm, meCm = cm && cm.owner && cm.owner === RN.meOf(S);
     if (meCm && S.pass && S.pass.land && S.t - cm.tArr < 0.6) {

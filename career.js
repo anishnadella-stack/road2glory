@@ -1,5 +1,7 @@
 'use strict';
 const PHYS_K = ['SPD', 'ACC', 'AGI', 'JMP', 'STA', 'STR'];
+// strength & power ratings are earned in the weight room, not bought with skill points
+const LIFT_K = ['STR', 'TRK', 'BTK', 'PMV', 'HPW', 'SFA'];
 // =====================================================================
 //  ROAD TO GLORY — STAGE 1: HIGH SCHOOL (CBC senior season → signing day → freshman move-in)
 // =====================================================================
@@ -265,7 +267,8 @@ const CAREER = {
     if (d.abil) { const a = this.abilList(C).find((x) => x.name === d.abil), cost = this.abilCost(C); if (a && !C.player.abilities.includes(a.name) && C.player.sp >= cost && this.ovr(C) >= this.abilReq(C)) { C.player.sp -= cost; C.player.abilities.push(a.name); this.news('ABILITY UNLOCKED: ' + a.name); UI.toast('Ability unlocked: ' + a.name); SAVE.autosave(C); } return this.hub('player'); }
     if (d.act === 'drill') { if (C.week.drill) return UI.toast('You already did extra reps this week'); C.week.drill = true; return ARCADE.practice(C, () => this.hub()); }
     if (d.act === 'tutorial') return TUTORIAL.start(C, () => this.hub());
-    if (d.up) { const k = d.up, r = C.player.ratings[k], c = this.upCost(r, k); if (r < 99 && C.player.sp >= c) { C.player.ratings[k]++; C.player.sp -= c; this.checkAbility(); SAVE.autosave(C); this.hub('player'); } return; }
+    if (d.lift) return this.lift(d.lift);
+    if (d.up) { const k = d.up; if (LIFT_K.includes(k)) return; r = C.player.ratings[k], c = this.upCost(r, k); if (r < 99 && C.player.sp >= c) { C.player.ratings[k]++; C.player.sp -= c; this.checkAbility(); SAVE.autosave(C); this.hub('player'); } return; }
     if (d.plan) { const [k, dv] = d.plan.split(':'); const tot = Object.values(C.plan).reduce((a, b2) => a + b2, 0); const nv = C.plan[k] + +dv; if (nv >= 0 && (dv < 0 || tot < (C.level === 'college' ? 24 : 20))) C.plan[k] = nv; SAVE.autosave(C); return this.hub('plan'); }
     if (d.visit) { if (C.recruit.visits < 5 && !C.recruit.visitThisWeek) { C.recruit.visitThisWeek = d.visit; UI.toast('Official visit scheduled this week'); SAVE.autosave(C); } return this.hub('recruit'); }
     if (d.commit) { C.recruit.committed = d.commit; const s = SCHOOLS.find((x) => x.abbr === d.commit); this.news('You committed to ' + s.name + '!'); this.release(`${C.player.first} ${C.player.last} commits to ${s.name}`, `The CBC ${C.player.pos} announced his verbal commitment, choosing the ${s.name} program over ${Object.values(C.recruit.schools).filter((x) => x.offered).length - 1} other offers.`, `"It felt like home from the first visit," ${C.player.last} said.`, 'offer'); UI.toast('Committed to ' + s.name); SAVE.autosave(C); return this.hub('recruit'); }
@@ -317,8 +320,10 @@ const CAREER = {
   tab_player() {
     const C = this.C, P = C.player, arch = this.arch(C);
     const keys = POSITIONS[P.pos].key.concat(['STR', 'STA', 'AWR']).filter((k, i, a) => a.indexOf(k) === i);
-    return `<div class="grid2"><div class="card"><h4>ATTRIBUTES · <span class="gold">${P.sp} SKILL POINTS</span></h4>
-      <div class="attrs">${keys.map((k) => { const r = P.ratings[k], c = this.upCost(r, k); return `<div class="attr"><span title="${ATTR_NAMES[k]}">${ATTR_NAMES[k]}</span><div class="bar"><div style="width:${r}%"></div></div><b>${r}</b><button class="up" data-up="${k}" ${P.sp < c || r >= 99 ? 'disabled' : ''}>+<small>${c}</small></button></div>`; }).join('')}</div></div>
+    const wk = C.week || {}, lifts = [['bench', '🏋', 'BENCH'], ['squat', '🦵', 'SQUAT'], ['sled', '🛷', 'SLED PUSH']];
+    const wr = `<div class="card weight"><h4>WEIGHT ROOM · ${wk.lifted ? 'DONE THIS WEEK' : '1 SESSION / WEEK'}</h4>${wk.lifted ? `<p class="lift-res">${U.esc(wk.lifted)}</p>` : `<div class="ss-row three">${lifts.map(([k, i, n]) => `<button class="ss-tile" data-lift="${k}"><i>${i}</i><b>${n}</b></button>`).join('')}</div>`}</div>`;
+    return `<div class="grid2">${wr}<div class="card"><h4>ATTRIBUTES · <span class="gold">${P.sp} SKILL POINTS</span></h4>
+      <div class="attrs">${keys.map((k) => { const r = P.ratings[k], c = this.upCost(r, k); return `<div class="attr"><span title="${ATTR_NAMES[k]}">${ATTR_NAMES[k]}</span><div class="bar"><div style="width:${r}%"></div></div><b>${r}</b>${LIFT_K.includes(k) ? '<button class="up lift" disabled title="Earned in the weight room">🏋</button>' : `<button class="up" data-up="${k}" ${P.sp < c || r >= 99 ? 'disabled' : ''}>+<small>${c}</small></button>`}</div>`; }).join('')}</div></div>
       <div class="card"><h4>ARCHETYPE & ABILITY TREE</h4><p><b>${arch.name}</b> — ${arch.d}</p>
       ${this.abilList(C).map((a) => { const own = P.abilities.includes(a.name), cost = this.abilCost(C), req = this.abilReq(C), ok = P.sp >= cost && this.ovr(C) >= req;
         return `<div class="abil ${own ? '' : 'locked'}">${a.name}<small>${a.d}${own ? ' · EQUIPPED' : ` · needs ${req} OVR · ${cost} SP`}</small>${own ? '' : `<button class="btn sm ${ok ? 'gold' : 'ghost'}" data-abil="${U.esc(a.name)}" ${ok ? '' : 'disabled'}>Unlock</button>`}</div>`; }).join('')}
@@ -428,6 +433,28 @@ const CAREER = {
     if (pos === 'CB') { return { tackles: r(3 + n * 0.5, 1.2), pd: r(0.7 + n * 0.4, 0.7), ints: U.chance(0.1 + n * 0.05) ? 1 : 0 }; }
     const att = U.randi(0, 3), made = Math.min(att, r(att * (0.65 + n * 0.08), 0.5)), xp = U.randi(2, 6);
     return { fgAtt: att, fgMade: made, fgLong: made ? U.randi(25, 38 + Math.round(n * 4)) : 0, xpAtt: xp, xpMade: xp - (U.chance(0.08) ? 1 : 0) };
+  },
+  // weight room: an animated lift session raises Strength (and your position's power rating) — no skill points
+  lift(kind) {
+    const C = this.C; C.week = C.week || {}; if (C.week.lifted) return;
+    const D = {
+      bench: { type: 'timing', anim: 'bench', rounds: 6, label: 'PRESS', title: 'BENCH PRESS', sub: 'Stop the needle in the window to drive each rep.' },
+      squat: { type: 'timing', anim: 'squat', rounds: 6, label: 'DRIVE', title: 'BACK SQUAT', sub: 'Hit the window to drive out of the hole.' },
+      sled: { type: 'mash', anim: 'sled', dur: 4, keys: ['KeyA', 'KeyD'], title: 'SLED PUSH', sub: 'Alternate A and D to drive the sled 20 yards.' },
+    }[kind]; D.kicker = 'WEIGHT ROOM';
+    const col = (LEVEL_MOD(C) === COLLEGE && COLLEGE_BY[C.col.abbr] ? COLLEGE_BY[C.col.abbr].c1 : C.level === 'nfl' && NFL_BY[C.pro.team] ? NFL_BY[C.pro.team].c1 : CBC.c1);
+    ARCADE.run(D, col, ({ score }) => {
+      const R = C.player.ratings, P = C.player, old = C.level === 'nfl' && C.pro && C.pro.age >= 31;
+      let g = score >= 88 ? 2 : score >= 65 ? 1 : score >= 40 && U.chance(0.4) ? 1 : 0;
+      if (R.STR >= 88 && g && U.chance(0.5)) g--; if (old && g) g--;
+      const lines = [];
+      if (g) { R.STR = Math.min(99, R.STR + g); lines.push(`Strength +${g}`); }
+      const sec = LIFT_K.filter((k) => k !== 'STR' && POSITIONS[P.pos].key.includes(k));
+      if (sec.length && score >= 75) { const k = U.pick(sec); R[k] = Math.min(99, R[k] + 1); lines.push(`${ATTR_NAMES[k]} +1`); }
+      C.life.energy = U.clamp(C.life.energy - 6, 0, 100);
+      C.week.lifted = (lines.join(' · ') || 'No gains this time — chase the green window next week') + ` (drill ${score})`;
+      this.checkAbility && this.checkAbility(); SAVE.autosave(C); LEVEL_MOD(C).hub('player');
+    });
   },
   // passing-TD pace governor: ~60 is a college ceiling (50 in the NFL); the closer you push it, the more defenses sell out to stop you
   paceGov(C) {

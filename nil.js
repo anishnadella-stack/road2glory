@@ -30,6 +30,7 @@ const NIL = {
   ensure(C) {
     const c = C.col; if (!c) return;
     if (c.cash == null) c.cash = C.signed && C.signed.walkOn ? 250 : 500;
+    if (c.walkOn && !c.loan) { c.loan = 4500; c.cash += 4500; CAREER.news('<b>MONEY:</b> No scholarship means you pay tuition. Family help and a $4,500 student loan cover the first stretch. You\'ll need a job (NIL tab) or deals to keep up.'); }
     c.deals = c.deals || []; c.offers = c.offers || []; c.invest = c.invest || 0; c.revShare = c.revShare || 0;
     C.boosts = C.boosts || []; C.perks = C.perks || {}; C.owned = C.owned || {};
   },
@@ -43,7 +44,14 @@ const NIL = {
     c.revShare = Math.round(base * posF * q * role / 500) * 500;
     if (c.revShare) CAREER.news(`<b>NIL:</b> ${t.name} offers you a revenue-share agreement worth ${this.fmt(c.revShare)} this season (paid weekly).`);
   },
-  expenses(C) { const c = C.col; return 90 + (c.walkOn ? 160 : 0) + (C.owned.ccar ? 30 : 0); },
+  // weekly costs: food/phone/gas/books for everyone; a walk-on with no scholarship also pays tuition + housing
+  expenses(C) { const c = C.col; return 165 + (c.walkOn ? 640 : 0) + (C.owned.ccar ? 45 : 0) + (c.year >= 3 ? 25 : 0); },
+  JOBS: [
+    { id: 'none', name: 'No job', pay: 0, e: 0, sp: 0, d: 'All your time goes to football and class' },
+    { id: 'campus', name: 'Campus rec center', pay: 260, e: 5, sp: 0, d: '~16 hrs/week · $260' },
+    { id: 'delivery', name: 'Food delivery driver', pay: 380, e: 8, sp: 1, d: '~22 hrs/week · $380 · costs a little film time' },
+    { id: 'nights', name: 'Overnight warehouse shifts', pay: 560, e: 13, sp: 2, d: '~30 hrs/week · $560 · brutal on sleep and prep' },
+  ],
   // weekly cash flow; returns news lines
   week(C, grade) {
     this.ensure(C); const c = C.col, L = C.life, lines = [];
@@ -51,12 +59,15 @@ const NIL = {
     // social posts pay a little once your brand is real
     if (L.brand >= 40) inc += (L.brand - 35) * 12 * (0.5 + COLLEGE_BY[c.abbr].p * 0.1);
     if (c.revShare) inc += c.revShare / 12;
+    if (!c.walkOn) c.cash += 120; // cost-of-attendance stipend (scholarship players only, untaxed)
     for (const d of c.deals) {
       let pay = d.pay; if (d.perf && grade != null && grade >= 80) { pay += d.perf; lines.push(`${d.brand}: performance bonus ${this.fmt(d.perf)}`); }
       inc += pay; L.energy -= d.e; L.brand += d.b; d.left--;
     }
     const done = c.deals.filter((d) => d.left <= 0); c.deals = c.deals.filter((d) => d.left > 0);
     for (const d of done) lines.push(`NIL deal with ${d.brand} completed.`);
+    const job = this.JOBS.find((j) => j.id === (c.job || 'none')) || this.JOBS[0];
+    if (job.pay) { inc += 0; c.cash += job.pay; L.energy -= job.e; C.player.sp = Math.max(0, C.player.sp - job.sp); lines.push(`<b>Job:</b> ${job.name} +${this.fmt(job.pay)} (−${job.e} energy)`); }
     const tax = inc * NIL_TAX, exp = this.expenses(C);
     c.cash += inc - tax - exp; c.nil = (c.nil || 0) + inc;
     if (C.owned.ccar) L.energy += 2; if (C.perks.cnutri) L.energy += 3; if (C.perks.cgym) C.player.sp += 1;
@@ -112,6 +123,7 @@ const NIL = {
         <p class="hint">${c.revShare ? '' : 'Schools pay revenue share to players who earn a role. Win the starting job (or be a contributor as an upperclassman) to get one. '}About ${Math.round(NIL_TAX * 100)}% of NIL income is set aside for taxes. Your brand drives the size of offers.</p>
         <h4>ACTIVE DEALS (${c.deals.length}/3)</h4>${c.deals.map((d) => `<div class="shop-i boost"><div><b>${U.esc(d.brand)}</b><small>${d.left} week${d.left === 1 ? '' : 's'} left · −${d.e} energy/week${d.perf ? ' · bonus ' + this.fmt(d.perf) + ' for a B+ game' : ''}</small></div><span>${this.fmt(d.pay)}/wk</span><span></span></div>`).join('') || '<p class="dim">No active deals.</p>'}
         <h4>OFFERS</h4>${c.offers.map((o) => `<div class="shop-i ${o.tier === 'national' ? 'perm' : o.tier === 'regional' ? 'life' : 'boost'}"><div><b>${U.esc(o.brand)}</b><small>${o.what} · ${o.lump ? 'one-time' : o.weeks + ' weeks'} · −${o.e} energy${o.lump ? '' : '/week'}${o.perf ? ' · performance bonus' : ''}${o.risky ? ' · <b>unclear paperwork</b>' : ''} · expires in ${o.exp} wk</small></div><span>${this.fmt(o.pay)}${o.lump ? '' : '/wk'}</span><button class="btn sm gold" data-nilacc="${o.id}">Sign</button></div>`).join('') || '<p class="dim">No offers right now. Brand, starting and big games bring them in.</p>'}</div>
+      <div class="card"><h4>JOB ${c.walkOn ? '· NO SCHOLARSHIP — TUITION IS ON YOU' : ''}</h4>${this.JOBS.map((j) => `<div class="shop-i ${(c.job || 'none') === j.id ? 'perm' : 'boost'}"><div><b>${j.name}</b><small>${j.d}${j.e ? ' · −' + j.e + ' energy/wk' : ''}</small></div>${(c.job || 'none') === j.id ? '<em class="offer">CURRENT</em>' : `<button class="btn sm" data-cjob="${j.id}">Take it</button>`}</div>`).join('')}</div>
       <div class="card"><h4>SPEND IT</h4><h4 class="shop-h">BOOSTS (temporary)</h4>${COL_SHOP.filter((i) => i.kind === 'boost').map(row).join('')}<h4 class="shop-h">UPGRADES (permanent)</h4>${COL_SHOP.filter((i) => i.kind === 'perm').map(row).join('')}<h4 class="shop-h">LIFE</h4>${COL_SHOP.filter((i) => i.kind === 'life').map(row).join('')}
         ${C.boosts.length ? `<p>Active boosts: ${C.boosts.map((b) => b.name + ' (' + b.games + ')').join(', ')}</p>` : ''}</div></div>`;
   },

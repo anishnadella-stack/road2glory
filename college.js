@@ -86,11 +86,20 @@ const COLLEGE = {
   rec(C, abbr) { if (abbr === C.col.abbr) return { w: C.season.w, l: C.season.l, cw: C.season.cw, cl: C.season.cl, r: this.tr(C, abbr).r }; return this.tr(C, abbr); },
   pollScore(C, abbr) {
     const t = COLLEGE_BY[abbr], R = this.rec(C, abbr), gp = R.w + R.l;
-    return (R.w - R.l) * 5.5 + R.r * (gp ? 0.85 : 1.1) + R.cw * 0.6 + (['SEC', 'B1G', 'B12', 'ACC', 'IND'].includes(t.conf) ? 3 : 0) - (t.conf === 'FCS' ? 25 : t.conf === 'G5' ? 4 : 0) + (abbr === C.col.abbr && C.season.confChamp ? 6 : 0) + ((C.season.champs || {})[abbr] ? 6 : 0);
+    // AP voters have memory: last week's ranking carries over, and ranked wins + margin move you up
+    const prev = (C.season.lastPoll || []).indexOf(abbr), inertia = prev >= 0 ? (25 - prev) * 1.6 : 0;
+    const mine = abbr === C.col.abbr ? (C.season.qw || 0) * 4 + (C.season.marg || 0) * 0.05 : 0;
+    return inertia + mine + (R.w - R.l) * 5.5 + R.r * (gp ? 0.85 : 1.1) + R.cw * 0.6 + (['SEC', 'B1G', 'B12', 'ACC', 'IND'].includes(t.conf) ? 3 : 0) - (t.conf === 'FCS' ? 25 : t.conf === 'G5' ? 4 : 0) + (abbr === C.col.abbr && C.season.confChamp ? 6 : 0) + ((C.season.champs || {})[abbr] ? 6 : 0);
   },
   poll(C) {
     if (C._pollKey === C.season.gi + ':' + C.season.w + ':' + C.season.l + ':' + (C.season.post || '')) return C._poll;
     const p = COLLEGES.map((t) => t.abbr).sort((a, b) => this.pollScore(C, b) - this.pollScore(C, a));
+    // a team that won can't fall below a team ranked behind it that lost or was idle-equal: undefeated winners hold their spot
+    const prev = C.season.lastPoll || [], me = C.col.abbr, pi = prev.indexOf(me);
+    if (pi >= 0 && C.season.lastW != null && C.season.w > C.season.lastW && C.season.l === C.season.lastL) {
+      const ni = p.indexOf(me); if (ni > pi) { p.splice(ni, 1); p.splice(pi, 0, me); }
+    }
+    if (C.season.pollKey !== C.season.gi) { C.season.lastPoll = p.slice(0, 25); C.season.pollKey = C.season.gi; C.season.lastW = C.season.w; C.season.lastL = C.season.l; }
     Object.defineProperty(C, '_poll', { value: p, writable: true, enumerable: false, configurable: true });
     Object.defineProperty(C, '_pollKey', { value: C.season.gi + ':' + C.season.w + ':' + C.season.l + ':' + (C.season.post || ''), writable: true, enumerable: false, configurable: true });
     return p;
@@ -168,6 +177,7 @@ const COLLEGE = {
     if (d.act === 'portal') return this.portal();
     if (d.nilacc) { NIL.accept(C, d.nilacc); return this.hub('nil'); }
     if (d.cbuy) { NIL.buy(C, d.cbuy); return this.hub('nil'); }
+    if (d.cjob) { C.col.job = d.cjob; SAVE.autosave(C); return this.hub('nil'); }
     if (d.act === 'declare') return this.declare();
     if (d.act === 'return') return this.nextYear();
     return CAREER.hubClick(e);
@@ -246,6 +256,7 @@ const COLLEGE = {
       for (const k in M.stats) { if (/Lng$|fgLong/.test(k)) C.stats.season[k] = Math.max(C.stats.season[k] || 0, M.stats[k]); else C.stats.season[k] = (C.stats.season[k] || 0) + M.stats[k]; }
       NIL.tickBoosts(C);
     }
+    { const or = this.rank(C, g.o); if (win && or) s.qw = (s.qw || 0) + (or <= 10 ? 1.5 : 1); if (win) s.marg = (s.marg || 0) + U.clamp(M.score.us - M.score.them, 0, 28); }
     if (win) s.w++; else s.l++;
     if (g.conf) { if (win) s.cw++; else s.cl++; }
     const L = C.league.teams, O = L[g.o]; if (win) O.l++; else O.w++; if (g.conf) { if (win) O.cl++; else O.cw++; }

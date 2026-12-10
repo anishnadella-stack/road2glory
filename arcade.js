@@ -153,7 +153,7 @@ const ARCADE = {
   t_timing(def, st) {
     const rounds = def.rounds || 6; let r = 0, x = 0, dir = 1, spd = 1.1, zone = null, flashT = 0, flashTxt = '', hits = [];
     let shrink = 0; // the window only tightens after a non-perfect rep
-    const newZone = (keep) => { if (!keep && r > 0) shrink++; const w = U.clamp(0.22 - shrink * 0.022, 0.07, 0.3); zone = { a: U.rand(0.1, 0.9 - w), w }; spd = 1.0 + r * 0.17; };
+    const newZone = (keep) => { if (!keep && r > 0) shrink++; const w = U.clamp(0.17 - shrink * 0.02 - r * 0.006, 0.06, 0.3); zone = { a: U.rand(0.08, 0.92 - w), w }; spd = 1.2 + r * 0.2; };
     newZone();
     return {
       hud: () => `${Math.min(r + 1, rounds)}/${rounds}`,
@@ -168,7 +168,7 @@ const ARCADE = {
         if (flashT > 0) { flashT -= dt; g.fillStyle = '#fff'; g.font = '800 34px Oswald, Impact'; g.textAlign = 'center'; g.fillText(flashTxt, 360, 90); }
         for (let i = 0; i < rounds; i++) { g.fillStyle = i < hits.length ? (hits[i] > 0.75 ? '#ffd23f' : hits[i] > 0.3 ? '#3ddc84' : '#ff4d6d') : '#2b3b62'; g.beginPath(); g.arc(360 - (rounds - 1) * 14 + i * 28, 230, 9, 0, 6.283); g.fill(); }
         if (st.keys.includes('Space')) {
-          const c = zone.a + zone.w / 2, d = Math.abs(x - c) / (zone.w / 2); const q = d <= 1 ? 1 - d * 0.65 : Math.max(0, 0.25 - (d - 1) * 0.3);
+          const c = zone.a + zone.w / 2, d = Math.abs(x - c) / (zone.w / 2); const q = d <= 1 ? 1 - d * 0.75 : Math.max(0, 0.15 - (d - 1) * 0.4);
           hits.push(q); st.hitT = st.t; st.hitQ = q; st.reps = hits.length; st.hitOK = q > 0.3; flashT = 0.7; flashTxt = q > 0.85 ? 'PERFECT' : q > 0.5 ? 'GOOD' : q > 0.3 ? 'OK' : 'MISS';
           r++; if (r >= rounds) st.over = true; else newZone(q > 0.85);
         }
@@ -179,27 +179,32 @@ const ARCADE = {
   },
   // alternate two keys as fast as possible
   t_mash(def, st) {
-    const dur = def.dur || 4, keys = def.keys || ['KeyA', 'KeyD']; let lastK = null, taps = 0, t = 0, px = 0;
+    const dur = def.dur || 4, keys = def.keys || ['KeyA', 'KeyD']; let lastK = null, taps = 0, t = 0, px = 0, slip = 0, slips = 0;
     return {
       hud: () => Math.max(0, dur - t).toFixed(1) + 's',
       step(dt, g, foot) {
         t += dt; foot.textContent = 'Alternate ' + keys.map((k) => ARCADE.KEYNAME[k]).join(' / ') + ' as fast as you can!';
-        for (const k of st.keys) if (keys.includes(k) && k !== lastK) { taps++; lastK = k; }
-        const rate = taps / Math.max(0.3, t); px = Math.min(1, px + dt * rate * 0.03);
+        // strict alternation: hitting the same key twice, or both at once, is a stumble (0.45s of nothing + lost reps)
+        const hit = st.keys.filter((k) => keys.includes(k));
+        if (slip > 0) slip -= dt;
+        else if (hit.length > 1 || (hit.length === 1 && hit[0] === lastK)) { slip = 0.45; slips++; taps = Math.max(0, taps - 3); st.hitT = st.t; st.hitOK = false; lastK = null; }
+        else if (hit.length === 1) { taps++; lastK = hit[0]; }
+        const rate = slip > 0 ? 0 : taps / Math.max(0.3, t); px = Math.min(1, px + dt * rate * 0.03);
         g.strokeStyle = '#e9f2e9'; g.lineWidth = 2; for (let i = 0; i <= 8; i++) { g.beginPath(); g.moveTo(60 + i * 75, 60); g.lineTo(60 + i * 75, 250); g.stroke(); }
         const xx = 60 + U.clamp(t / dur, 0, 1) * 600 * (0.4 + Math.min(1, rate / 10) * 0.6); st.prog = (xx - 60) / 600; st.rate = rate; st.dur = dur; st.tt = t;
         g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(xx, 200, 16, 0, 6.283); g.fill();
-        g.fillStyle = '#fff'; g.font = '700 22px Oswald, Impact'; g.textAlign = 'left'; g.fillText('Taps/sec ' + rate.toFixed(1), 60, 40);
+        g.fillStyle = '#fff'; g.font = '700 22px Oswald, Impact'; g.textAlign = 'left'; g.fillText('Taps/sec ' + (taps / Math.max(0.3, t)).toFixed(1), 60, 40);
+        if (slip > 0) { g.fillStyle = '#ff4d6d'; g.font = '800 30px Oswald, Impact'; g.textAlign = 'center'; g.fillText('STUMBLE — ALTERNATE!', 360, 120); }
         if (t >= dur) st.over = true;
       },
-      score: () => U.clamp((taps / dur - 3.5) / 6 * 100, 0, 100),
+      score: () => U.clamp((taps / dur - 5) / 7.5 * 100 - slips * 5, 0, 100),
       raw: () => taps / dur,
     };
   },
   // hit the prompted key before the window closes
   t_sequence(def, st) {
     const keys = def.keys, n = def.n || 12; let i = 0, cur = null, left = 0, hits = 0, sumT = 0, flash = 0, ok = true;
-    const next = () => { cur = U.pick(keys); left = Math.max(0.42, (def.win || 1) - i * 0.025); };
+    const hard = def.anim !== 'cone', next = () => { cur = U.pick(keys); left = hard ? Math.max(0.34, (def.win || 1) * 0.82 - i * 0.03) : Math.max(0.42, (def.win || 1) - i * 0.025); };
     next();
     return {
       hud: () => `${Math.min(i + 1, n)}/${n}`,
@@ -209,7 +214,7 @@ const ARCADE = {
         g.beginPath(); g.roundRect ? g.roundRect(300, 70, 120, 120, 16) : g.rect(300, 70, 120, 120); g.fill();
         g.fillStyle = '#fff'; g.font = '800 64px Oswald, Impact'; g.textAlign = 'center'; g.fillText(ARCADE.KEYNAME[cur] || cur, 360, 152);
         g.fillStyle = '#ffd23f'; g.fillRect(300, 205, 120 * U.clamp(left / (def.win || 1), 0, 1), 8);
-        const pressed = st.keys.find((k) => keys.includes(k));
+        const all = st.keys.filter((k) => keys.includes(k)), pressed = hard && all.length > 1 ? '_mash' : all[0]; // mashing several keys = miss
         if (pressed || left <= 0) {
           ok = pressed === cur; if (ok) { hits++; sumT += left; } flash = 0.2; i++; st.hitT = st.t; st.hitOK = ok; st.reps = i; st.n = n; st.dir = cur;
           if (i >= n) st.over = true; else next();
@@ -250,7 +255,7 @@ const ARCADE = {
     const col = C.level === 'nfl' && C.pro ? NFL_BY[C.pro.team].c1 : C.level === 'college' ? COLLEGE_BY[C.col.abbr].c1 : CBC.c1;
     this.run(def, col, ({ score }) => {
       const keys = POSITIONS[P.pos].key, k = keys[U.randi(0, Math.min(4, keys.length - 1))];
-      const sp = Math.round(score / 25), trust = score >= 75 ? 3 : score >= 50 ? 1 : -1;
+      const sp = Math.floor(score / 34), trust = score >= 75 ? 3 : score >= 50 ? 1 : -1;
       P.sp += sp; C.life.coachTrust = U.clamp(C.life.coachTrust + trust, 0, 100); C.life.energy = U.clamp(C.life.energy - 4, 15, 100);
       let line = `Drill score ${score}: +${sp} SP, Coach Trust ${trust >= 0 ? '+' : ''}${trust}`;
       if (score >= 85) { P.ratings[k] = Math.min(99, P.ratings[k] + 1); line += `, ${ATTR_NAMES[k]} +1`; }

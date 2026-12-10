@@ -178,7 +178,7 @@ const DEF_CALLS = [
 ];
 
 // pd = pass-defense multiplier: how hard the AI makes life on your throws (break on the ball, INTs, contested catches, deep accuracy)
-const DIFFICULTY = {Freshman:{ai:-8,user:6,pd:0.85}, Varsity:{ai:-3,user:3,pd:1.0}, 'All-American':{ai:0,user:0,pd:1.12}, Heisman:{ai:5,user:-3,pd:1.28}};
+const DIFFICULTY = {Freshman:{ai:-4,user:3,pd:1.0}, Varsity:{ai:0,user:1,pd:1.1}, 'All-American':{ai:3,user:0,pd:1.2}, Heisman:{ai:6,user:-3,pd:1.32}};
 
 const FIRST = ['Marcus','Jalen','Tyler','Caleb','Dominic','Isaiah','Luke','Cam','Drew','Elijah','Mason','Trey','Owen','Bryce','Xavier','Nolan'];
 const LAST = ['Brooks','Carter','Mitchell','Hayes','Reed','Sullivan','Coleman','Wallace','Bennett','Price','Ford','Murphy','Gray','Porter','Diaz','Kim'];

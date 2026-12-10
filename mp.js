@@ -44,41 +44,70 @@ const MPNET = {
     setTimeout(() => h.onOpen && h.onOpen(), 0);
     return T;
   },
-  // two computers: WebRTC peer-to-peer, signalled through Firestore rooms/{code}
+  // two computers: WebRTC peer-to-peer, signalled through Firestore rooms/{code}.
+  // If the networks block a direct connection (school/office Wi-Fi, strict NAT), the host switches the game
+  // to RELAY mode: messages and ~7 fps frames go through Firestore instead. Slower, but it always connects.
   async online(code, role, h) {
     if (typeof RTCPeerConnection === 'undefined') throw new Error('This browser does not support online play.');
     if (!ACCOUNT.db) throw new Error('Sign in to play online.');
-    const db = ACCOUNT.db, ref = db.collection('rooms').doc(code);
-    const pc = new RTCPeerConnection({ iceServers: this.ICE }), T = { kind: 'online', role, pc, unsub: [], q: [], opened: false };
+    const db = ACCOUNT.db, ref = db.collection('rooms').doc(code), say = (t) => h.onStatus && h.onStatus(t);
+    const ice = this.ICE.concat(window.MP_TURN || []);
+    const pc = new RTCPeerConnection({ iceServers: ice }), T = { kind: 'online', role, pc, unsub: [], q: [], opened: false, relay: false, seq: 0, lastIn: -1, lastFrame: -1 };
     const ready = () => T.rel && T.rel.readyState === 'open' && T.fast && T.fast.readyState === 'open';
+    const opened = () => { if (T.opened) return; T.opened = true; clearTimeout(T.timer); say(T.relay ? 'Connected (relay mode)' : 'Connected'); h.onOpen && h.onOpen(); };
     const wire = (ch) => {
       ch.binaryType = 'arraybuffer';
-      ch.onmessage = (e) => { if (typeof e.data === 'string') h.onMsg(JSON.parse(e.data)); else h.onBin(new Float32Array(e.data)); };
-      ch.onopen = () => { if (ready() && !T.opened) { T.opened = true; h.onOpen && h.onOpen(); } };
-      ch.onclose = () => h.onClose && h.onClose('closed');
+      ch.onmessage = (e) => { if (T.relay) return; if (typeof e.data === 'string') h.onMsg(JSON.parse(e.data)); else h.onBin(new Float32Array(e.data)); };
+      ch.onopen = () => { if (ready()) opened(); };
+      ch.onclose = () => { if (!T.relay) h.onClose && h.onClose('closed'); };
+      if (ch.readyState === 'open' && ready()) opened(); // channel can already be open when it's announced
     };
     T.send = (o) => { if (T.rel && T.rel.readyState === 'open') T.rel.send(JSON.stringify(o)); };
     T.bin = (a) => { const c = T.fast; if (c && c.readyState === 'open' && c.bufferedAmount < 96000) c.send(a); };
-    T.close = () => { try { T.send({ t: 'bye' }); } catch (e) { } T.unsub.forEach((f) => f()); try { pc.close(); } catch (e) { } if (role === 'host') ref.delete().catch(() => { }); };
+    T.close = () => { try { T.send({ t: 'bye' }); } catch (e) { } clearTimeout(T.timer); T.unsub.forEach((f) => f()); try { pc.close(); } catch (e) { } if (role === 'host') ref.delete().catch(() => { }); };
     const mine = ref.collection(role === 'host' ? 'hc' : 'gc'), theirs = ref.collection(role === 'host' ? 'gc' : 'hc');
+    // ---- relay over Firestore ----
+    T.useRelay = () => {
+      if (T.relay || T.opened) return; T.relay = true; say('Direct connection blocked — switching to relay mode…');
+      let meta = null, lastF = 0;
+      T.send = (o) => { if (o.t === 'meta') { meta = o; return; } mine.add({ k: 'm', n: T.seq++, o: JSON.stringify(o) }).catch(() => { }); };
+      T.bin = (a) => { const now = performance.now(); if (now - lastF < 140) return; lastF = now; mine.add({ k: 'f', n: T.seq++, b: Array.from(a, (v) => Math.round(v * 100) / 100), m: meta ? JSON.stringify(meta) : null }).catch(() => { }); meta = null; };
+      setTimeout(opened, 300);
+    };
+    const onDocs = (docs) => {
+      docs.sort((a, b) => (a.n || 0) - (b.n || 0));
+      for (const d of docs) {
+        if (d.k === 'm') { if (d.n > T.lastIn) { T.lastIn = d.n; if (T.relay) h.onMsg(JSON.parse(d.o)); } }
+        else if (d.k === 'f') { if (T.relay && d.n > T.lastFrame) { T.lastFrame = d.n; if (d.m) h.onMsg(JSON.parse(d.m)); h.onBin(Float32Array.from(d.b)); } }
+        else if (d.candidate !== undefined) { if (pc.remoteDescription) addC(d); else T.q.push(d); }
+      }
+    };
     pc.onicecandidate = (e) => { if (e.candidate) mine.add(e.candidate.toJSON()).catch(() => { }); };
     const addC = (c) => pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => { });
-    T.unsub.push(theirs.onSnapshot((snap) => snap.docChanges().forEach((c) => { if (c.type !== 'added') return; if (pc.remoteDescription) addC(c.doc.data()); else T.q.push(c.doc.data()); })));
+    T.unsub.push(theirs.onSnapshot((snap) => onDocs(snap.docChanges().filter((c) => c.type === 'added').map((c) => c.doc.data())), (err) => say('⚠ ' + err.message)));
     const flushQ = () => { T.q.forEach(addC); T.q = []; };
-    pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState)) h.onClose && h.onClose(pc.connectionState); };
+    pc.onconnectionstatechange = () => { if (T.relay) return; if (pc.connectionState === 'connecting') say('Opponent found — connecting…'); if (['failed', 'closed'].includes(pc.connectionState)) { if (!T.opened) { if (role === 'host') { ref.update({ relay: true }).catch(() => { }); T.useRelay(); } } else h.onClose && h.onClose(pc.connectionState); } };
     if (role === 'host') {
       T.rel = pc.createDataChannel('rel', { ordered: true }); T.fast = pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 });
       wire(T.rel); wire(T.fast);
       const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
       await ref.set({ host: ACCOUNT.uid(), created: Date.now(), offer: { type: offer.type, sdp: offer.sdp } });
-      T.unsub.push(ref.onSnapshot((d) => { const v = d.data(); if (v && v.answer && !pc.currentRemoteDescription) pc.setRemoteDescription(new RTCSessionDescription(v.answer)).then(flushQ).catch(() => { }); }));
+      T.unsub.push(ref.onSnapshot((d) => {
+        const v = d.data(); if (!v || !v.answer || pc.currentRemoteDescription) return;
+        say('Opponent found — connecting…');
+        pc.setRemoteDescription(new RTCSessionDescription(v.answer)).then(flushQ).catch(() => { });
+        // no direct link within 10s → relay
+        T.timer = setTimeout(() => { if (!T.opened) { ref.update({ relay: true }).catch(() => { }); T.useRelay(); } }, 10000);
+      }, (err) => say('⚠ ' + err.message)));
     } else {
       pc.ondatachannel = (e) => { if (e.channel.label === 'rel') T.rel = e.channel; else T.fast = e.channel; wire(e.channel); };
-      const d = await ref.get(); if (!d.exists) throw new Error('No game with code ' + code + '.');
-      const v = d.data(); if (v.answer) throw new Error('That game is already full.');
+      const d = await ref.get(); if (!d.exists) throw new Error('No game with code ' + code + '. Check the code, and make sure the host is still on the waiting screen.');
+      const v = d.data(); if (v.answer) throw new Error('That game already has two players. Ask the host for a new code.');
       await pc.setRemoteDescription(new RTCSessionDescription(v.offer)); flushQ();
       const ans = await pc.createAnswer(); await pc.setLocalDescription(ans);
       await ref.update({ answer: { type: ans.type, sdp: ans.sdp }, guest: ACCOUNT.uid() });
+      say('Joined — connecting…');
+      T.unsub.push(ref.onSnapshot((dd) => { const w = dd.data(); if (w && w.relay) T.useRelay(); }));
     }
     return T;
   },
@@ -136,6 +165,7 @@ const MP = {
       onMsg: (m) => this.onMsg(m), onBin: (b) => this.onBin(b),
       onOpen: () => { if (role === 'guest') this.helloLoop(); },
       onClose: (why) => { if (this.T && !this.ended) { UI.toast('Opponent disconnected'); this.leave(true); } },
+      onStatus: (t) => { const el = document.getElementById('mpStatus') || document.getElementById('mpMsg'); if (el) { let st = document.getElementById('mpStatus'); if (!st) { st = document.createElement('div'); st.id = 'mpStatus'; st.className = 'mp-status'; el.appendChild(st); } st.textContent = t; } if (/relay/i.test(t)) UI.toast(t); },
     };
     this.T = online ? await MPNET.online(code, role, h) : MPNET.local(code, role, h);
   },

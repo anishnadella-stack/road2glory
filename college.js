@@ -231,7 +231,7 @@ const COLLEGE = {
   sim() { const C = this.C; const go = () => { const M = MATCH.simWhole(C, C.season.gi); M.stats = CAREER.paceStats(C, M.stats); M.simmed = true; C.currentMatch = null; this.postGame(M); }; if (C.story.queue.length) CAREER.showStory(go); else go(); },
   processWeek(grade) {
     const C = this.C, p = C.plan, L = C.life, lines = [];
-    const sp = Math.round(p.train * 0.45 + p.film * 0.15); C.player.sp += sp;
+    const sp = Math.round(p.train * 0.3 + p.film * 0.1); C.player.sp += sp;
     L.energy += -p.train * 1.3 - 10 + p.rest * 5 + 12; L.gpa += (p.study - 5) * 0.025; L.brand += p.brand * 0.7 - 1.2;
     C.col.chem = U.clamp(C.col.chem + (p.team - 3) * 1.2, 0, 100); L.coachTrust += p.team * 0.25 + (grade != null ? (grade - 66) / 6 : 0.8);
     C.week.filmBoost = Math.round(p.film * 0.8);
@@ -262,7 +262,7 @@ const COLLEGE = {
     const L = C.league.teams, O = L[g.o]; if (win) O.l++; else O.w++; if (g.conf) { if (win) O.cl++; else O.cw++; }
     g.res = { w: win, us: M.score.us, them: M.score.them, grade };
     C.stats.games.push({ label: g.label, opp: g.o, w: win, us: M.score.us, them: M.score.them, st: M.stats, grade, sim: !!M.simmed });
-    const sp = played ? Math.round(grade / 18) + (win ? 1 : 0) : 1; C.player.sp += sp;
+    const sp = played ? Math.round(grade / 26) + (win && grade >= 75 ? 1 : 0) : 0; C.player.sp += sp;
     if (C.col.injured > 0) C.col.injured--; if (C.col.inelig > 0 && M.role === 'out') C.col.inelig = 0;
     const oldDepth = C.col.depth, oldRank = this.rank(C, me.abbr);
     const wk = this.processWeek(grade);
@@ -359,10 +359,16 @@ const COLLEGE = {
     if (gp >= 6 && C.col.depth === 'Starter') {
       const h = this.heisman(C); const mi = h.findIndex((x) => x.me);
       if (mi === 0) A.push(`${yr} HEISMAN TROPHY`); else if (mi > 0 && mi < 4) A.push(`${yr} Heisman finalist (${U.ord(mi + 1)})`);
-      if (avg >= 86 && U.chance((avg - 82) / 12)) A.push(`${yr} ${POS_AWARDS[C.player.pos]}`);
-      if (avg >= 86) A.push(`${yr} First-Team All-American`); else if (avg >= 81) A.push(`${yr} Second-Team All-American`);
-      if (avg >= 76) A.push(`${yr} First-Team All-${CONF_NAMES[me.conf]}`); else if (avg >= 71) A.push(`${yr} Second-Team All-${CONF_NAMES[me.conf]}`);
-      if (C.col.year === 1 && avg >= 75) A.push(`${yr} Freshman All-American`);
+      // blend production (scaled to 13 games, vs typical national-award seasons) with game grades
+      const st = C.stats.season || {}, q = (k) => (st[k] || 0) * 13 / Math.max(gp, 6), P = C.player.pos;
+      const prod = P === 'QB' ? Math.max(q('passYds') / 4300, q('passTD') / 40) + q('rushYds') / 5000 - q('int') / 100
+        : P === 'HB' ? (q('rushYds') + q('recYds') * 0.8) / 1900 + q('rushTD') / 90 : P === 'WR' || P === 'TE' ? q('recYds') / 1650 + q('recTD') / 90
+        : P === 'DE' ? q('sacks') / 14 + q('tfl') / 120 : P === 'LB' ? q('tackles') / 135 + q('sacks') / 40 + q('ints') / 15 : P === 'CB' ? q('ints') / 7 + q('pd') / 25 : (avg - 60) / 30;
+      const sc = prod * 0.6 + (avg - 70) / 20 * 0.4;
+      if (sc >= 0.95 && U.chance(0.75)) A.push(`${yr} ${POS_AWARDS[C.player.pos]}`);
+      if (sc >= 0.88) A.push(`${yr} First-Team All-American`); else if (sc >= 0.76) A.push(`${yr} Second-Team All-American`);
+      if (sc >= 0.62) A.push(`${yr} First-Team All-${CONF_NAMES[me.conf]}`); else if (sc >= 0.5) A.push(`${yr} Second-Team All-${CONF_NAMES[me.conf]}`);
+      if (C.col.year === 1 && sc >= 0.6) A.push(`${yr} Freshman All-American`);
     }
     C.col.awards.push(...A); s.newAwards = A;
     for (const a of A) if (/HEISMAN|Award|All-American/.test(a)) CAREER.release(`${C.player.first} ${C.player.last} earns ${a.replace(/^\d{4} /, '')}`, `${me.name}'s ${C.player.pos} closes the ${yr} season with ${CAREER.statLine(C.player.pos, C.stats.season)}.`, null, 'team');
@@ -409,6 +415,7 @@ const COLLEGE = {
   },
   review() {
     const C = this.C, s = C.season, me = this.team(C), dp = this.draftProj(C);
+    if ((s.newAwards || []).length && !s.awShown) { s.awShown = true; return AWARDS.show(s.newAwards, C.player.first + ' ' + C.player.last + ' · ' + me.name, me.c1, () => this.review()); }
     const can = this.eligibleDraft(C), must = this.exhausted(C);
     UI.render(`<div class="page post"><div class="kicker">${C.calYear} SEASON REVIEW · ${me.name.toUpperCase()}</div><h2>${s.champion ? 'NATIONAL CHAMPIONS' : s.confChamp ? CONF_NAMES[me.conf].toUpperCase() + ' CHAMPIONS' : 'FINAL RECORD ' + s.w + '-' + s.l}</h2>
       <div class="grid2"><div class="card"><h4>YOUR SEASON · ${this.yearName(C)}</h4><p class="statline">${CAREER.statLine(C.player.pos, C.stats.season) || 'Did not record stats'}</p>

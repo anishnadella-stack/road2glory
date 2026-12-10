@@ -25,12 +25,18 @@ const CAREER = {
     const T = lv === 'nfl' ? [[75, 2], [82, 3], [88, 5], [93, 9], [99, 15]] : lv === 'college' ? [[70, 1], [76, 2], [82, 3], [88, 5], [93, 8], [99, 13]] : [[65, 1], [72, 2], [80, 3], [87, 5], [93, 8], [99, 12]];
     let c = (T.find(([cap]) => r < cap) || T[T.length - 1])[1];
     c += Math.max(0, Math.floor((ovr - 80) / 5));
+    // development curve: a rating can't race past where a player of this age realistically is.
+    // Above the age ceiling each point costs a lot more, so players peak around their position's prime.
+    const cap = this.ageCap(C);
+    if (r >= cap) c = Math.ceil(c * (1.6 + (r - cap) * 0.3));
     if (lv === 'nfl' && k) {
       if (!POSITIONS[C.player.pos].key.includes(k) && k !== 'AWR') c *= 2;
       if (PHYS_K.includes(k) && C.pro && C.pro.age >= 30) c = Math.ceil(c * 1.5);
     }
     return c;
   },
+  age(C) { return C.level === 'nfl' && C.pro ? C.pro.age : C.level === 'college' && C.col ? 17 + (C.col.year || 1) + (C.col.rsUsed ? 1 : 0) : 17; },
+  ageCap(C) { const PR = { QB: 28, HB: 25, WR: 26, TE: 27, OL: 27, DE: 26, DT: 27, LB: 26, CB: 26, S: 26, K: 29, P: 29 }; const pr = PR[C.player && C.player.pos] || 26; return Math.round(U.clamp(99 - (pr - this.age(C)) * 2.6, 74, 99)); },
   arch(C) { return ARCHETYPES[C.player.pos].find((a) => a.id === C.player.arch); },
   // ratings actually used on the field: base + active shop boosts
   effRatings(C) {
@@ -268,7 +274,7 @@ const CAREER = {
     if (d.act === 'drill') { if (C.week.drill) return UI.toast('You already did extra reps this week'); C.week.drill = true; return ARCADE.practice(C, () => this.hub()); }
     if (d.act === 'tutorial') return TUTORIAL.start(C, () => this.hub());
     if (d.lift) return this.lift(d.lift);
-    if (d.up) { const k = d.up; if (LIFT_K.includes(k)) return; r = C.player.ratings[k], c = this.upCost(r, k); if (r < 99 && C.player.sp >= c) { C.player.ratings[k]++; C.player.sp -= c; this.checkAbility(); SAVE.autosave(C); this.hub('player'); } return; }
+    if (d.up) { const k = d.up; if (LIFT_K.includes(k)) return; const r = C.player.ratings[k], c = this.upCost(r, k); if (r < 99 && C.player.sp >= c) { C.player.ratings[k]++; C.player.sp -= c; this.checkAbility(); SAVE.autosave(C); this.hub('player'); } return; }
     if (d.plan) { const [k, dv] = d.plan.split(':'); const tot = Object.values(C.plan).reduce((a, b2) => a + b2, 0); const nv = C.plan[k] + +dv; if (nv >= 0 && (dv < 0 || tot < (C.level === 'college' ? 24 : 20))) C.plan[k] = nv; SAVE.autosave(C); return this.hub('plan'); }
     if (d.visit) { if (C.recruit.visits < 5 && !C.recruit.visitThisWeek) { C.recruit.visitThisWeek = d.visit; UI.toast('Official visit scheduled this week'); SAVE.autosave(C); } return this.hub('recruit'); }
     if (d.commit) { C.recruit.committed = d.commit; const s = SCHOOLS.find((x) => x.abbr === d.commit); this.news('You committed to ' + s.name + '!'); this.release(`${C.player.first} ${C.player.last} commits to ${s.name}`, `The CBC ${C.player.pos} announced his verbal commitment, choosing the ${s.name} program over ${Object.values(C.recruit.schools).filter((x) => x.offered).length - 1} other offers.`, `"It felt like home from the first visit," ${C.player.last} said.`, 'offer'); UI.toast('Committed to ' + s.name); SAVE.autosave(C); return this.hub('recruit'); }
@@ -276,7 +282,7 @@ const CAREER = {
     if (d.act === 'play') return this.playGame(false);
     if (d.act === 'resume') return this.playGame(true);
     if (d.act === 'sim') return this.simGame();
-    if (d.act === 'signing') { C.phase = 'signing'; SAVE.autosave(C); return this.signingDay(); }
+    if (d.act === 'signing') { const n = SCHOOLS.filter((x) => C.recruit.schools[x.abbr].offered).length; if (n >= 2 && !C.recruit.top3Done) return this.topThree(); C.phase = 'signing'; SAVE.autosave(C); return this.signingDay(); }
     if (d.save) { SAVE.write(d.save, C).then(() => { if (d.save !== 'auto') C.slot = d.save; UI.toast('Saved to slot ' + d.save + ' in your account'); }); return; }
     if (d.act === 'export') return SAVE.exportFile(C);
     if (d.act === 'import') return SAVE.importFile().then((dd) => { this.load(dd); UI.toast('Imported'); }).catch(() => UI.toast('Import failed'));
@@ -528,7 +534,7 @@ const CAREER = {
     g.res = { w: win, us: M.score.us, them: M.score.them, grade, auto: !!auto };
     for (const k in M.stats) { if (/Lng$|fgLong/.test(k)) C.stats.season[k] = Math.max(C.stats.season[k] || 0, M.stats[k]); else C.stats.season[k] = (C.stats.season[k] || 0) + M.stats[k]; }
     C.stats.games.push({ label: g.label, opp: HS_OPPS[g.o].abbr, w: win, us: M.score.us, them: M.score.them, st: M.stats, grade, auto: !!auto, sim: !!M.simmed });
-    const sp = Math.round(grade / 12) + (win ? 2 : 0) - (auto ? 2 : 0);
+    const sp = Math.round(grade / 20) + (win ? 1 : 0) - (auto ? 1 : 0);
     C.player.sp += Math.max(1, sp); C.life.coachTrust = U.clamp(C.life.coachTrust + (grade - 62) / 6, 0, 100);
     const wk = this.processWeek(grade);
     C.player.stars = this.starsFor(this.recruitScore(C));
@@ -592,7 +598,7 @@ const CAREER = {
   },
   processWeek(grade) {
     const C = this.C, p = C.plan, L = C.life, lines = [];
-    const sp = Math.round(p.train * 0.6 + p.film * 0.2); C.player.sp += sp;
+    const sp = Math.round(p.train * 0.38 + p.film * 0.12); C.player.sp += sp;
     L.energy += -p.train * 1.4 - 10 + p.rest * 5 + 12; L.gpa += (p.study - 4) * 0.025; L.brand += p.recruit * 0.6;
     C.week.filmBoost = Math.round(p.film * 0.8);
     if (p.film === 0) { L.coachTrust -= 4; lines.push('<b>Film:</b> you skipped film all week and Coach noticed. Coach Trust −4'); } else if (p.film === 1) { L.coachTrust -= 1.5; lines.push('Coach wants to see you in the film room more. Coach Trust −1.5'); }
@@ -636,11 +642,40 @@ const CAREER = {
     return lines;
   },
 
+  // ---------------- final week: narrow to a top 3 (or skip it to walk on) ----------------
+  topThree() {
+    const C = this.C, offers = SCHOOLS.filter((s) => C.recruit.schools[s.abbr].offered).sort((a, b) => b.p - a.p || C.recruit.schools[b.abbr].interest - C.recruit.schools[a.abbr].interest);
+    const need = Math.min(3, offers.length), pick = new Set(C.recruit.committed && offers.some((s) => s.abbr === C.recruit.committed) ? [C.recruit.committed] : []);
+    const draw = () => {
+      UI.render(`<div class="page signing"><div class="kicker">ONE WEEK TO SIGNING DAY · FINAL LIST</div><h2>NARROW IT TO YOUR TOP ${need}</h2>
+        <p class="lead">Coaches get one last in-home visit. The schools that make the cut push hard; the rest move on.</p>
+        <div class="hats">${offers.slice(0, 12).map((s) => `<button class="hat${pick.has(s.abbr) ? ' sel' : ''}" data-t3="${s.abbr}" style="--c1:${s.c1};--c2:${s.c2}"><div class="cap"><span>${s.abbr}</span></div><b>${s.name}</b><small>${U.stars(Math.min(5, s.p - (s.p > 5 ? 1 : 0)))} prestige · interest ${Math.round(C.recruit.schools[s.abbr].interest)}${C.recruit.committed === s.abbr ? ' · COMMITTED' : ''}</small>${pick.has(s.abbr) ? '<em class="t3n">TOP ' + need + '</em>' : ''}</button>`).join('')}</div>
+        <div class="row" style="margin-top:18px"><button class="btn big gold" data-t3go ${pick.size === need ? '' : 'disabled'}>ANNOUNCE TOP ${need} (${pick.size}/${need})</button><button class="btn ghost" data-t3walk>Skip — I'm walking on somewhere</button><button class="btn ghost" data-t3back>Back</button></div></div>`);
+    };
+    draw();
+    UI.app().onclick = (e) => {
+      const t = e.target.closest('[data-t3]');
+      if (t) { const a = t.dataset.t3; if (pick.has(a)) pick.delete(a); else if (pick.size < need) pick.add(a); return draw(); }
+      if (e.target.closest('[data-t3back]')) return this.hub('home');
+      if (e.target.closest('[data-t3walk]')) { C.recruit.top3Done = true; C.recruit.top3 = null; C.recruit.walkOnly = true; C.phase = 'signing'; SAVE.autosave(C); return this.signingDay(); }
+      if (e.target.closest('[data-t3go]') && pick.size === need) {
+        const L = [...pick]; C.recruit.top3 = L; C.recruit.top3Done = true;
+        for (const a of L) C.recruit.schools[a].interest = Math.min(100, C.recruit.schools[a].interest + 8);
+        if (C.recruit.committed && !L.includes(C.recruit.committed)) C.recruit.committed = null;
+        const nm = L.map((a) => SCHOOLS.find((x) => x.abbr === a).name);
+        this.news('Top ' + need + ' announced: ' + nm.join(', ') + '.');
+        this.release(`${C.player.first} ${C.player.last} cuts list to ${need}`, `The CBC ${C.player.pos} is down to ${nm.join(', ')} with signing day one week out.`);
+        C.phase = 'signing'; SAVE.autosave(C); return this.signingDay();
+      }
+    };
+  },
   // ---------------- signing day ----------------
   signingDay() {
     const C = this.C; C.phase = 'signing';
     let offers = SCHOOLS.filter((s) => C.recruit.schools[s.abbr].offered).sort((a, b) => (b.abbr === C.recruit.committed) - (a.abbr === C.recruit.committed) || b.p - a.p || C.recruit.schools[b.abbr].interest - C.recruit.schools[a.abbr].interest);
     let walk = false;
+    if (C.recruit.top3 && C.recruit.top3.length) offers = offers.filter((s) => C.recruit.top3.includes(s.abbr));
+    if (C.recruit.walkOnly) offers = [];
     if (!offers.length) { walk = true; offers = this.topSchools(4).map((x) => x.s); }
     const com = C.recruit.committed;
     const dream = walk ? [] : SCHOOLS.filter((s) => !C.recruit.schools[s.abbr].offered).sort((a, b) => b.p - a.p || C.recruit.schools[b.abbr].interest - C.recruit.schools[a.abbr].interest).slice(0, 4);

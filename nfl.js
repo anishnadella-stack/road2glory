@@ -503,7 +503,7 @@ const NFL = {
   },
   processWeek(grade, bye) {
     const C = this.C, p = C.plan, L = C.life, lines = [], pr = C.pro;
-    const sp = Math.round(p.train * 0.4 + p.film * 0.12) + (pr.perks.gym ? 2 : 0) + (pr.perks.analytics ? 1 : 0); C.player.sp += sp;
+    const sp = Math.round(p.train * 0.28 + p.film * 0.08) + (pr.perks.gym ? 1 : 0) + (pr.perks.analytics ? 1 : 0); C.player.sp += sp;
     if (pr.perks.jet) L.energy += 5;
     L.energy += -p.train * 1.1 - 9 + p.rest * 3.5 + p.family * 2.5 + (bye ? 14 : 8);
     L.brand += p.brand * 0.6 - 1.4; pr.chem = U.clamp((pr.chem || 50) + (p.team - 3) * 1.1, 0, 100);
@@ -540,7 +540,7 @@ const NFL = {
     if (win) s.w++; else s.l++;
     g.res = { w: win, us: M.score.us, them: M.score.them, grade };
     C.stats.games.push({ label: g.label, opp: g.o, w: win, us: M.score.us, them: M.score.them, st: M.stats, grade, sim: !!M.simmed });
-    const sp = played ? Math.round(grade / 18) + (win ? 1 : 0) : 1; C.player.sp += sp;
+    const sp = played ? Math.round(grade / 26) + (win && grade >= 75 ? 1 : 0) : 0; C.player.sp += sp;
     const oldDepth = pr.depth;
     let note = '';
     if (g.t === 'reg') { const h = g.home || g.neutral ? me.abbr : g.o; const mine = g.home || g.neutral ? { h: M.score.us, a: M.score.them } : { h: M.score.them, a: M.score.us }; this.simWeek(C, g.week - 1, mine); }
@@ -620,17 +620,37 @@ const NFL = {
     return this.nextPlayoff(C, po.round === 3 ? 'ON TO THE SUPER BOWL!' : 'Advancing to the ' + (po.round === 2 ? conf + ' Championship' : this.ROUNDS[po.round]) + '!');
   },
 
+  // award score: 1.0 = a typical Player-of-the-Year season at the position, scaled to a 17-game season
+  awardScore(C, st, gs) {
+    const n = (k) => (st[k] || 0) * 17 / Math.max(gs, 9), pos = C.player.pos;
+    let v;
+    if (pos === 'QB') v = Math.max(n('passYds') / 4800, n('passTD') / 44) * 0.75 + Math.min(n('passYds') / 4800, n('passTD') / 44) * 0.25 + n('rushYds') / 6000 + n('rushTD') / 60 - n('int') / 120;
+    else if (pos === 'HB') v = (n('rushYds') + n('recYds')) / 2100 + (n('rushTD') + n('recTD')) / 90;
+    else if (pos === 'WR' || pos === 'TE') v = n('recYds') / 2000 + n('recTD') / 100 + n('rec') / 1500;
+    else if (pos === 'DE') v = n('sacks') / 20 + n('tfl') / 150 + n('ff') / 30;
+    else if (pos === 'LB') v = n('tackles') / 170 + n('sacks') / 40 + n('ints') / 15 + n('tfl') / 100;
+    else if (pos === 'CB') v = n('ints') / 8 + n('pd') / 30;
+    else if (pos === 'K') v = (n('fgMade') / Math.max(1, n('fgAtt'))) * 0.7;
+    else v = 0;
+    return { v: Math.max(0, v) };
+  },
   // ================= SEASON END: NFL HONORS =================
   finishSeason(C) {
     const s = C.season, pr = C.pro, y = s.year, avg = s.gradeAvg, gs = s.gs, pos = C.player.pos, A = [], st = C.stats.season, defense = ['DE', 'LB', 'CB'].includes(pos);
     if (s.champion) { A.push(`Super Bowl champion (${y} season)`); pr.rings++; }
     if (gs >= 9) {
-      if (avg >= 80 || (avg >= 77 && C.life.brand >= 60)) { A.push(`${y} Pro Bowl`); pr.probowls++; }
-      if (avg >= 88) { A.push(`${y} First-Team All-Pro`); pr.allpro1++; } else if (avg >= 84) { A.push(`${y} Second-Team All-Pro`); pr.allpro2++; }
-      if (pos === 'QB' && avg >= 90 && s.w >= 12 && U.chance(0.55)) { A.push(`${y} AP Most Valuable Player`); pr.mvps++; }
-      else if (!defense && avg >= 89 && U.chance(0.45)) A.push(`${y} AP Offensive Player of the Year`);
-      if (defense && avg >= 89 && U.chance(0.5)) A.push(`${y} AP Defensive Player of the Year`);
-      if (pr.exp === 0 && avg >= 78 && U.chance(0.35 + (avg - 78) * 0.06)) A.push(`${y} AP ${defense ? 'Defensive' : 'Offensive'} Rookie of the Year`);
+      // Stat-driven honors, benchmarked to real seasons (17 games): e.g. OPOY Barkley 2,005 rush yds (2024),
+      // Jefferson 1,809 rec yds (2022), Kupp 1,947 (2021), Smith-Njigba WR (2025); DPOY Garrett 23 sacks (2025);
+      // MVP Stafford 4,707 yds / 46 TD (2025); OROY McMillan WR (2025), rookie record 1,486 rec yds (Nacua 2023).
+      const sc = this.awardScore(C, st, gs), rook = pr.exp === 0, g = (avg - 80) * 0.006, noise = () => U.rand(0.94, 1.06);
+      if (sc.v * noise() + g >= 0.62 || (sc.v >= 0.55 && C.life.brand >= 65)) { A.push(`${y} Pro Bowl`); pr.probowls++; }
+      if (sc.v * noise() + g >= 0.86) { A.push(`${y} First-Team All-Pro`); pr.allpro1++; } else if (sc.v * noise() + g >= 0.74) { A.push(`${y} Second-Team All-Pro`); pr.allpro2++; }
+      const mvp = pos === 'QB' ? sc.v + (s.w - 11) * 0.03 >= 1.0 * noise() : sc.v >= 1.3 && s.w >= 12 && U.chance(0.35);
+      if (mvp) { A.push(`${y} AP Most Valuable Player`); pr.mvps++; }
+      if (!defense && sc.v * noise() + g >= 0.97 && !(mvp && pos === 'QB' && U.chance(0.5))) A.push(`${y} AP Offensive Player of the Year`);
+      if (defense && sc.v * noise() + g >= 0.97) A.push(`${y} AP Defensive Player of the Year`);
+      // the rookie bar is lower: ~1,100 yds receiving/rushing or ~3,500 & 25 TD passing usually wins it
+      if (rook && sc.v * noise() + g >= 0.6) A.push(`${y} AP ${defense ? 'Defensive' : 'Offensive'} Rookie of the Year`);
     }
     if (pr.perks.found && C.life.brand >= 55) { A.push(`${y} Walter Payton Man of the Year nominee (${this.team(C).name})`); if (U.chance(0.12)) A.push(`${y} Walter Payton NFL Man of the Year`); }
     pr.awards.push(...A); s.newAwards = A;
@@ -647,6 +667,7 @@ const NFL = {
   // ================= OFFSEASON =================
   offseason() {
     const C = this.C, pr = C.pro, s = C.season, P = C.player;
+    if ((s.newAwards || []).length && !s.awShown) { s.awShown = true; const T0 = this.team(C); return AWARDS.show(s.newAwards, P.first + ' ' + P.last + ' · ' + T0.name, T0.c1, () => this.offseason()); }
     if (!pr.off) pr.off = this.develop(C);
     const O = pr.off, k = pr.contract, T = this.team(C);
     const ovr = CAREER.ovr(C);

@@ -277,3 +277,26 @@ em.up{color:var(--ok);font-style:normal}em.dn{color:var(--bad);font-style:normal
 .ss-row.three{grid-template-columns:1fr 1fr 1fr}
 .lift-res{font-family:var(--disp);font-size:18px;color:#3ddc84}
 .attr .up.lift{opacity:.6;cursor:default}
+/* ---- awards ceremony ---- */
+.aw-ov{position:fixed;inset:0;z-index:9000;background:radial-gradient(ellipse at 50% 30%,#1b2440 0%,#05070d 70%);display:flex;align-items:center;justify-content:center;cursor:pointer;animation:awIn .4s ease;overflow:hidden}
+.aw-ov.out{opacity:0;transition:opacity .35s}
+.aw-cf{position:absolute;inset:0;pointer-events:none}
+.aw-spot{position:absolute;left:50%;top:-10%;width:70vmin;height:120vmin;transform:translateX(-50%);background:linear-gradient(180deg,rgba(255,240,190,.28),rgba(255,240,190,0) 80%);clip-path:polygon(42% 0,58% 0,100% 100%,0 100%);animation:awSpot 3s ease-in-out infinite alternate}
+.aw-stage{position:relative;text-align:center}
+.aw-card{animation:awCard .7s cubic-bezier(.2,1.4,.4,1)}
+.aw-yr{font:700 18px Oswald,Impact,sans-serif;letter-spacing:.4em;color:var(--c1);opacity:.9}
+.aw-tro{font-size:120px;line-height:1.1;filter:drop-shadow(0 0 30px rgba(255,210,63,.6));animation:awRise 1s cubic-bezier(.2,1.2,.4,1),awGlow 2s ease-in-out .9s infinite alternate}
+.aw-card.big .aw-tro{font-size:170px}
+.aw-name{font:800 clamp(28px,5vw,56px)/1.05 Oswald,Impact,sans-serif;color:#fff;text-transform:uppercase;letter-spacing:.02em;margin:8px 20px 6px;text-shadow:0 4px 0 rgba(0,0,0,.5)}
+.aw-card.big .aw-name{background:linear-gradient(180deg,#fff6c9,#ffd23f 55%,#c98a12);-webkit-background-clip:text;background-clip:text;color:transparent}
+.aw-who{font:600 18px Oswald,sans-serif;color:#cfd6e6;letter-spacing:.15em;text-transform:uppercase;animation:awFade 1s .5s both}
+.aw-n{margin-top:18px;font:600 12px Oswald,sans-serif;color:#6f7a95;letter-spacing:.3em}
+.aw-skip{position:absolute;bottom:22px;width:100%;text-align:center;font:600 12px Oswald,sans-serif;letter-spacing:.3em;color:#6f7a95}
+@keyframes awIn{from{opacity:0}}
+@keyframes awCard{from{transform:scale(.6);opacity:0}}
+@keyframes awRise{from{transform:translateY(120px) scale(.4);opacity:0}}
+@keyframes awGlow{to{filter:drop-shadow(0 0 55px rgba(255,210,63,.95))}}
+@keyframes awFade{from{opacity:0;transform:translateY(10px)}}
+@keyframes awSpot{from{transform:translateX(-52%) rotate(-3deg)}to{transform:translateX(-48%) rotate(3deg)}}
+.hat.sel{outline:3px solid #ffd23f;transform:translateY(-4px)}
+.hat .t3n{display:block;margin-top:4px;font:800 11px Oswald,sans-serif;color:#ffd23f;letter-spacing:.2em;font-style:normal}

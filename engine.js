@@ -210,6 +210,8 @@ function steer(p, dx, dy, sprint, dt) {
   if (p.turbo && sprint) cap *= 1.07; // turbo burst for ball carriers (costs extra stamina)
   if (p.stun > 0) cap *= 0.2;
   const W = steer.W; if (W) cap *= W.spd;
+  const Y = steer.Y; // after a catch: pursuit closes fast unless the catcher has built up a long sprint
+  if (Y) { if (p === Y.car) cap *= Y.gather; else if (p.team !== Y.car.team) cap *= 1 + Y.boost; }
   const [ux, uy] = U.unit(dx, dy);
   const tvx = ux * cap, tvy = uy * cap;
   let ax = tvx - p.vx, ay = tvy - p.vy;
@@ -272,6 +274,15 @@ function switchDefender(S, p) {
 }
 function stepPlay(S, dt, inp) {
   S.t += dt; S._inp = inp; steer.W = S.setup.weather || null;
+  steer.Y = null;
+  if (S.yac && S.carrier === S.caught && S.carrier) {
+    const Yc = S.yac, car = S.carrier, since = S.t - Yc.t, sp = Math.hypot(car.vx, car.vy);
+    // only a sustained full-speed run (≈2s+) earns separation; a sprint right off the catch doesn't
+    if (sp > car.maxSpd * 0.86 && car.stamina > 0.1) Yc.run += dt; else Yc.run = Math.max(0, Yc.run - dt * 2.5);
+    const earned = U.clamp((Yc.run - 1.8) / 2.4, 0, 1) * 0.8, gain = car.x - Yc.x;
+    const base = 0.27 * (S.diff.pd || 1) + (gain > 12 ? 0.06 : 0);
+    steer.Y = { car, gather: since < 0.6 ? 0.72 : 1, boost: since < 0.25 ? 0 : base * (1 - earned) };
+  }
   if (S.phase === 'pre') { preSnap(S, dt, inp); return; }
   if (S.phase === 'dead') {
     S.deadT += dt;
@@ -1024,6 +1035,7 @@ function tackles(S, dt) {
     if (hasAb(c, 'escape') && c.slot === 'QB' && !S.thrown) p -= 0.12;
     if (c.isUser && c.slot === 'QB' && !S.thrown) p -= c.x < S.los ? 0.1 : 0.12; // user QBs are slippery runners (arcade-friendly)
     if (c.turbo) p -= 0.03;
+    if (S.yac && c === S.caught) p += 0.07; // receivers in traffic go down: YAC is earned, not given
     if (c.isUser) p += 0.12 * (1 - c.stamina); // gassed players go down easier
     p = U.clamp(p, 0.06, 0.97);
     if (U.chance(p)) {
@@ -1311,7 +1323,7 @@ function catchCheck(S) {
       pc = U.clamp(pc - pen, 0.05, cd > 3 ? 0.985 : 0.97);
       if (cd > 2.6 && b.z < 2.6) pc = Math.max(pc, 0.96 - (S.setup.weather ? S.setup.weather.catchPen : 0)); // wide open: routine catch
       if (U.chance(pc)) {
-        b.st = 'held'; b.holder = c.p; S.carrier = c.p; S.caught = c.p; S.catchType = c.act; S.catchContest = contest;
+        b.st = 'held'; b.holder = c.p; S.carrier = c.p; S.caught = c.p; S.catchType = c.act; S.catchContest = contest; S.yac = { t: S.t, x: c.p.x, run: 0 };
         if (c.act === 'poss') { c.p.vx *= 0.35; c.p.vy *= 0.35; }
         else if (c.act === 'aggr') { c.p.vx *= 0.6; c.p.vy *= 0.6; }
         sfx(S, 'catch', { v: 0.7 }); S.msgs.push(contest > 0.4 ? 'CONTESTED CATCH!' : 'CAUGHT'); return;

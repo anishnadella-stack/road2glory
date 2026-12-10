@@ -97,3 +97,11 @@ Use the `RoadToGlory_v7_github` folder. Everything is at the top level (no subfo
 After your 3rd college season you can declare. You'll see a projected round and pick range, your position rank in the class, and an estimated 4-year rookie deal, signing bonus and guaranteed share, plus how your stock might move if you return. You can return for a senior season and a 5th year (redshirt or a one-time 5-in-5 waiver).
 
 Stage 3 continues from your saved Stage 1 career in the next builds.
+
+## v13
+- Stat-based awards (NFL + college) benchmarked to real seasons; award ceremony animation
+- Harder YAC (defenders close fast unless you hold a long sprint), slower skill-point income, age-based development curve (peak near your position's prime)
+- Top-3 list one week before signing day (or skip to walk on)
+- All difficulties tougher; REPS drills tougher; A/D must alternate (same key or both = stumble)
+- Skill upgrade button fixed
+- 1v1 online: connection status, clearer errors, and automatic relay mode through Firestore when a direct connection is blocked

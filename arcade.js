@@ -9,7 +9,7 @@ const ARCADE = {
   // position drills for extra reps
   REPS: {
     QB: { title: 'ACCURACY TARGETS', sub: 'Stop the needle in the target window. The window shrinks every throw.', type: 'timing', rounds: 7, label: 'THROW' },
-    HB: { title: 'CONE & MOVES DRILL', sub: 'Hit the move the coach calls: Q/E juke, R spin, F stiff arm, T truck.', type: 'sequence', keys: ['KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyT'], n: 14, win: 1.0 },
+    HB: { title: 'CONE & MOVES DRILL', sub: 'Hit the move the coach calls: ← → juke, ↑ truck, R spin, F stiff arm.', type: 'sequence', anim: 'cone', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'KeyR', 'KeyF'], n: 14, win: 1.0 },
     WR: { title: 'THE GAUNTLET', sub: 'Balls come from both sides. Press the catch button shown (J/K/L) as each ball hits the circle.', type: 'catch', n: 12, keys: ['KeyJ', 'KeyK', 'KeyL'] },
     DE: { title: 'BAG DRILL', sub: 'Get off the ball and work your hands: Q finesse, E power, arrows to shed.', type: 'sequence', keys: ['KeyQ', 'KeyE', 'ArrowLeft', 'ArrowRight'], n: 16, win: 0.85 },
     LB: { title: 'READ & REACT', sub: 'Key the guard and fill the gap the coach points to (arrows).', type: 'sequence', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'], n: 16, win: 0.9 },
@@ -20,10 +20,11 @@ const ARCADE = {
   run(def, color, done) {
     const el = document.getElementById('modal');
     el.innerHTML = `<div class="mbox arcade"><div class="arc-head"><div><div class="kicker">${U.esc(def.kicker || 'DRILL')}</div><h2>${U.esc(def.title)}</h2></div><div class="arc-score" id="arcScore"></div></div>
-      <p class="dim">${U.esc(def.sub)}</p><canvas id="arcCv" width="720" height="300"></canvas><div class="arc-foot" id="arcFoot">Get ready…</div></div>`;
+      <p class="dim">${U.esc(def.sub)}</p>${def.anim ? '<canvas id="arcAnim" width="720" height="230"></canvas>' : ''}<canvas id="arcCv" width="720" height="${def.anim ? 260 : 300}"></canvas><div class="arc-foot" id="arcFoot">Get ready…</div></div>`;
     el.classList.remove('hidden'); el.onclick = null;
     const cv = el.querySelector('#arcCv'), g = cv.getContext('2d'), foot = el.querySelector('#arcFoot'), sc = el.querySelector('#arcScore');
-    const st = { t: -2.2, keys: [], over: false, pts: 0, max: 0, log: [] };
+    const st = { t: -2.2, keys: [], over: false, pts: 0, max: 0, log: [], prog: 0, rate: 0, reps: 0, hitT: -9, hitQ: 0, hitOK: true, dir: null };
+    const ac = def.anim ? el.querySelector('#arcAnim').getContext('2d') : null;
     const onKey = (e) => { if (st.over) return; if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (!e.repeat) st.keys.push(e.code); };
     addEventListener('keydown', onKey);
     const T = this['t_' + def.type](def, st);
@@ -36,6 +37,7 @@ const ARCADE = {
       if (st.t < 0) { st.keys.length = 0; g.fillStyle = '#ffd23f'; g.font = '800 70px Oswald, Impact'; g.textAlign = 'center'; g.fillText(Math.ceil(-st.t), 360, 170); foot.textContent = 'Get ready…'; }
       else T.step(dt, g, foot);
       sc.textContent = T.hud ? T.hud() : '';
+      if (ac) ARCADE.scene(def.anim, ac, st, color || '#4f2683', def);
       st.keys.length = 0;
       if (st.over) {
         removeEventListener('keydown', onKey); cancelAnimationFrame(raf);
@@ -48,6 +50,90 @@ const ARCADE = {
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
+  },
+  // =============== animated combine scenes (drawn above the drill) ===============
+  // A side-view athlete built from joints; each drill drives the pose from the drill's own state.
+  fig(g, x, y, s, P, col) {
+    // P: lean (torso angle from vertical), hipL/kneeL/hipR/kneeR, shL/elL/shR/elR (radians; 0 = straight down), head tilt
+    const skin = '#8d5a3b', shorts = '#1b2233', L = (a, len, x0, y0) => [x0 + Math.sin(a) * len * s, y0 + Math.cos(a) * len * s];
+    const hip = [x, y], sh = [x + Math.sin(P.lean) * 26 * s, y - Math.cos(P.lean) * 26 * s];
+    const limb = (from, a1, l1, a2, l2, w, c) => { const j = L(a1, l1, from[0], from[1]), e = L(a1 + a2, l2, j[0], j[1]); g.strokeStyle = c; g.lineWidth = w * s; g.lineCap = 'round'; g.beginPath(); g.moveTo(from[0], from[1]); g.lineTo(j[0], j[1]); g.lineTo(e[0], e[1]); g.stroke(); return e; };
+    // far limbs darker
+    limb(hip, P.hipR, 18, P.kneeR, 18, 7, '#5c3a26'); limb(sh, P.shR, 13, P.elR, 13, 5.5, '#5c3a26');
+    g.strokeStyle = col; g.lineWidth = 12 * s; g.lineCap = 'round'; g.beginPath(); g.moveTo(hip[0], hip[1]); g.lineTo(sh[0], sh[1]); g.stroke();
+    g.fillStyle = shorts; g.beginPath(); g.arc(hip[0], hip[1], 7 * s, 0, 6.283); g.fill();
+    limb(hip, P.hipL, 18, P.kneeL, 18, 7.5, skin); limb(sh, P.shL, 13, P.elL, 13, 6, skin);
+    const hd = [sh[0] + Math.sin(P.lean + (P.head || 0)) * 9 * s, sh[1] - Math.cos(P.lean + (P.head || 0)) * 9 * s];
+    g.fillStyle = skin; g.beginPath(); g.arc(hd[0], hd[1], 6.5 * s, 0, 6.283); g.fill();
+    return { sh, hip, hd };
+  },
+  runPose(ph, lean) { const a = Math.sin(ph), b = Math.sin(ph + Math.PI); return { lean, hipL: -0.9 * a, kneeL: 0.25 + 1.3 * Math.max(0, Math.sin(ph - 1.2)), hipR: -0.9 * b, kneeR: 0.25 + 1.3 * Math.max(0, Math.sin(ph + Math.PI - 1.2)), shL: 1.0 * b, elL: -1.4, shR: 1.0 * a, elR: -1.4 }; },
+  scene(kind, g, st, col, def) {
+    const W = 720, H = 230, t = Math.max(0, st.t), since = st.t - st.hitT;
+    g.clearRect(0, 0, W, H);
+    const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#0e1730'); sky.addColorStop(1, '#16223e'); g.fillStyle = sky; g.fillRect(0, 0, W, H);
+    // indoor stadium lights + banner
+    for (let i = 0; i < 6; i++) { g.fillStyle = 'rgba(255,240,200,.07)'; g.beginPath(); g.moveTo(60 + i * 120, 0); g.lineTo(20 + i * 120, 170); g.lineTo(110 + i * 120, 170); g.fill(); }
+    g.fillStyle = 'rgba(255,255,255,.06)'; g.font = '800 26px Oswald, Impact'; g.textAlign = 'center'; g.fillText('NFL SCOUTING COMBINE', W / 2, 34);
+    const turf = (y) => { g.fillStyle = '#2f6b3a'; g.fillRect(0, y, W, H - y); g.fillStyle = 'rgba(255,255,255,.05)'; for (let i = 0; i < 12; i++) g.fillRect(i * 60, y, 30, H - y); };
+    if (kind === 'forty') {
+      turf(175); const x = 40 + U.clamp(st.prog, 0, 1) * 600, ph = (st.tt || 0) * (6 + (st.rate || 0) * 1.1);
+      g.strokeStyle = '#fff'; g.lineWidth = 3; for (const yd of [0, 10, 20, 40]) { const lx = 40 + yd / 40 * 600 * 0.98; g.beginPath(); g.moveTo(lx, 175); g.lineTo(lx - 14, 230); g.stroke(); g.fillStyle = '#fff'; g.font = '700 14px Oswald'; g.fillText(yd ? yd + '' : 'START', lx, 168); }
+      g.fillStyle = '#ffd23f'; g.fillRect(628, 120, 6, 56);
+      if (st.t < 0) this.fig(g, 46, 150, 1.5, { lean: 1.25, hipL: -1.5, kneeL: 2.2, hipR: -0.2, kneeR: 1.6, shL: 0.1, elL: 0, shR: 0.1, elR: 0 }, col); // three-point stance
+      else { const p = this.runPose(ph, st.prog < 0.25 ? 0.65 - st.prog : 0.35); this.fig(g, x, 175 - 50 - Math.abs(Math.sin(ph)) * 5, 1.5, p, col); }
+      g.fillStyle = '#fff'; g.font = '800 30px Oswald, Impact'; g.textAlign = 'right'; g.fillText(((st.tt || 0) * (4.4 / (st.dur || 3.2)) * (st.prog >= 0.98 ? 1 : 1)).toFixed(2), W - 20, 70);
+    } else if (kind === 'bench') {
+      g.fillStyle = '#20283a'; g.fillRect(0, 175, W, 55);
+      const bx = 360, by = 150; g.fillStyle = '#3b3f4a'; g.fillRect(bx - 150, by, 260, 16); g.fillRect(bx - 120, by + 16, 10, 40); g.fillRect(bx + 80, by + 16, 10, 40); // bench
+      g.fillStyle = '#555c6b'; g.fillRect(bx - 60, by - 92, 8, 108); // rack upright
+      // bar height: 1 = locked out, 0 = chest
+      const rep = since < 0.9 && st.hitOK ? Math.abs(Math.cos(since / 0.9 * Math.PI)) : since < 1.6 && !st.hitOK ? 0.25 + Math.sin(since * 30) * 0.03 : 1, h = st.t < 0 ? 1 : rep;
+      const shX = bx - 40, shY = by - 6, barY = shY - 22 - 26 * h, handX = shX + 4;
+      // lifter lying down (torso horizontal)
+      g.fillStyle = '#8d5a3b'; g.beginPath(); g.arc(shX - 22, shY - 2, 9, 0, 6.283); g.fill();
+      g.strokeStyle = col; g.lineWidth = 16; g.lineCap = 'round'; g.beginPath(); g.moveTo(shX - 8, shY); g.lineTo(shX + 62, shY); g.stroke();
+      g.strokeStyle = '#8d5a3b'; g.lineWidth = 8; g.beginPath(); g.moveTo(shX + 62, shY + 4); g.lineTo(shX + 92, shY - 14); g.lineTo(shX + 104, shY + 40); g.stroke(); // legs
+      const elX = shX + 16 - h * 10, elY = (shY + barY) / 2 + 4; g.lineWidth = 7; g.beginPath(); g.moveTo(shX, shY - 4); g.lineTo(elX, elY); g.lineTo(handX, barY + 2); g.stroke();
+      g.fillStyle = '#c9ced8'; g.fillRect(handX - 150, barY - 2, 300, 5); g.fillStyle = '#d23b3b'; for (const sx of [-1, 1]) { g.fillRect(handX + sx * 120 - 6, barY - 26, 12, 52); g.fillRect(handX + sx * 136 - 5, barY - 20, 10, 40); }
+      g.fillStyle = '#fff'; g.font = '800 34px Oswald, Impact'; g.textAlign = 'right'; g.fillText((st.reps || 0) + (st.reps === 1 ? ' REP' : ' REPS'), W - 24, 70);
+      if (since < 0.6) { g.fillStyle = st.hitOK ? '#3ddc84' : '#ff4d6d'; g.font = '800 22px Oswald'; g.textAlign = 'center'; g.fillText(st.hitOK ? (st.hitQ > 0.85 ? 'EASY!' : 'UP!') : 'GRIND…', handX, barY - 36); }
+    } else if (kind === 'vert' || kind === 'broad') {
+      turf(178); const q = st.hitQ, air = since < 1.0 && st.reps > 0, f = U.clamp(since / 0.85, 0, 1);
+      if (kind === 'vert') {
+        const px = 360; g.fillStyle = '#9aa3b5'; g.fillRect(px + 40, 20, 6, 160); // Vertec pole
+        const reach = air ? 4 * f * (1 - f) * (40 + q * 70) : 0;
+        for (let i = 0; i < 14; i++) { const vy = 40 + i * 7, hitV = st.reps > 0 && vy > 150 - (40 + st.hitQ * 70) - 30; g.fillStyle = i % 5 === 0 ? '#ff4d6d' : i % 5 === 2 ? '#1fb6ff' : '#ffd23f'; g.save(); g.translate(px + 43, vy); if (hitV && since > 0.4) g.rotate(-1.2); g.fillRect(-46, -2, 46, 4); g.restore(); }
+        const crouch = !air && since < 1.4 ? 0 : 0, pre = st.t > 0 && !air ? 0.3 + 0.3 * Math.sin(st.t * 3) : 0;
+        const pose = air ? { lean: 0.05, hipL: 0.1, kneeL: 0.15, hipR: 0.15, kneeR: 0.3, shL: 3.0, elL: 0.1, shR: 2.6, elR: 0.3 } : { lean: 0.35 * pre, hipL: -0.6 * pre, kneeL: 1.1 * pre, hipR: -0.5 * pre, kneeR: 1.0 * pre, shL: 0.6 * pre, elL: -0.3, shR: 0.5 * pre, elR: -0.3 };
+        this.fig(g, px - 40, 178 - 52 + pre * 14 - reach, 1.5, pose, col);
+        if (st.reps) { g.fillStyle = '#fff'; g.font = '800 30px Oswald, Impact'; g.textAlign = 'right'; g.fillText((28 + st.hitQ * 15).toFixed(1) + '"', W - 24, 70); }
+      } else {
+        const x0 = 140, dist = 120 + q * 330, px = air ? x0 + dist * f : st.reps ? x0 + 120 + q * 330 : x0, py = air ? -4 * f * (1 - f) * 70 : 0;
+        g.strokeStyle = '#fff'; g.setLineDash([6, 6]); g.beginPath(); g.moveTo(x0, 182); g.lineTo(W - 40, 182); g.stroke(); g.setLineDash([]);
+        for (let i = 0; i <= 10; i++) { g.fillStyle = '#fff'; g.font = '600 11px Oswald'; g.textAlign = 'center'; g.fillText(i + 'ft', x0 + i * 52, 200); }
+        const swing = st.t > 0 && !air && !st.reps ? Math.sin(st.t * 3) : 0;
+        const pose = air ? { lean: 0.6 - f * 0.8, hipL: -1.2 * (1 - f) - 0.6, kneeL: 1.4 * (1 - f), hipR: -1.0 * (1 - f) - 0.6, kneeR: 1.2 * (1 - f), shL: -2.2 + f * 1.2, elL: 0, shR: -2.0 + f * 1.2, elR: 0 }
+          : st.reps ? { lean: 0.5, hipL: -1.4, kneeL: 1.8, hipR: -1.3, kneeR: 1.7, shL: -0.6, elL: 0, shR: -0.5, elR: 0 } : { lean: 0.3 + 0.3 * Math.max(0, swing), hipL: -0.6 * Math.max(0, swing), kneeL: 1.0 * Math.max(0, swing), hipR: -0.6 * Math.max(0, swing), kneeR: 1.0 * Math.max(0, swing), shL: 1.6 * swing, elL: 0, shR: 1.6 * swing, elR: 0 };
+        this.fig(g, px, 178 - 50 + (st.reps && !air ? 18 : 0) + py, 1.5, pose, col);
+        if (st.reps && !air) { g.fillStyle = '#ffd23f'; g.fillRect(px - 2, 176, 4, 12); g.fillStyle = '#fff'; g.font = '800 30px Oswald, Impact'; g.textAlign = 'right'; const inch = Math.round(98 + q * 44); g.fillText(Math.floor(inch / 12) + "' " + (inch % 12) + '"', W - 24, 70); }
+      }
+    } else if (kind === 'cone') {
+      // top-down: the L-shaped 3-cone path
+      g.fillStyle = '#2f6b3a'; g.fillRect(0, 50, W, H - 50);
+      const C1 = [180, 190], C2 = [400, 190], C3 = [400, 90], path = [C1, C2, C1, C2, [C3[0] + 30, C3[1] + 20], [C3[0] - 10, C3[1] - 25], [C3[0] - 40, C3[1] + 10], C2, C1];
+      for (const c of [C1, C2, C3]) { g.fillStyle = '#ff7a1a'; g.beginPath(); g.moveTo(c[0], c[1] - 12); g.lineTo(c[0] - 9, c[1] + 8); g.lineTo(c[0] + 9, c[1] + 8); g.fill(); }
+      const n = st.n || def.n || 10, prog = U.clamp(((st.reps || 0) + (since < 0.35 && st.hitOK ? since / 0.35 - 1 : 0)) / n, 0, 1) * (path.length - 1);
+      const i = Math.min(path.length - 2, Math.floor(prog)), fr = prog - i, a = path[i], b = path[i + 1];
+      const x = a[0] + (b[0] - a[0]) * fr, y = a[1] + (b[1] - a[1]) * fr, ang = Math.atan2(b[1] - a[1], b[0] - a[0]), ph = st.t * 14;
+      g.strokeStyle = 'rgba(255,255,255,.25)'; g.lineWidth = 2; g.setLineDash([4, 6]); g.beginPath(); path.forEach((p, k) => (k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke(); g.setLineDash([]);
+      g.save(); g.translate(x, y); g.rotate(ang + (since < 0.3 && !st.hitOK ? Math.sin(since * 40) * 0.5 : 0));
+      g.fillStyle = '#8d5a3b'; g.fillRect(-4 + Math.sin(ph) * 6, -9, 8, 5); g.fillRect(-4 - Math.sin(ph) * 6, 4, 8, 5); // feet
+      g.fillStyle = col; g.beginPath(); g.ellipse(0, 0, 8, 14, 0, 0, 6.283); g.fill();
+      g.fillStyle = '#8d5a3b'; g.beginPath(); g.arc(2, 0, 6.5, 0, 6.283); g.fill(); g.restore();
+      if (since < 0.5 && !st.hitOK) { g.fillStyle = '#ff4d6d'; g.font = '800 22px Oswald'; g.textAlign = 'center'; g.fillText('SLIPPED', x, y - 24); }
+      g.fillStyle = '#fff'; g.font = '800 30px Oswald, Impact'; g.textAlign = 'right'; g.fillText((t * 0.75).toFixed(2) + 's', W - 24, 90);
+    }
   },
   // stop the needle in the window
   t_timing(def, st) {
@@ -69,7 +155,7 @@ const ARCADE = {
         for (let i = 0; i < rounds; i++) { g.fillStyle = i < hits.length ? (hits[i] > 0.75 ? '#ffd23f' : hits[i] > 0.3 ? '#3ddc84' : '#ff4d6d') : '#2b3b62'; g.beginPath(); g.arc(360 - (rounds - 1) * 14 + i * 28, 230, 9, 0, 6.283); g.fill(); }
         if (st.keys.includes('Space')) {
           const c = zone.a + zone.w / 2, d = Math.abs(x - c) / (zone.w / 2); const q = d <= 1 ? 1 - d * 0.65 : Math.max(0, 0.25 - (d - 1) * 0.3);
-          hits.push(q); flashT = 0.7; flashTxt = q > 0.85 ? 'PERFECT' : q > 0.5 ? 'GOOD' : q > 0.3 ? 'OK' : 'MISS';
+          hits.push(q); st.hitT = st.t; st.hitQ = q; st.reps = hits.length; st.hitOK = q > 0.3; flashT = 0.7; flashTxt = q > 0.85 ? 'PERFECT' : q > 0.5 ? 'GOOD' : q > 0.3 ? 'OK' : 'MISS';
           r++; if (r >= rounds) st.over = true; else newZone(q > 0.85);
         }
       },
@@ -87,7 +173,7 @@ const ARCADE = {
         for (const k of st.keys) if (keys.includes(k) && k !== lastK) { taps++; lastK = k; }
         const rate = taps / Math.max(0.3, t); px = Math.min(1, px + dt * rate * 0.03);
         g.strokeStyle = '#e9f2e9'; g.lineWidth = 2; for (let i = 0; i <= 8; i++) { g.beginPath(); g.moveTo(60 + i * 75, 60); g.lineTo(60 + i * 75, 250); g.stroke(); }
-        const xx = 60 + U.clamp(t / dur, 0, 1) * 600 * (0.4 + Math.min(1, rate / 10) * 0.6);
+        const xx = 60 + U.clamp(t / dur, 0, 1) * 600 * (0.4 + Math.min(1, rate / 10) * 0.6); st.prog = (xx - 60) / 600; st.rate = rate; st.dur = dur; st.tt = t;
         g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(xx, 200, 16, 0, 6.283); g.fill();
         g.fillStyle = '#fff'; g.font = '700 22px Oswald, Impact'; g.textAlign = 'left'; g.fillText('Taps/sec ' + rate.toFixed(1), 60, 40);
         if (t >= dur) st.over = true;
@@ -111,7 +197,7 @@ const ARCADE = {
         g.fillStyle = '#ffd23f'; g.fillRect(300, 205, 120 * U.clamp(left / (def.win || 1), 0, 1), 8);
         const pressed = st.keys.find((k) => keys.includes(k));
         if (pressed || left <= 0) {
-          ok = pressed === cur; if (ok) { hits++; sumT += left; } flash = 0.2; i++;
+          ok = pressed === cur; if (ok) { hits++; sumT += left; } flash = 0.2; i++; st.hitT = st.t; st.hitOK = ok; st.reps = i; st.n = n; st.dir = cur;
           if (i >= n) st.over = true; else next();
         }
       },

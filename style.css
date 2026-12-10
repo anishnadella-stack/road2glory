@@ -267,3 +267,5 @@ em.up{color:var(--ok);font-style:normal}em.dn{color:var(--bad);font-style:normal
 .mp-fs b{display:block;font-family:var(--disp);font-size:24px}.mp-fs em{font-style:normal;font-family:var(--disp);font-size:56px}
 .mp-box{margin:0 auto 16px;border-collapse:collapse}.mp-box td,.mp-box th{padding:5px 18px}.mp-box th{font-weight:500;color:var(--dim);font-size:13px}.mp-box td{font-family:var(--disp);font-size:20px}
 .sb-abbr small{font-size:10px;color:#ffd36b;margin-left:4px}
+#arcAnim{display:block;width:100%;max-width:720px;border-radius:12px;margin:6px 0 8px;box-shadow:0 10px 30px -12px #000}
+.mbox.arcade{max-height:96vh;overflow:auto}

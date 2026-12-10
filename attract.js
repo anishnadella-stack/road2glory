@@ -7,8 +7,8 @@
 const ATTRACT = {
   on: false, S: null, wait: 0, los: 25, raf: 0,
   TEAMS: [
-    { c: ['#ffcb05', '#00274c'], ez: 'MICHIGAN' }, { c: ['#bb0000', '#666666'], ez: 'OHIO STATE' }, { c: ['#9e1b32', '#ffffff'], ez: 'ALABAMA' },
-    { c: ['#ba0c2f', '#000000'], ez: 'GEORGIA' }, { c: ['#0c2340', '#c99700'], ez: 'NOTRE DAME' }, { c: ['#4f2683', '#c5a253'], ez: 'CADETS' },
+    { c: ['#ffcb05', '#00274c'], ez: 'WOLVERINES', ab: 'MICH' }, { c: ['#bb0000', '#666666'], ez: 'BUCKEYES', ab: 'OSU' }, { c: ['#9e1b32', '#ffffff'], ez: 'CRIMSON TIDE', ab: 'BAMA' },
+    { c: ['#ba0c2f', '#000000'], ez: 'BULLDOGS', ab: 'UGA' }, { c: ['#0c2340', '#c99700'], ez: 'FIGHTING IRISH', ab: 'ND' }, { c: ['#4f2683', '#c5a253'], ez: 'CADETS', ab: 'CBC' },
   ],
   start() {
     if (this.on) return; if (typeof RN === 'undefined' || typeof createPlay === 'undefined') return;
@@ -18,8 +18,9 @@ const ATTRACT = {
     if (!this._rs) { this._rs = true; window.addEventListener('resize', () => this.on && this.size()); }
     const pick = () => this.TEAMS[U.randi(0, this.TEAMS.length - 1)];
     this.home = pick(); do { this.away = pick(); } while (this.away === this.home);
-    this.M = { weather: null, venue: { rows: 16, upper: 12, board: 2, press: true, fill: 0.96, light: true }, board: { l: 'HOME 21', r: 'AWAY 17', c: 'Q4 2:00' },
-      homeCol: this.home.c[0], homeCol2: this.home.c[1], awayCol: this.away.c[0], homeAbbr: 'HOME', ezCol: [this.home.c[0], this.home.c[0]], ezTxt: [this.home.ez, this.home.ez], level: 'college' };
+    this.M = { weather: null, venue: { rows: 16, upper: 12, board: 2, press: true, fill: 0.96, light: true }, board: null,
+      homeCol: this.home.c[0], homeCol2: this.home.c[1], awayCol: this.away.c[0], homeAbbr: this.home.ab, ezCol: [this.home.c[0], this.home.c[0]], ezTxt: [this.home.ez, this.home.ez], level: 'college' };
+    this.M.board = { l: this.away.ab + ' 17', r: this.home.ab + ' 21', c: 'Q4 2:00' };
     this.swap(() => { RN.crowdKey = null; if (RN.initAgents) RN.initAgents(this.M); RN.hype = 0.5; });
     this.on = true; this.los = U.randi(20, 45); this.next(); this.last = performance.now();
     const loop = (t) => {

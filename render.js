@@ -21,6 +21,17 @@ const RN = {
   },
   // follow focus with physical smoothing
   // camera system: QB cam pre-snap / in the pocket, run cam on ball carriers, ball cam on passes, kick cam, replay angles
+  // painted team crest (original design: octagon badge, inner diamond, monogram in the team's colours)
+  crest(cx, cy, R, M, maxD) {
+    const g = this.g, c = this.proj(cx, cy, 0); if (!c || c.d > maxD) return;
+    const poly = (r, n, rot) => { const pts = []; for (let i = 0; i < n; i++) { const a = rot + i / n * Math.PI * 2; pts.push(this.proj(this.clipX(cx + Math.cos(a) * r), cy + Math.sin(a) * r, 0)); } return pts; };
+    const c1 = M ? M.homeCol : '#4f2683', c2 = M ? M.homeCol2 : '#c5a253';
+    g.globalAlpha = 0.92; this.quad(poly(R, 8, Math.PI / 8), c2); this.quad(poly(R * 0.86, 8, Math.PI / 8), c1);
+    g.globalAlpha = 0.35; this.quad(poly(R * 0.62, 4, 0), c2); g.globalAlpha = 1;
+    const txt = M ? String(M.homeAbbr || '').slice(0, 4) : 'CBC', fs = (txt.length > 3 ? 2.1 : 2.7) * R / 6.2 * c.s;
+    g.font = `900 ${fs}px Oswald, Impact, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    g.lineWidth = Math.max(1, fs * 0.14); g.strokeStyle = 'rgba(0,0,0,.45)'; g.strokeText(txt, c.x, c.y); g.fillStyle = c2; g.fillText(txt, c.x, c.y);
+  },
   // the player this screen belongs to (1v1: each side sees its own guy)
   meOf(S) { return S.setup && S.setup.mp ? S.P.find((p) => p.isUser && p.ctl === (this.view || 'A')) || null : S.user; },
   follow(S, dt, snap) {
@@ -122,9 +133,17 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       g.fillText(String(x <= 50 ? x : 100 - x), p.x, p.y);
     }
     // midfield logo
-    const mp = this.proj(50, 0, 0); if (mp && mp.d < 80) { const pts = []; for (let i = 0; i < 28; i++) { const a = i / 28 * Math.PI * 2; pts.push(this.proj(this.clipX(50 + Math.cos(a) * 4.5), Math.sin(a) * 4.5, 0)); } g.globalAlpha = 0.8; this.quad(pts, M ? M.homeCol : '#4f2683'); g.globalAlpha = 1; g.fillStyle = M ? M.homeCol2 : '#c5a253'; g.font = `800 ${2.6 * mp.s}px Oswald, Impact, sans-serif`; g.fillText(M ? M.homeAbbr : 'CBC', mp.x, mp.y); }
-    // end zone text
-    for (const [ex, txt] of [[-5, M ? M.ezTxt[0] : 'CADETS'], [105, M ? M.ezTxt[1] : 'CADETS']]) { const p = this.proj(ex, 0, 0); if (p && p.d < 120) { g.fillStyle = 'rgba(255,255,255,0.6)'; g.font = `800 ${3 * p.s}px Oswald, Impact, sans-serif`; g.fillText(txt, p.x, p.y); } }
+    this.crest(50, 0, 6.2, M, 80);
+    // end zones: team-colour wash, the nickname in outlined block letters, and a crest either side
+    for (const [ex, txt] of [[-5, M ? M.ezTxt[0] : 'CADETS'], [105, M ? M.ezTxt[1] : 'CADETS']]) {
+      const p = this.proj(ex, 0, 0); if (!p || p.d > 120) continue;
+      const x0 = ex < 50 ? -10 : 100, x1 = ex < 50 ? 0 : 110, ez = [this.proj(this.clipX(x0), -PHY.HALFW, 0), this.proj(this.clipX(x1), -PHY.HALFW, 0), this.proj(this.clipX(x1), PHY.HALFW, 0), this.proj(this.clipX(x0), PHY.HALFW, 0)];
+      g.globalAlpha = 0.55; this.quad(ez, M ? M.homeCol : '#4f2683'); g.globalAlpha = 1;
+      const fs = 3.4 * p.s; g.font = `900 ${fs}px Oswald, Impact, sans-serif`; g.lineJoin = 'round';
+      g.lineWidth = Math.max(1, fs * 0.12); g.strokeStyle = M ? M.homeCol2 : '#c5a253'; g.strokeText(txt, p.x, p.y);
+      g.fillStyle = 'rgba(255,255,255,0.92)'; g.fillText(txt, p.x, p.y);
+      for (const sy of [-19, 19]) this.crest(ex, sy, 2.6, M, 110);
+    }
     // scrimmage & first down lines
     if (S.kind === 'scrimmage') {
       this.line3(S.los, -PHY.HALFW, 0.01, S.los, PHY.HALFW, 0.01, 'rgba(60,140,255,0.95)', 0.14);
@@ -584,7 +603,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       for (let i = 0; i < 10; i++) { const on = i < Math.round(v * 10) + (v > 0.6 ? Math.round(Math.sin(this.t * 12) * 0.6) : 0); g.fillStyle = on ? (i >= 8 ? '#ff4d6d' : i >= 6 ? '#ff9f1c' : '#ffd23f') : '#333'; g.fillRect(x + 8 + i * 17, y + 22, 14, 10); }
     }
     // stamina
-    if (RN.meOf(S) && S.kind === 'scrimmage' && !minimal) {
+    if (RN.meOf(S) && S.kind === 'scrimmage' && !minimal && !S.setup.attract) {
       g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(16, H - 108, 120, 8); g.fillStyle = '#3ddc84'; g.fillRect(16, H - 108, 120 * RN.meOf(S).stamina, 8);
       g.fillStyle = '#ccc'; g.font = '600 10px Oswald, sans-serif'; g.textAlign = 'left'; g.fillText('STAMINA', 16, H - 114);
     }

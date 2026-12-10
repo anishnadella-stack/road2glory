@@ -455,6 +455,9 @@ const MATCH = {
       desperate: (M.q === 2 || M.q >= 4) && M.clock <= 10 && (M.q < 4 || (M.score.us < M.score.them && M.score.them - M.score.us <= 8 && us) || (M.score.them < M.score.us && M.score.us - M.score.them <= 8 && !us)),
     };
     if (((this.C.pro && this.C.pro.perks && this.C.pro.perks.mind) || (this.C.perks && this.C.perks.cmind)) && s.pulse) s.pulse.v *= 0.6;
+    // record-pace governor: a QB on pace for an absurd TD season sees defenses built entirely around him
+    const gov = this.pos() === 'QB' && us ? CAREER.paceGov(this.C) : null;
+    if (gov && gov.f > 0) { s.diff = Object.assign({}, s.diff, { pd: (s.diff.pd || 1) * (1 + 0.35 * gov.f), ai: (s.diff.ai || 0) + 3 * gov.f }); s.keyed = Math.min(0.9, (s.keyed || 0) + 0.15 * gov.f); }
     if (kind !== 'scrimmage') { s.offR = M.ourR; s.defR = M.oppR; s.offCol = cbc; s.defCol = opp; s.userSide = 'O'; s.hashY = 0; s.offUni = this.uniFor(M.usCol, M.home); s.defUni = this.uniFor(M.oppCol, !M.home); }
     if (kind !== 'scrimmage') s.rosters = this.rostersFor(true);
     if (kind === 'pat') s.los = 97;

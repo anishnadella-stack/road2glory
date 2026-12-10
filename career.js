@@ -1,4 +1,5 @@
 'use strict';
+const PHYS_K = ['SPD', 'ACC', 'AGI', 'JMP', 'STA', 'STR'];
 // =====================================================================
 //  ROAD TO GLORY — STAGE 1: HIGH SCHOOL (CBC senior season → signing day → freshman move-in)
 // =====================================================================
@@ -15,19 +16,31 @@ const CAREER = {
   recruitScore(C) { return Math.round(0.4 * this.ovrScore(C) + 0.6 * C.tape); },
   starsFor(rs) { return rs >= 82 ? 5 : rs >= 68 ? 4 : rs >= 52 ? 3 : 2; },
   reqScore(p) { return [0, 30, 42, 50, 57, 64, 70][p]; },
-  upCost(r) { return r < 70 ? 1 : r < 78 ? 2 : r < 85 ? 3 : r < 91 ? 5 : 8; },
+  // skill point cost to raise a rating one point. Steeper every stage, plus an OVR tax near the top.
+  // NFL is a different system: pros specialize (off-position skills cost double) and aging bodies cost more to train.
+  upCost(r, k) {
+    const C = this.C || {}, lv = C.level || 'hs', ovr = C.player ? this.ovr(C) : 60;
+    const T = lv === 'nfl' ? [[75, 2], [82, 3], [88, 5], [93, 9], [99, 15]] : lv === 'college' ? [[70, 1], [76, 2], [82, 3], [88, 5], [93, 8], [99, 13]] : [[65, 1], [72, 2], [80, 3], [87, 5], [93, 8], [99, 12]];
+    let c = (T.find(([cap]) => r < cap) || T[T.length - 1])[1];
+    c += Math.max(0, Math.floor((ovr - 80) / 5));
+    if (lv === 'nfl' && k) {
+      if (!POSITIONS[C.player.pos].key.includes(k) && k !== 'AWR') c *= 2;
+      if (PHYS_K.includes(k) && C.pro && C.pro.age >= 30) c = Math.ceil(c * 1.5);
+    }
+    return c;
+  },
   arch(C) { return ARCHETYPES[C.player.pos].find((a) => a.id === C.player.arch); },
   // ratings actually used on the field: base + active shop boosts
   effRatings(C) {
     const R = Object.assign({}, C.player.ratings), B = [...((C.pro && C.pro.boosts) || []), ...(C.level === 'college' ? C.boosts || [] : [])];
-    for (const b of B) { const fx = b.fx === 'pos3' ? Object.fromEntries(POSITIONS[C.player.pos].key.slice(0, 3).map((k) => [k, 3])) : (b.fx || {}); for (const k in fx) R[k] = Math.min(99, (R[k] || 50) + fx[k]); }
+    for (const b of B) { const fx = b.fx === 'pos3' ? Object.fromEntries(POSITIONS[C.player.pos].key.slice(0, 3).map((k) => [k, 3])) : b.fx === 'pos5' ? Object.fromEntries(POSITIONS[C.player.pos].key.slice(0, 2).map((k) => [k, 5])) : (b.fx || {}); for (const k in fx) R[k] = Math.min(99, (R[k] || 50) + fx[k]); }
     return R;
   },
   // abilities: every archetype ability at your position can be unlocked (story choices or skill points)
   abilList(C) { return ARCHETYPES[C.player.pos].map((a) => a.ab).filter((a, i, arr) => arr.findIndex((b) => b.name === a.name) === i); },
   abilFx(C) { const own = C.player.abilities || []; return this.abilList(C).filter((a) => own.includes(a.name)).map((a) => a.fx).join(','); },
-  abilCost(C) { return 10 + 6 * Math.max(0, (C.player.abilities || []).length - 1); },
-  abilReq(C) { return 76 + 4 * (C.player.abilities || []).length; },
+  abilCost(C) { return (C.level === 'nfl' ? 16 : C.level === 'college' ? 12 : 10) + 7 * Math.max(0, (C.player.abilities || []).length - 1); },
+  abilReq(C) { return (C.level === 'nfl' ? 80 : 76) + 4 * (C.player.abilities || []).length; },
   rank(C) { // national position rank estimate from recruit score
     const rs = this.recruitScore(C); return Math.max(1, Math.round(420 * Math.exp(-(rs - 30) / 11.5)));
   },
@@ -252,7 +265,7 @@ const CAREER = {
     if (d.abil) { const a = this.abilList(C).find((x) => x.name === d.abil), cost = this.abilCost(C); if (a && !C.player.abilities.includes(a.name) && C.player.sp >= cost && this.ovr(C) >= this.abilReq(C)) { C.player.sp -= cost; C.player.abilities.push(a.name); this.news('ABILITY UNLOCKED: ' + a.name); UI.toast('Ability unlocked: ' + a.name); SAVE.autosave(C); } return this.hub('player'); }
     if (d.act === 'drill') { if (C.week.drill) return UI.toast('You already did extra reps this week'); C.week.drill = true; return ARCADE.practice(C, () => this.hub()); }
     if (d.act === 'tutorial') return TUTORIAL.start(C, () => this.hub());
-    if (d.up) { const k = d.up, r = C.player.ratings[k], c = this.upCost(r); if (r < 99 && C.player.sp >= c) { C.player.ratings[k]++; C.player.sp -= c; this.checkAbility(); SAVE.autosave(C); this.hub('player'); } return; }
+    if (d.up) { const k = d.up, r = C.player.ratings[k], c = this.upCost(r, k); if (r < 99 && C.player.sp >= c) { C.player.ratings[k]++; C.player.sp -= c; this.checkAbility(); SAVE.autosave(C); this.hub('player'); } return; }
     if (d.plan) { const [k, dv] = d.plan.split(':'); const tot = Object.values(C.plan).reduce((a, b2) => a + b2, 0); const nv = C.plan[k] + +dv; if (nv >= 0 && (dv < 0 || tot < (C.level === 'college' ? 24 : 20))) C.plan[k] = nv; SAVE.autosave(C); return this.hub('plan'); }
     if (d.visit) { if (C.recruit.visits < 5 && !C.recruit.visitThisWeek) { C.recruit.visitThisWeek = d.visit; UI.toast('Official visit scheduled this week'); SAVE.autosave(C); } return this.hub('recruit'); }
     if (d.commit) { C.recruit.committed = d.commit; const s = SCHOOLS.find((x) => x.abbr === d.commit); this.news('You committed to ' + s.name + '!'); this.release(`${C.player.first} ${C.player.last} commits to ${s.name}`, `The CBC ${C.player.pos} announced his verbal commitment, choosing the ${s.name} program over ${Object.values(C.recruit.schools).filter((x) => x.offered).length - 1} other offers.`, `"It felt like home from the first visit," ${C.player.last} said.`, 'offer'); UI.toast('Committed to ' + s.name); SAVE.autosave(C); return this.hub('recruit'); }
@@ -305,7 +318,7 @@ const CAREER = {
     const C = this.C, P = C.player, arch = this.arch(C);
     const keys = POSITIONS[P.pos].key.concat(['STR', 'STA', 'AWR']).filter((k, i, a) => a.indexOf(k) === i);
     return `<div class="grid2"><div class="card"><h4>ATTRIBUTES · <span class="gold">${P.sp} SKILL POINTS</span></h4>
-      <div class="attrs">${keys.map((k) => { const r = P.ratings[k], c = this.upCost(r); return `<div class="attr"><span title="${ATTR_NAMES[k]}">${ATTR_NAMES[k]}</span><div class="bar"><div style="width:${r}%"></div></div><b>${r}</b><button class="up" data-up="${k}" ${P.sp < c || r >= 99 ? 'disabled' : ''}>+<small>${c}</small></button></div>`; }).join('')}</div></div>
+      <div class="attrs">${keys.map((k) => { const r = P.ratings[k], c = this.upCost(r, k); return `<div class="attr"><span title="${ATTR_NAMES[k]}">${ATTR_NAMES[k]}</span><div class="bar"><div style="width:${r}%"></div></div><b>${r}</b><button class="up" data-up="${k}" ${P.sp < c || r >= 99 ? 'disabled' : ''}>+<small>${c}</small></button></div>`; }).join('')}</div></div>
       <div class="card"><h4>ARCHETYPE & ABILITY TREE</h4><p><b>${arch.name}</b> — ${arch.d}</p>
       ${this.abilList(C).map((a) => { const own = P.abilities.includes(a.name), cost = this.abilCost(C), req = this.abilReq(C), ok = P.sp >= cost && this.ovr(C) >= req;
         return `<div class="abil ${own ? '' : 'locked'}">${a.name}<small>${a.d}${own ? ' · EQUIPPED' : ` · needs ${req} OVR · ${cost} SP`}</small>${own ? '' : `<button class="btn sm ${ok ? 'gold' : 'ghost'}" data-abil="${U.esc(a.name)}" ${ok ? '' : 'disabled'}>Unlock</button>`}</div>`; }).join('')}
@@ -416,6 +429,16 @@ const CAREER = {
     const att = U.randi(0, 3), made = Math.min(att, r(att * (0.65 + n * 0.08), 0.5)), xp = U.randi(2, 6);
     return { fgAtt: att, fgMade: made, fgLong: made ? U.randi(25, 38 + Math.round(n * 4)) : 0, xpAtt: xp, xpMade: xp - (U.chance(0.08) ? 1 : 0) };
   },
+  // passing-TD pace governor: ~60 is a college ceiling (50 in the NFL); the closer you push it, the more defenses sell out to stop you
+  paceGov(C) {
+    const g = (C.stats && C.stats.games) || []; if (g.length < 2) return { f: 0 };
+    const td = g.reduce((a, x) => a + ((x.st && x.st.passTD) || 0), 0);
+    const n = ((C.season && C.season.schedule) || []).filter((x) => x.t !== 'bye').length || 12;
+    const pace = td / g.length * n, cap = C.level === 'nfl' ? 50 : 60;
+    const f = U.clamp((Math.max(td, pace) - cap * 0.75) / (cap * 0.35), 0, 1.6);
+    if (f > 0.3 && C.season && !C.season.govNote) { C.season.govNote = true; this.news(`<b>SCOUTING:</b> You're on pace for ${Math.round(pace)} TD passes. Every defense left on the schedule is building its game plan around you.`); }
+    return { f, pace, td, cap };
+  },
   // prices climb with your OVR, your years in, and every repeat purchase (investments stay at face value)
   priceOf(C, it) {
     if (it.id === 'cinvest') return it.cost;
@@ -465,6 +488,7 @@ const CAREER = {
     const cap = (a, b) => { if (out[a] != null && out[b] != null) out[a] = Math.min(out[a], out[b]); };
     cap('comp', 'passAtt'); cap('rec', 'targets'); cap('fgMade', 'fgAtt'); cap('xpMade', 'xpAtt');
     for (const [l, y] of [['passLng', 'passYds'], ['rushLng', 'rushYds'], ['recLng', 'recYds']]) if (out[l] != null) out[l] = Math.min(out[l], out[y] || 0);
+    if (out.passTD) { const gv = this.paceGov(C); if (gv.f > 0) out.passTD = Math.round(out.passTD * (1 - 0.35 * Math.min(1, gv.f))); if (gv.td >= gv.cap) out.passTD = Math.min(out.passTD, 1); }
     return out;
   },
   // shared bookkeeping after any HS game (played, simmed or auto)

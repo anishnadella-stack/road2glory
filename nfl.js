@@ -57,11 +57,11 @@ const NFL = {
 
   // ================= COMBINE =================
   DRILLS: [
-    { id: 'forty', name: '40-YARD DASH', def: { type: 'mash', dur: 3.2, keys: ['KeyA', 'KeyD'], sub: 'Alternate A and D as fast as you can — your legs are your keys.' } },
-    { id: 'bench', name: '225 BENCH PRESS', def: { type: 'timing', rounds: 8, label: 'PRESS', sub: 'Stop the needle in the window for each set of reps.' } },
-    { id: 'vert', name: 'VERTICAL JUMP', def: { type: 'timing', rounds: 3, label: 'JUMP', sub: 'Three attempts. Hit the window to explode off the floor.' } },
-    { id: 'broad', name: 'BROAD JUMP', def: { type: 'timing', rounds: 3, label: 'JUMP', sub: 'Three attempts. Timing is everything.' } },
-    { id: 'cone', name: '3-CONE DRILL', def: { type: 'sequence', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'], n: 10, win: 0.75, sub: 'Plant and turn: hit each direction as it appears.' } },
+    { id: 'forty', name: '40-YARD DASH', def: { type: 'mash', anim: 'forty', dur: 3.2, keys: ['KeyA', 'KeyD'], sub: 'Alternate A and D as fast as you can — your legs are your keys.' } },
+    { id: 'bench', name: '225 BENCH PRESS', def: { type: 'timing', anim: 'bench', rounds: 8, label: 'PRESS', sub: 'Stop the needle in the window for each set of reps.' } },
+    { id: 'vert', name: 'VERTICAL JUMP', def: { type: 'timing', anim: 'vert', rounds: 3, label: 'JUMP', sub: 'Three attempts. Hit the window to explode off the floor.' } },
+    { id: 'broad', name: 'BROAD JUMP', def: { type: 'timing', anim: 'broad', rounds: 3, label: 'JUMP', sub: 'Three attempts. Timing is everything.' } },
+    { id: 'cone', name: '3-CONE DRILL', def: { type: 'sequence', anim: 'cone', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'], n: 10, win: 0.75, sub: 'Plant and turn: hit each direction as it appears.' } },
     { id: 'pos', name: 'POSITION DRILLS', def: null },
   ],
   combineResult(C, id, sc) {
@@ -503,7 +503,8 @@ const NFL = {
   },
   processWeek(grade, bye) {
     const C = this.C, p = C.plan, L = C.life, lines = [], pr = C.pro;
-    const sp = Math.round(p.train * 0.4 + p.film * 0.12) + (pr.perks.gym ? 2 : 0); C.player.sp += sp;
+    const sp = Math.round(p.train * 0.4 + p.film * 0.12) + (pr.perks.gym ? 2 : 0) + (pr.perks.analytics ? 1 : 0); C.player.sp += sp;
+    if (pr.perks.jet) L.energy += 5;
     L.energy += -p.train * 1.1 - 9 + p.rest * 3.5 + p.family * 2.5 + (bye ? 14 : 8);
     L.brand += p.brand * 0.6 - 1.4; pr.chem = U.clamp((pr.chem || 50) + (p.team - 3) * 1.1, 0, 100);
     L.coachTrust += p.team * 0.22 + (grade != null ? (grade - 66) / 6 : 0.6);
@@ -535,11 +536,11 @@ const NFL = {
         const wk = U.pick([1, 1, 1, 2, 2, 3, 4, 6]); pr.injury = wk;
         CAREER.release(`${C.player.last} injured; expected to miss ${wk} week${wk === 1 ? '' : 's'}`, `The ${me.name}' ${pos} was hurt during the game against the ${NFL_BY[g.o].name}.`, null, 'team');
       }
-    } else if (pr.injury > 0) pr.injury--;
+    } else if (pr.injury > 0) pr.injury = Math.max(0, pr.injury - (pr.perks.pool ? 2 : 1));
     if (win) s.w++; else s.l++;
     g.res = { w: win, us: M.score.us, them: M.score.them, grade };
     C.stats.games.push({ label: g.label, opp: g.o, w: win, us: M.score.us, them: M.score.them, st: M.stats, grade, sim: !!M.simmed });
-    const sp = played ? Math.round(grade / 15) + (win ? 1 : 0) : 1; C.player.sp += sp;
+    const sp = played ? Math.round(grade / 18) + (win ? 1 : 0) : 1; C.player.sp += sp;
     const oldDepth = pr.depth;
     let note = '';
     if (g.t === 'reg') { const h = g.home || g.neutral ? me.abbr : g.o; const mine = g.home || g.neutral ? { h: M.score.us, a: M.score.them } : { h: M.score.them, a: M.score.us }; this.simWeek(C, g.week - 1, mine); }
@@ -670,12 +671,13 @@ const NFL = {
   develop(C) {
     const pr = C.pro, P = C.player, R = P.ratings, lines = [], before = CAREER.ovr(C), age = pr.age + 1, onset = DECLINE[P.pos] || 30;
     const slow = 1 - (pr.perks.chef ? 0.25 : 0) - (pr.perks.trainer ? 0.15 : 0);
-    if (age >= onset) for (const k of PHYS) { if (k === 'STR' && age < onset + 3) continue; const d = Math.round((age - onset + 1) * U.rand(0.5, 1.3) * slow * (k === 'STA' ? 0.7 : 1)); if (d > 0) { R[k] = Math.max(35, R[k] - d); lines.push(`${ATTR_NAMES[k]} −${d} (age)`); } }
+    if (age >= onset) for (const k of PHYS) { if (k === 'STR' && age < onset + 3) continue; const d = Math.round((age - onset + 1) * U.rand(0.5, 1.3) * slow * (k === 'STA' ? 0.7 : 1) * ((k === 'SPD' || k === 'ACC') && pr.perks.speedlab ? 0.8 : 1)); if (d > 0) { R[k] = Math.max(35, R[k] - d); lines.push(`${ATTR_NAMES[k]} −${d} (age)`); } }
     if (P.pos === 'K' && age >= onset) { const d = Math.round((age - onset + 1) * U.rand(0.3, 0.9)); R.KPW = Math.max(40, R.KPW - d); if (d) lines.push('Kick Power −' + d); }
     if (age <= 27) { for (const k of POSITIONS[P.pos].key.slice().sort(() => Math.random() - 0.5).slice(0, 3)) { const d = U.randi(0, 2); if (d) { R[k] = Math.min(99, R[k] + d); lines.push(`${ATTR_NAMES[k]} +${d} (growth)`); } } }
     if (age <= 31) { R.AWR = Math.min(99, R.AWR + 1); lines.push('Awareness +1 (experience)'); }
     if (pr.perks.trainer) for (const k of POSITIONS[P.pos].key.slice(0, 2)) { R[k] = Math.min(99, R[k] + 1); lines.push(`${ATTR_NAMES[k]} +1 (trainer)`); }
     if (pr.perks.mind) R.AWR = Math.min(99, R.AWR + 1);
+    if (pr.perks.analytics) R.AWR = Math.min(99, R.AWR + 1);
     P.sp += 6;
     // contract year ticks
     const k = pr.contract, ovr = CAREER.ovr(C), O = { lines, before };

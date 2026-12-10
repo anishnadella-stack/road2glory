@@ -251,7 +251,7 @@ const COLLEGE = {
     const L = C.league.teams, O = L[g.o]; if (win) O.l++; else O.w++; if (g.conf) { if (win) O.cl++; else O.cw++; }
     g.res = { w: win, us: M.score.us, them: M.score.them, grade };
     C.stats.games.push({ label: g.label, opp: g.o, w: win, us: M.score.us, them: M.score.them, st: M.stats, grade, sim: !!M.simmed });
-    const sp = played ? Math.round(grade / 15) + (win ? 1 : 0) : 1; C.player.sp += sp;
+    const sp = played ? Math.round(grade / 18) + (win ? 1 : 0) : 1; C.player.sp += sp;
     if (C.col.injured > 0) C.col.injured--; if (C.col.inelig > 0 && M.role === 'out') C.col.inelig = 0;
     const oldDepth = C.col.depth, oldRank = this.rank(C, me.abbr);
     const wk = this.processWeek(grade);

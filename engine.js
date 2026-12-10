@@ -52,7 +52,7 @@ function createPlay(setup) {
     setup, kind: setup.kind, los: setup.los, by: setup.hashY || 0, t: 0, phase: 'pre', P: [], engs: [],
     ball: { st: 'held', x: 0, y: 0, z: 0.5, vx: 0, vy: 0, vz: 0, spin: 0, holder: null },
     carrier: null, pass: null, thrown: false, runPhase: false, over: false, deadT: 0, result: null,
-    userSlot: USER_SLOT[setup.user.pos], user: null, ev: { tackler: null, assists: [], broken: 0, pressure: false, shed: false, offside: false, fumbleBy: null },
+    userSlot: setup.userSlot || USER_SLOT[setup.user.pos], user: null, ev: { tackler: null, assists: [], broken: 0, pressure: false, shed: false, offside: false, fumbleBy: null },
     play: setup.play || { type: 'kick', routes: {} }, msgs: [], camDir: setup.userSide === 'O' ? 1 : -1, snapAt: 1.6 + Math.random() * 0.9, kick: null, qbCharge: null,
     userCatch: null, userDef: null, wind: setup.wind || { x: 0, y: 0 }, diff: setup.diff || { ai: 0, user: 0 },
   };
@@ -255,6 +255,15 @@ function mpHandoff(S) {
     if (best && best !== chaser) { chaser.isUser = false; best.isUser = true; best.ctl = chaser.ctl; best.camDir = chaser.camDir; if (chaser === S.user) S.user = best; else S.user2 = best; }
   }
 }
+// 50/50 balls: as the throw arrives, the receiver's controller times ↓ on a shrinking ring. Wide open = no meter, easy catch.
+function catchMeter(S) {
+  const P = S.pass; if (!S.thrown || !P || P.away || S.ball.st !== 'air' || S.cm) return;
+  const tArr = P.t0 + P.T; if (tArr - S.t > 0.8) return;
+  const tg = P.target, owner = tg && tg.isUser ? tg : P.thrower && P.thrower.isUser && P.thrower.team === (tg && tg.team) ? P.thrower : null;
+  if (!tg) return;
+  let cd = 99; for (const o of S.P) if (o.team !== tg.team && !o.down) cd = Math.min(cd, Math.hypot(o.x - P.land.x, o.y - P.land.y));
+  S.cm = { owner, tg, tArr, t0: S.t, open: cd > 2.6, cd, q: null };
+}
 function switchDefender(S, p) {
   const b = S.ball, tgt = S.carrier || (S.pass && S.pass.land) || b; let best = null, bd = 1e9;
   for (const q of S.P) if (q.team === 'D' && q !== p && !q.down && !q.eng) { const d = Math.hypot(q.x - tgt.x, q.y - tgt.y); if (d < bd) { bd = d; best = q; } }
@@ -304,6 +313,7 @@ function stepPlay(S, dt, inp) {
   if (S.ball.st === 'held' && S.ball.holder) { const h = S.ball.holder; S.ball.x = h.x + h.face[0] * 0.25; S.ball.y = h.y + h.face[1] * 0.25; S.ball.z = h.z + (h.down ? 0.25 : 1.05); }
   else if (S.ball.st !== 'snap' && S.ball.st !== 'tee' && S.ball.st !== 'dead') ballPhysics(S, dt, false);
   if (S.setup.mp && S.carrier && !S.carrier.isUser && S.ball.st === 'held') mpHandoff(S);
+  catchMeter(S);
   if (S.carrier && S.phase === 'live' && !(S.setup.practice && S.setup.userSide === 'O')) tackles(S, dt);
   if (S.phase === 'live') checkEnd(S);
   if (S.t > 30 && S.phase === 'live') endPlay(S, 'tackle', S.carrier ? S.carrier.x : S.los);
@@ -442,6 +452,7 @@ function userControl(S, p, dt, inp) {
     if (inp.p('Tab') && S.setup.mp && p.team === 'D' && p === S.user2) switchDefender(S, p);
   }
   // ↓ = smart catch / play the ball: aggressive in traffic, run-after-catch when open, possession otherwise (J/K/L still work)
+  if (inp.p('ArrowDown') && S.cm && S.cm.owner === p && S.cm.q == null && !S.cm.open) { const off = S.t - S.cm.tArr; S.cm.q = U.clamp(1 - Math.abs(off) / 0.28, 0, 1); S.cm.off = off; }
   if (inp.p('ArrowDown')) {
     let cd = 99; for (const o of S.P) if (o.team !== p.team && !o.down) cd = Math.min(cd, U.dist(o, p));
     p.uCatch = { type: p.team === 'O' ? (cd < 1.6 ? 'aggr' : cd > 3.5 ? 'rac' : 'poss') : (cd < 1.2 ? 'swat' : 'hawk'), t: S.t };
@@ -589,7 +600,10 @@ function aiOffense(S, p, dt) {
     return [...toward(p, h.x, h.y, 0.05), true];
   }
   // route runners
-  if (S.thrown && S.pass && S.pass.target === p && b.st === 'air') return arrive(p, S.pass.land, S.pass.t0 + S.pass.T - S.t - 0.12);
+  if (S.thrown && S.pass && S.pass.target === p && b.st === 'air') { // run through the catch in stride
+    const L = S.pass.land, tl = S.pass.t0 + S.pass.T - S.t, sp = Math.hypot(p.vx, p.vy), [ux, uy] = sp > 1 ? U.unit(p.vx, p.vy) : U.unit(L.x - p.x, L.y - p.y);
+    return arrive(p, { x: L.x + ux * 0.5, y: L.y + uy * 0.5 }, Math.max(0.05, tl + 0.05));
+  }
   // ball in the air to someone else: nearby receivers attack it, the rest block for the catch point
   if (S.thrown && S.pass && !S.pass.away && b.st === 'air' && S.pass.target !== p && (p.route || p.role === 'WR' || p.role === 'TE' || p.slot === 'RB') && !['C', 'LG', 'RG', 'LT', 'RT'].includes(p.slot)) {
     const L = S.pass.land, tl = S.pass.t0 + S.pass.T - S.t;
@@ -1073,19 +1087,24 @@ function throwPass(S, qb, tgt, power, lead) {
   let aim = { x: tgt.x, y: tgt.y }, T = 0.6, sol = null;
   // iterate: predict receiver position, account for drag via a shooting correction
   const lob = 1 - power; // tap = touch, hold = bullet
-  for (let it = 0; it < 4; it++) {
+  // Solve for a ball that lands where the receiver WILL be, in stride: predict his spot at the real flight time
+  // (drag + arm-strength limit included), aim there, re-predict with the actual flight time, repeat.
+  let corr = { x: 0, y: 0 };
+  for (let it = 0; it < 6; it++) {
     const pr = predictRoute(tgt, T);
-    aim = { x: pr.x + lead[0], y: pr.y + lead[1] };
-    aim.y = U.clamp(aim.y, -PHY.HALFW + 0.5, PHY.HALFW - 0.5);
+    const want = { x: pr.x + lead[0], y: U.clamp(pr.y + lead[1], -PHY.HALFW + 0.5, PHY.HALFW - 0.5) };
+    aim = { x: want.x + corr.x, y: want.y + corr.y };
     const D = Math.hypot(aim.x - qb.x, aim.y - qb.y);
     const vh = Math.min(vmax * 0.95, (11 + 13 * power) + D * 0.12 * power);
-    T = Math.max(0.25, D / vh) * (1 + lob * 0.35);
-    if (it > 1 && sol) { const land = simulateFlight(qb.x, qb.y, z0, sol.vx, sol.vy, sol.vz, zt, S.wind); aim.x += aim.x - land.x; aim.y += aim.y - land.y; }
-    const vx = (aim.x - qb.x) / T, vy = (aim.y - qb.y) / T, vz = (zt - z0 + 0.5 * PHY.G * T * T) / T;
+    let Tf = Math.max(0.25, D / vh) * (1 + lob * 0.35), vx, vy, vz;
+    for (let k = 0; k < 40; k++) { vx = (aim.x - qb.x) / Tf; vy = (aim.y - qb.y) / Tf; vz = (zt - z0 + 0.5 * PHY.G * Tf * Tf) / Tf; if (Math.hypot(vx, vy, vz) <= vmax) break; Tf *= 1.04; } // arm strength: loft it more and let it hang
     sol = { vx, vy, vz };
+    const land = simulateFlight(qb.x, qb.y, z0, vx, vy, vz, zt, S.wind);
+    corr = { x: corr.x + (want.x - land.x) * 0.9, y: corr.y + (want.y - land.y) * 0.9 }; // drag correction
+    T = land.t;
   }
   let { vx, vy, vz } = sol;
-  const sp = Math.hypot(vx, vy, vz); if (sp > vmax) { vx *= vmax / sp; vy *= vmax / sp; vz *= vmax / sp; } // arm strength limit
+  const sp = Math.hypot(vx, vy, vz); if (sp > vmax) { vx *= vmax / sp; vy *= vmax / sp; vz *= vmax / sp; }
   // accuracy
   const D = Math.hypot(aim.x - qb.x, aim.y - qb.y);
   const accR = D < 13 ? R.SAC : D < 28 ? R.MAC : R.DAC;
@@ -1115,6 +1134,10 @@ function throwPass(S, qb, tgt, power, lead) {
 }
 // where will a receiver be in T seconds if he keeps running his route?
 function predictRoute(r, T) {
+  if (r.isUser) { // a human receiver goes where he's steering, not where the route card says
+    const x = r.x + r.vx * T * 0.95, y = r.y + r.vy * T * 0.95;
+    return { x: Math.min(x, EZ_BACK), y: U.clamp(y, -PHY.HALFW + 1, PHY.HALFW - 1) };
+  }
   if (!r.route) return { x: r.x + r.vx * T, y: r.y + r.vy * T };
   const pts = r.route.pts; let x = r.x, y = r.y, left = T, i = r.ri;
   const spd = Math.max(Math.hypot(r.vx, r.vy), r.maxSpd * 0.85);
@@ -1254,6 +1277,10 @@ function catchCheck(S) {
       const cit = nr(c.p.R.CIT);
       const pdU = P.thrower && P.thrower.isUser ? passD(S) : 1, deepC = P.T > 1.45 ? 1.25 : 1;
       let pen = 0.42 * contest * (1 - cit * 0.7) * pdU * deepC;
+      const cm = S.cm && S.cm.tg === c.p && S.cm.owner ? S.cm : null;
+      if (cm && !cm.open) { // timing the 50/50 ball
+        if (cm.q == null) pen *= 1.15; else if (cm.q > 0.85) pen *= 0.35; else if (cm.q > 0.5) pen *= 0.7; else if (cm.q < 0.2) pen *= 1.35;
+      }
       // a defender in phase at the catch point gets his hands on it before the receiver can secure it
       if (cd < 1.6) {
         const od = S.P.filter((o) => o.team === 'D' && !o.down && !P.tried.has(o)).sort((a, b2) => U.dist(a, c.p) - U.dist(b2, c.p))[0];
@@ -1278,7 +1305,9 @@ function catchCheck(S) {
       if (S.setup.weather) pc -= S.setup.weather.catchPen;
       if (cd > 3) pc += 0.12 + Math.min(0.06, (cd - 3) * 0.02); else if (cd > 2) pc += 0.06; // wide open
       if (S.setup.chem != null && (c.p.isUser || P.thrower.isUser)) pc += (S.setup.chem - 50) * 0.0018;
+      if (cm && cm.q != null) pc += cm.q > 0.85 ? 0.05 : cm.q > 0.5 ? 0.02 : cm.q < 0.2 ? -0.05 : 0;
       pc = U.clamp(pc - pen, 0.05, cd > 3 ? 0.985 : 0.97);
+      if (cd > 2.6 && b.z < 2.6) pc = Math.max(pc, 0.96 - (S.setup.weather ? S.setup.weather.catchPen : 0)); // wide open: routine catch
       if (U.chance(pc)) {
         b.st = 'held'; b.holder = c.p; S.carrier = c.p; S.caught = c.p; S.catchType = c.act; S.catchContest = contest;
         if (c.act === 'poss') { c.p.vx *= 0.35; c.p.vy *= 0.35; }

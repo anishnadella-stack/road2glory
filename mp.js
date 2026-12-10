@@ -363,6 +363,7 @@ const MP = {
     if (S.pass && S.pass.land) m.land = [S.pass.land.x, S.pass.land.y, S.pass.t0, S.pass.T];
     if (S.kick) m.k = { stage: S.kick.stage, aim: S.kick.aim, power: S.kick.power, acc: S.kick.acc, t: S.kick.t };
     if (S.result) m.R = { desc: S.result.desc };
+    m.st = S.t; if (S.cm) m.cm = { o: S.cm.owner ? S.P.indexOf(S.cm.owner) : -1, g: S.P.indexOf(S.cm.tg), a: S.cm.tArr, op: S.cm.open, q: S.cm.q, off: S.cm.off };
     return m;
   },
   msgs(S) {
@@ -539,6 +540,8 @@ const MP = {
       if (m.u) { for (const p of P) p.isUser = false; for (const [i, c] of m.u) { if (P[i]) { P[i].isUser = true; P[i].ctl = c; } } S.user = P.find((p) => p.isUser && p.ctl === 'B') || S.user; }
       if (m.land) S.pass = { land: { x: m.land[0], y: m.land[1] }, t0: m.land[2], T: m.land[3], target: null, tried: new Set(), prev: {} }; else if (!S.thrown) S.pass = null;
       if (m.k && S.kick) Object.assign(S.kick, m.k);
+      if (m.st != null) S.t = m.st;
+      S.cm = m.cm ? { owner: P[m.cm.o] || null, tg: P[m.cm.g], tArr: m.cm.a, open: m.cm.op, q: m.cm.q, off: m.cm.off } : null;
       for (const t of m.msg || []) if (/INTERCEPT|TOUCHDOWN|SACK|SWITCH|BROKEN|CAUGHT|JUKE|SPIN|TRUCK|HURDLE/.test(t)) this.flash(t);
       for (const e of m.sfx || []) AUDIO.play(e);
       m.msg = []; m.sfx = [];

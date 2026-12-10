@@ -297,7 +297,9 @@ const MATCH = {
     this.renderBug(); this.saveMid();
     const { dd, spot } = this.situation();
     let cards = '', title, sub, tabs = '';
-    this._call = null; this._def = null; this._press = false;
+    this._call = null; this._def = null; this._press = false; this._uslot = null;
+    if (pos === 'CB') this._uslot = U.chance(0.5) ? 'CB1' : 'CB2';
+    if (pos === 'DE') this._uslot = U.chance(0.5) ? 'DE1' : 'DE2';
     if (pos === 'QB') {
       title = 'CALL YOUR PLAY'; sub = '';
       this._rec = CALLER.recommend(M, 10).filter((p) => !PLAYLOCK.reason(M, p)).slice(0, 4).map((p) => p.id);
@@ -305,8 +307,15 @@ const MATCH = {
       tabs = `<div class="ps-tabs">${[['rec', 'RECOMMENDED'], ['run', 'RUN'], ['pass', 'PASS'], ['pa', 'PLAY ACTION / RPO'], ['screen', 'SCREENS']].map(([k, n]) => `<button class="${this._tab === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}<button class="flipb ${this._flip ? 'on' : ''}" data-flip="1">⇄ FLIP</button></div>`;
       cards = this.qbCards();
     } else if (this.isOffUser()) {
-      const c = this.coachCall(); this._call = c;
-      const mine = c.routes[USER_SLOT[pos]];
+      let c = this.coachCall();
+      if (pos === 'WR') { // line up all over the formation, not just split end left
+        const opts = ['X', 'Z', 'SL'].filter((s) => c.routes[s] && (c.type === 'run' || c.routes[s] !== 'block'));
+        const w = { X: 0.4, Z: 0.4, SL: 0.25 }; let r = Math.random() * opts.reduce((a, s) => a + w[s], 0);
+        this._uslot = opts.find((s) => (r -= w[s]) <= 0) || 'X';
+        if (U.chance(0.35)) c = PLAYLOCK.flipped(c);
+      }
+      this._call = c;
+      const mine = c.routes[this._uslot || USER_SLOT[pos]];
       title = "COACH'S CALL"; sub = (FORMATIONS[c.form] || {}).name + ' · ' + (c.type === 'run' ? (pos === 'HB' ? (c.carrier === 'RB' ? 'Your carry — ' + c.desc : 'Fake/lead block') : 'Block your man') : (mine && mine !== 'block' ? 'Your route: ' + mine.toUpperCase() : 'Stay in and block'));
       cards = `<button class="pcard big art" data-go="1"><svg class="rsvg" viewBox="0 0 120 64" data-pid="${c.id}">${this.routeArt(c, 0, false)}</svg><b class="pname">${c.name}</b><span>${c.tag} · ${U.esc(c.desc || '')}</span></button>`;
     } else {
@@ -350,7 +359,7 @@ const MATCH = {
   },
   // play art is generated from the real engine formation + routes, so the diagram always matches the play
   artData(p, mk) {
-    this._art = this._art || {}; const key = (mk ? 'mp' : '') + p.id + (p.flip ? 'F' : '') + ':' + Math.round(mk ? 0 : this.M.hashY);
+    this._art = this._art || {}; const key = (mk ? 'mp' : '') + p.id + (p.flip ? 'F' : '') + ':' + Math.round(mk ? 0 : this.M.hashY) + (mk ? '' : this._uslot || '');
     if (this._art[key]) return this._art[key];
     const S = createPlay(mk ? mk(p) : this.setupFor('scrimmage', p, 'C2')), L = S.los, by = S.by;
     const X = (y) => U.clamp(60 + (y - by) * 2.05, 3, 117), Y = (x) => U.clamp(46 - (x - L) * 1.2, 3, 61);
@@ -451,7 +460,7 @@ const MATCH = {
       pulse: { v: this.pulse() / 100, vsUser: !M.home }, weather: WEATHER.mods(M.weather), level: M.level,
       offUni: this.uniFor(us ? M.usCol : M.oppCol, us ? M.home : !M.home), defUni: this.uniFor(us ? M.oppCol : M.usCol, us ? !M.home : M.home),
       targetBias: this.pos() === 'WR' ? 0.3 + trust / 250 : this.pos() === 'HB' ? 0.25 : 0,
-      chem: CAREER.chemOf(this.C), rosters: this.rostersFor(us), keyed: us && this.pos() === 'QB' && play ? PLAYLOCK.keyed(M, play) * 0.8 : 0,
+      chem: CAREER.chemOf(this.C), rosters: this.rostersFor(us), userSlot: kind === 'scrimmage' ? this._uslot || undefined : undefined, keyed: us && this.pos() === 'QB' && play ? PLAYLOCK.keyed(M, play) * 0.8 : 0,
       desperate: (M.q === 2 || M.q >= 4) && M.clock <= 10 && (M.q < 4 || (M.score.us < M.score.them && M.score.them - M.score.us <= 8 && us) || (M.score.them < M.score.us && M.score.us - M.score.them <= 8 && !us)),
     };
     if (((this.C.pro && this.C.pro.perks && this.C.pro.perks.mind) || (this.C.perks && this.C.perks.cmind)) && s.pulse) s.pulse.v *= 0.6;

@@ -602,6 +602,27 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       g.fillStyle = '#fff'; g.font = '600 11px Oswald, sans-serif'; g.textAlign = 'left'; g.fillText('STADIUM PULSE · ' + lab + (S.setup.pulse.vsUser ? ' (ROAD)' : ' (HOME)'), x + 8, y + 15);
       for (let i = 0; i < 10; i++) { const on = i < Math.round(v * 10) + (v > 0.6 ? Math.round(Math.sin(this.t * 12) * 0.6) : 0); g.fillStyle = on ? (i >= 8 ? '#ff4d6d' : i >= 6 ? '#ff9f1c' : '#ffd23f') : '#333'; g.fillRect(x + 8 + i * 17, y + 22, 14, 10); }
     }
+    // catch-timing meter (50/50 balls): ring closes on the catch point — press ↓ as it locks
+    const cm = S.cm, meCm = cm && cm.owner && cm.owner === RN.meOf(S);
+    if (meCm && S.pass && S.pass.land && S.t - cm.tArr < 0.6) {
+      const L = S.pass.land, p = this.proj(L.x, L.y, 1.2);
+      if (p) {
+        const left = cm.tArr - S.t, r0 = Math.max(16, 0.9 * p.s);
+        g.save(); g.lineWidth = 4; g.textAlign = 'center'; g.textBaseline = 'middle';
+        if (cm.open) { if (left > -0.2) { g.fillStyle = '#3ddc84'; g.font = '800 18px Oswald, Impact'; g.fillText('WIDE OPEN', p.x, p.y - r0 - 14); } }
+        else if (cm.q == null && left > -0.15) {
+          const r = r0 + r0 * 2.6 * U.clamp(left / 0.8, 0, 1), hot = Math.abs(left) < 0.1;
+          g.strokeStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.arc(p.x, p.y, r0, 0, 6.283); g.stroke();
+          g.strokeStyle = hot ? '#3ddc84' : '#ffd23f'; g.lineWidth = hot ? 6 : 4; g.beginPath(); g.arc(p.x, p.y, r, 0, 6.283); g.stroke();
+          g.fillStyle = hot ? '#3ddc84' : '#fff'; g.font = `800 ${Math.round(r0 * 0.9)}px Oswald, Impact`; g.fillText('↓', p.x, p.y + 1);
+          g.font = '700 13px Oswald, Impact'; g.fillStyle = '#fff'; g.fillText('50/50', p.x, p.y - r - 10);
+        } else if (cm.q != null && S.t - cm.tArr < 0.6) {
+          const txt = cm.q > 0.85 ? 'PERFECT' : cm.q > 0.5 ? 'GOOD' : cm.off < 0 ? 'EARLY' : 'LATE';
+          g.fillStyle = cm.q > 0.85 ? '#ffd23f' : cm.q > 0.5 ? '#3ddc84' : '#ff4d6d'; g.font = '900 24px Oswald, Impact'; g.fillText(txt, p.x, p.y - r0 - 16);
+        }
+        g.restore();
+      }
+    }
     // stamina
     if (RN.meOf(S) && S.kind === 'scrimmage' && !minimal && !S.setup.attract) {
       g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(16, H - 108, 120, 8); g.fillStyle = '#3ddc84'; g.fillRect(16, H - 108, 120 * RN.meOf(S).stamina, 8);

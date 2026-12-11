@@ -368,7 +368,7 @@ const NFL = {
     const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['team', 'STANDINGS'], ['plan', 'PLAN'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['money', 'MONEY'], ['shop', 'SHOP'], ['legacy', 'LEGACY'], ['save', 'SETTINGS']];
     UI.render(`<div class="hub">
       <header class="hub-head" style="--tc:${T.c1};--tc2:${T.c2}">
-        <div class="pc-num">${P.num}</div>
+        <div class="pc-port">${APPEAR.portrait(P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)), { c1: T.c1, c2: T.c2, num: P.num, w: P.weight, size: 92 })}</div>
         <div class="pc-main"><div class="pc-name">${U.esc(P.first)} <b>${U.esc(P.last)}</b></div>
           <div class="pc-sub">${P.pos} · ${CAREER.arch(C).name} · Age ${C.pro.age} · ${C.pro.exp ? 'Year ' + (C.pro.exp + 1) : 'Rookie'} · ${T.city} ${T.name} · ${T.conf} ${T.div} · ${s.year} season</div></div>
         <div class="pc-stats"><div><small>OVR</small><b>${ovr}</b></div><div><small>DEPTH</small><b>${C.pro.depth === 'Starter' ? P.pos + '1' : C.pro.depth === 'Backup' ? P.pos + '2' : 'PS'}</b></div><div><small>TRUST</small><b>${Math.round(C.life.coachTrust)}</b></div><div><small>RECORD</small><b>${s.w}-${s.l}</b></div><div><small>CASH</small><b>${this.money(C.pro.cash)}</b></div></div>

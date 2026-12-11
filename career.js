@@ -98,6 +98,7 @@ const CAREER = {
       <div class="t-menu">
         ${latest ? `<button class="t-btn hot" id="tContinue"><i>▶</i><span>CONTINUE<small>${U.esc(latest.data._meta.name)} · ${latest.data._meta.pos}</small></span></button>` : ''}
         <button class="t-btn" id="tNew"><i>＋</i><span>NEW CAREER</span></button>
+        <button class="t-btn" id="tFR"><i>🏆</i><span>FRANCHISE<small>Dynasty · NFL · Connected Universe</small></span></button>
         <button class="t-btn" id="tMP"><i>⚔</i><span>1V1<small>Play a friend</small></span></button>
         <button class="t-btn" id="tLoad"><i>☰</i><span>SAVES</span></button>
         <button class="t-btn" id="tCtrl"><i>⌨</i><span>CONTROLS</span></button>
@@ -111,6 +112,7 @@ const CAREER = {
     $('tNew').onclick = () => this.create();
     $('tLoad').onclick = () => this.loadScreen();
     $('tMP').onclick = () => MP.menu();
+    $('tFR').onclick = () => FRUI.entry();
     if (typeof MP !== 'undefined' && !MP._auto && new URLSearchParams(location.search).get('mp')) { MP._auto = true; MP.autoJoin(); }
     $('tCtrl').onclick = () => UI.controlsModal();
   },
@@ -134,9 +136,15 @@ const CAREER = {
     };
   },
   load(d) {
+    if (d && d.kind === 'franchise') return this.loadFranchise(d.slot);
     UI.app().onclick = null; d = SAVE.migrate(d); this._storyBusy = false; this._storyWait = [];
     this.C = d; if (!this.C.slot) this.C.slot = '1';
     this.route();
+  },
+  async loadFranchise(slot) {
+    UI.render('<div class="page"><div class="loading-big">LOADING FRANCHISE…</div></div>');
+    try { const U_ = await FRSAVE.read(slot); if (!U_) { UI.toast('Could not load that franchise'); return this.title(); } FR.U = U_; FRSAVE.slot = slot; FRUI.tab = 'home'; FRUI.hub('home'); }
+    catch (e) { console.warn(e); UI.toast('Could not load that franchise'); this.title(); }
   },
   route() {
     const C = this.C;
@@ -257,7 +265,7 @@ const CAREER = {
     const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['recruit', 'RECRUITING'], ['plan', 'PLAN'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['save', 'SETTINGS']];
     UI.render(`<div class="hub">
       <header class="hub-head" style="--tc:${CBC.c1};--tc2:${CBC.c2}">
-        <div class="pc-num">${P.num}</div>
+        <div class="pc-port">${APPEAR.portrait(P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)), { c1: CBC.c1, c2: CBC.c2, num: P.num, w: P.weight, size: 92 })}</div>
         <div class="pc-main"><div class="pc-name">${U.esc(P.first)} <b>${U.esc(P.last)}</b></div>
           <div class="pc-sub">${P.pos} · ${arch.name} · ${P.height} ${P.weight} lb · CBC Cadets · Class of 2027</div></div>
         <div class="pc-stats"><div><small>OVR</small><b>${ovr}</b></div><div><small>STARS</small><b class="gold">${U.stars(P.stars)}</b></div><div><small>TAPE</small><b>${Math.round(C.tape)}</b></div><div><small>POS RANK</small><b>#${this.rank(C)}</b></div><div><small>RECORD</small><b>${C.season.w}-${C.season.l}</b></div></div>

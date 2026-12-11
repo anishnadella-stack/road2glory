@@ -9,6 +9,7 @@ const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyCTcmJN5E5EqoEyF3ifVEH6rcD8O_1TQZs', // web API keys are public identifiers; access is enforced by the security rules
   authDomain: 'road2glory-95ada.firebaseapp.com',
   projectId: 'road2glory-95ada',
+  databaseURL: 'https://road2glory-95ada-default-rtdb.firebaseio.com',
   storageBucket: 'road2glory-95ada.firebasestorage.app',
   messagingSenderId: '537072021251',
   appId: '1:537072021251:web:9f2d61d0a894e01a08c336',
@@ -20,7 +21,7 @@ const ACCOUNT = {
       if (typeof firebase === 'undefined') { this.err = 'The account service failed to load.'; return res(null); }
       try {
         firebase.initializeApp(FIREBASE_CONFIG);
-        this.auth = firebase.auth(); this.db = firebase.firestore();
+        this.auth = firebase.auth(); this.db = firebase.firestore(); try { this.rtdb = firebase.database ? firebase.database() : null; } catch (e) { this.rtdb = null; }
         this.auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => { });
       } catch (e) { this.err = 'The account service failed to start.'; return res(null); }
       let first = true;

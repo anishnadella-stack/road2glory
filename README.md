@@ -1,8 +1,33 @@
-# Road to Glory: Gridiron — Stages 1 & 2 (High School + College)
+# Road to Glory: Gridiron — v14
 
 A College Football 26–style Road to Glory career game that runs locally in your browser.
 Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → recruiting → Early Signing Day → graduation → freshman move-in.
 Stage 2: college career — depth chart & coach trust, 12-game schedule, conference title game, 12-team CFP or bowls, AP poll, Heisman watch, awards, NIL, redshirt, transfer portal, and declaring for the NFL Draft (Stage 3 loads that save).
+
+## What's new in v14
+- **Online multiplayer that actually connects.** Games use the Firebase Realtime Database. A direct peer-to-peer link is tried first. If a school or home network blocks it, the game switches to a relay after about 6 seconds, so it still plays. **Both players must be signed in.** Host → share the 5-letter code → guest joins → kickoff.
+- **Franchise Mode** (title screen → FRANCHISE). It has College Dynasty, NFL Franchise and Connected Universe modes. Covers:
+  - recruiting with visits, NIL, the transfer portal and staff
+  - full-league simulation, contracts, the salary cap, free agency, trades and the draft
+  - player relationships and dialogue scenes, discipline, the media and the coaching carousel
+  - awards, records and connected stats that follow a player from college to the NFL
+  - every game can be played fully, on offense or defense only, as key moments, or simulated
+- **Graphics/UI pass:**
+  - Player bodies differ by position and weight, with real run and backpedal poses.
+  - Uniforms have collars, sleeve stripes and side panels; players wear gloves, towels, visors and eye black.
+  - Helmets have position-specific facemasks and stripes in the team's real colors.
+  - Players and coaches have their own portraits, and the same face carries across every mode.
+- **Real college data (Ourlads.com, Dec 10 2026):**
+  - Full numbered rosters for BAMA, UGA, OSU, TEX, MICH, LSU, ORE and MIZ.
+  - Two-deep depth charts for UTAH, ND, WAKE, MIA, TENN, IU, TTU, BYU, IOWA, USC, OU, PSU, CLEM, TAMU, FSU, FLA, MISS, AUB, WASH, ARIZ, UCLA, HOU and BSU.
+  - Real head coaches and stadiums for those programs.
+  - The final 2026 regular-season AP Top 25, with records, sets team strength and the "last season" line.
+  - The four 2026 Heisman finalists are rated as the top players in the game.
+  - Individual ratings are **estimates**, because no public source has them. They are based on starter status, class and the team's AP rank.
+  - Other schools and NFL depth beyond the real starters are generated.
+- **Branding:** real team colors, helmet shells, facemask colors, stripe patterns and pants in `js/brand.js`. Official logos and wordmarks are trademarks, so crests are faithful stand-ins rather than copies.
+- **Update rosters between seasons:** edit the files in `data_src/` (`TEAM.txt` for full rosters, `dc/TEAM.txt` for depth charts, `poll_2026.txt`, `heisman_2026.txt`). Then run `python3 build_real.py` in that folder.
+- Existing saves are untouched. Franchise saves use their own storage.
 
 ## Run it
 1. Install Python 3 (already on most Macs/Linux).

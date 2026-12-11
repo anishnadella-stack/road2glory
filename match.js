@@ -435,7 +435,7 @@ const MATCH = {
     if (C.week && C.week.filmBoost) R.AWR = Math.min(99, (R.AWR || 60) + C.week.filmBoost);
     const st = this.M && this.M.stam != null ? this.M.stam : U.clamp((C.life.energy || 80) / 100, 0.55, 1);
     const hm = /(\d)'(\d+)/.exec(P.height || "6'0"), hin = hm ? +hm[1] * 12 + +hm[2] : 72;
-    return { pos: P.pos, R, abil: CAREER.abilFx(C), num: P.num, w: P.weight, stamina: st, hin, last: P.last };
+    return { pos: P.pos, R, abil: CAREER.abilFx(C), num: P.num, w: P.weight, stamina: st, hin, last: P.last, ap: P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)) };
   },
   fieldInfo() {
     const M = this.M, home = M.home;
@@ -448,7 +448,8 @@ const MATCH = {
     return { weather: M.weather, venue, board, homeCol: hc, homeCol2: hc2, awayCol: home ? M.oppCol[0] : M.usCol[0], homeAbbr: home ? M.usAbbr : M.oppAbbr, ezCol: [hc, hc], ezTxt: [mas, mas], level: M.level };
   },
   // college uniforms: home wears color, road wears white (high school too)
-  uniFor(c, home) {
+  uniFor(c, home, abbr) { const u = this.uniBase(c, home); return abbr && typeof BRANDING !== 'undefined' ? BRANDING.dress(u, abbr, home) : u; },
+  uniBase(c, home) {
     const L = (h) => RN.isLight(h), c1 = c[0], c2 = c[1];
     if (home) return { jersey: c1, num: L(c2) || c2 === '#ffffff' ? c2 : '#ffffff', pants: L(c2) ? '#eeeeee' : c2, helmet: L(c1) ? c2 : c1, stripe: c2, socks: c1 };
     return { jersey: '#f4f4f4', num: L(c1) ? c2 : c1, pants: L(c1) ? c2 : c1, helmet: L(c1) ? c2 : c1, stripe: L(c2) ? c2 : '#ffffff', socks: '#f4f4f4' };
@@ -472,9 +473,9 @@ const MATCH = {
       offR: us ? M.ourR : M.oppR, defR: us ? M.oppR : M.ourR, offCol: us ? cbc : opp, defCol: us ? opp : cbc,
       userSide: this.isDefUser() ? 'D' : 'O', firstDownX: M.mark, wind: M.wind, diff, press: this._press,
       pulse: { v: this.pulse() / 100, vsUser: !M.home }, weather: WEATHER.mods(M.weather), level: M.level,
-      offUni: this.uniFor(us ? M.usCol : M.oppCol, us ? M.home : !M.home), defUni: this.uniFor(us ? M.oppCol : M.usCol, us ? !M.home : M.home),
+      offUni: this.uniFor(us ? M.usCol : M.oppCol, us ? M.home : !M.home, us ? M.usAbbr : M.oppAbbr), defUni: this.uniFor(us ? M.oppCol : M.usCol, us ? !M.home : M.home, us ? M.oppAbbr : M.usAbbr),
       targetBias: this.pos() === 'WR' ? 0.3 + trust / 250 : this.pos() === 'HB' ? 0.25 : 0,
-      gameday: !!M.gameday, chem: CAREER.chemOf(this.C), rosters: this.rostersFor(us), userSlot: kind === 'scrimmage' ? this._uslot || undefined : undefined, keyed: us && this.pos() === 'QB' && play ? PLAYLOCK.keyed(M, play) * 0.8 : 0,
+      offAbbr: us ? M.usAbbr : M.oppAbbr, defAbbr: us ? M.oppAbbr : M.usAbbr, gameday: !!M.gameday, chem: CAREER.chemOf(this.C), rosters: this.rostersFor(us), userSlot: kind === 'scrimmage' ? this._uslot || undefined : undefined, keyed: us && this.pos() === 'QB' && play ? PLAYLOCK.keyed(M, play) * 0.8 : 0,
       desperate: (M.q === 2 || M.q >= 4) && M.clock <= 10 && (M.q < 4 || (M.score.us < M.score.them && M.score.them - M.score.us <= 8 && us) || (M.score.them < M.score.us && M.score.us - M.score.them <= 8 && !us)),
     };
     if (((this.C.pro && this.C.pro.perks && this.C.pro.perks.mind) || (this.C.perks && this.C.perks.cmind)) && s.pulse) s.pulse.v *= 0.6;

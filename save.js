@@ -87,6 +87,7 @@ const SAVE = {
   },
   async remove(slot) {
     try { localStorage.removeItem(this.ckey(slot)); } catch (e) { }
+    if (typeof FRSAVE !== 'undefined') FRSAVE.remove(slot);
     try { await ACCOUNT.saves().doc(slot).delete(); } catch (e) { UI.toast('Could not delete from the cloud'); }
   },
   exportFile(C) {

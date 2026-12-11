@@ -47,7 +47,15 @@ const ROSTERS = {
       for (const k in o) if (!o[k]) delete o[k];
       return o;
     }
-    return null; // college rosters are generated
+    if (level === 'college' && typeof REAL_CFB !== 'undefined' && REAL_CFB[abbr]) { // real rosters where we have them (Ourlads)
+      const R = REAL_CFB[abbr], st = new Set(R.st), by = {};
+      for (const row of R.rows) { const [num, nm, pos0, , ht, wt] = row.split('|'), H = +ht, hin = Math.floor(H / 1000) * 12 + Math.floor((H % 1000) / 10), pos = FR.realPos(pos0, hin, +wt); if (!pos) continue; const [last, first] = nm.split(',').map((x) => x.trim()); (by[pos] = by[pos] || []).push({ name: last, full: first + ' ' + last, num: +num, st: st.has(nm.trim()) }); }
+      for (const k in by) by[k].sort((a, b) => b.st - a.st);
+      const g = (pos, i) => (by[pos] || [])[i], o = { QB: g('QB', 0), RB: g('HB', 0), X: g('WR', 0), Z: g('WR', 1), SL: g('WR', 2), TE: g('TE', 0), LT: g('OT', 0), RT: g('OT', 1), LG: g('OG', 0), RG: g('OG', 1), C: g('C', 0), DE1: g('DE', 0), DE2: g('DE', 1), DT1: g('DT', 0), DT2: g('DT', 1), LB1: g('LB', 0), LB2: g('LB', 1), LB3: g('LB', 2), CB1: g('CB', 0), CB2: g('CB', 1), S1: g('S', 0), S2: g('S', 1), KR: g('WR', 3), KR2: g('HB', 1) };
+      for (const k in o) if (!o[k]) delete o[k];
+      return o;
+    }
+    return null; // other college rosters are generated
   },
   card(C) {
     const l = this.depth(C); if (!l.length) return '';

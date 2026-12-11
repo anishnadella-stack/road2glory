@@ -30,7 +30,7 @@ function mkP(slot, role, team, x, y, R, o = {}) {
     stun: 0, fooled: 0, shedCD: 0, tackleCD: 0, moveCD: 0, burst: 0, stamina: o.stamina ?? 1,
     anim: Math.random() * 6, face: team === 'O' ? [1, 0] : [-1, 0], isUser: !!o.user, num: o.num ?? U.randi(2, 99),
     route: null, ri: 0, assign: null, down: false, downT: 0, move: null, moveT: 0, hist: [], col: o.col, col2: o.col2,
-    abil: o.abil || '', eng: null, startX: x, startY: y, reactAt: 0, inAir: false, uni: o.uni, hin: o.hin, name: o.name || (typeof NAME_LAST !== 'undefined' ? U.pick(NAME_LAST) : ''),
+    abil: o.abil || '', eng: null, startX: x, startY: y, reactAt: 0, inAir: false, uni: o.uni, hin: o.hin, name: o.name || (typeof NAME_LAST !== 'undefined' ? U.pick(NAME_LAST) : ''), ap: o.ap, pid: o.pid,
   };
 }
 
@@ -76,20 +76,22 @@ function addP(S, slot, role, team, x, y, base, o = {}) {
     R = Object.assign({}, S.setup.user.R);
     for (const k of ATTRS) if (R[k] == null) R[k] = 60;
     const b = S.diff.user || 0; if (b) for (const k of ATTRS) R[k] = U.clamp(R[k] + b, 25, 99);
-  } else R = aiRatings(base + (team === S.setup.userSide ? 0 : (S.diff.ai || 0)), role);
+  } else { const rr = rosterFor(S, team, slot, false); R = rr.R ? Object.assign({}, rr.R) : aiRatings(base + (team === S.setup.userSide ? 0 : (S.diff.ai || 0)), role); if (rr.R && team !== S.setup.userSide && S.diff.ai) for (const k of ATTRS) R[k] = U.clamp(R[k] + S.diff.ai, 25, 99); }
   const cols = team === 'O' ? S.setup.offCol : S.setup.defCol;
   const p = mkP(slot, role, team, x, U.clamp(y, -PHY.HALFW + 1, PHY.HALFW - 1), R, Object.assign({
     user: isUser, col: cols[0], col2: cols[1], num: isUser ? S.setup.user.num : undefined, name: isUser ? S.setup.user.last : undefined,
     abil: isUser ? S.setup.user.abil : '', stamina: isUser ? S.setup.user.stamina : 1, w: isUser ? S.setup.user.w : (ROLE_WT[role] || 200) + U.randi(-12, 16),
     uni: team === 'O' ? S.setup.offUni : S.setup.defUni, hin: isUser ? (S.setup.user.hin || 73) : ({ QB: 74, RB: 70, WR: 72, TE: 77, OL: 77, DL: 76, DE: 76, LB: 73, CB: 71, S: 72, K: 72 }[role] || 73) + U.randi(-2, 2),
-  }, o, rosterFor(S, team, slot, isUser), isUser ? { num: S.setup.user.num, name: S.setup.user.last } : {}));
+  }, o, (({ R: _r, ...rest }) => rest)(rosterFor(S, team, slot, isUser)), isUser ? { num: S.setup.user.num, name: S.setup.user.last, ap: S.setup.user.ap, pid: S.setup.user.pid } : {}));
   S.P.push(p); return p;
 }
 // real roster names & numbers by slot (setup.rosters.O / .D are { slot: {name, num} })
 function rosterFor(S, team, slot, isUser) {
   if (isUser || !S.setup.rosters) return {};
   const side = team === 'O' ? S.setup.rosters.O : S.setup.rosters.D, r = side && side[slot];
-  return r ? { name: r.name, num: r.num } : {};
+  if (!r) return {};
+  const o = { name: r.name, num: r.num }; if (r.ap != null) o.ap = r.ap; if (r.w) o.w = r.w; if (r.hin) o.hin = r.hin; if (r.pid) o.pid = r.pid; if (r.R) o.R = r.R;
+  return o;
 }
 const S_get = (S, slot, team) => S.P.find((p) => p.slot === slot && (!team || p.team === team));
 

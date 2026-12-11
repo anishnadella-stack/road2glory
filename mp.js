@@ -44,70 +44,92 @@ const MPNET = {
     setTimeout(() => h.onOpen && h.onOpen(), 0);
     return T;
   },
-  // two computers: WebRTC peer-to-peer, signalled through Firestore rooms/{code}.
-  // If the networks block a direct connection (school/office Wi-Fi, strict NAT), the host switches the game
-  // to RELAY mode: messages and ~7 fps frames go through Firestore instead. Slower, but it always connects.
+  // Online play. Signalling + fallback relay run on Firebase Realtime Database (mp/{code}), which works on
+  // any network that can load the site (school/office Wi-Fi included). We first try a direct WebRTC link for
+  // the lowest lag; if it isn't up in ~6s (blocked UDP, strict NAT), both sides switch to the relay automatically.
   async online(code, role, h) {
-    if (typeof RTCPeerConnection === 'undefined') throw new Error('This browser does not support online play.');
-    if (!ACCOUNT.db) throw new Error('Sign in to play online.');
-    const db = ACCOUNT.db, ref = db.collection('rooms').doc(code), say = (t) => h.onStatus && h.onStatus(t);
-    const ice = this.ICE.concat(window.MP_TURN || []);
-    const pc = new RTCPeerConnection({ iceServers: ice }), T = { kind: 'online', role, pc, unsub: [], q: [], opened: false, relay: false, seq: 0, lastIn: -1, lastFrame: -1 };
-    const ready = () => T.rel && T.rel.readyState === 'open' && T.fast && T.fast.readyState === 'open';
-    const opened = () => { if (T.opened) return; T.opened = true; clearTimeout(T.timer); say(T.relay ? 'Connected (relay mode)' : 'Connected'); h.onOpen && h.onOpen(); };
-    const wire = (ch) => {
-      ch.binaryType = 'arraybuffer';
-      ch.onmessage = (e) => { if (T.relay) return; if (typeof e.data === 'string') h.onMsg(JSON.parse(e.data)); else h.onBin(new Float32Array(e.data)); };
-      ch.onopen = () => { if (ready()) opened(); };
-      ch.onclose = () => { if (!T.relay) h.onClose && h.onClose('closed'); };
-      if (ch.readyState === 'open' && ready()) opened(); // channel can already be open when it's announced
+    if (!ACCOUNT.uid()) throw new Error('Sign in first — both players need a (free) account to play online.');
+    if (!ACCOUNT.rtdb) return this.onlineFS(code, role, h);
+    const root = ACCOUNT.rtdb.ref('mp/' + code), say = (t) => h.onStatus && h.onStatus(t), me = role === 'host' ? 'h' : 'g', them = role === 'host' ? 'g' : 'h';
+    const T = { kind: 'online', role, unsub: [], opened: false, relay: false, q: [], seq: 0 };
+    const off = (ref, ev, fn) => { ref.on(ev, fn, (e) => say('⚠ ' + (e && e.message || e))); T.unsub.push(() => ref.off(ev, fn)); };
+    const opened = () => { if (T.opened) return; T.opened = true; clearTimeout(T.timer); say(T.relay ? 'Connected (relay)' : 'Connected (direct)'); h.onOpen && h.onOpen(); };
+    // ---------- relay transport ----------
+    let lastF = 0, meta = null;
+    const useRelay = () => {
+      if (T.relay) return; T.relay = true; try { T.pc && T.pc.close(); } catch (e) { }
+      root.child('relay').set(true).catch(() => { });
+      T.send = (o) => { if (o.t === 'meta') { meta = o; return; } root.child(me + 'm').push(JSON.stringify(o)).catch(() => { }); };
+      T.bin = (a) => { const now = performance.now(); if (now - lastF < 55) return; lastF = now; root.child('f').set({ n: T.seq++, b: Array.from(a, (v) => Math.round(v * 100) / 100), m: meta ? JSON.stringify(meta) : null }).catch(() => { }); meta = null; };
+      const inbox = root.child(them + 'm');
+      off(inbox, 'child_added', (snap) => { try { h.onMsg(JSON.parse(snap.val())); } catch (e) { } snap.ref.remove().catch(() => { }); });
+      if (role === 'guest') { let lastN = -1; off(root.child('f'), 'value', (snap) => { const v = snap.val(); if (!v || v.n <= lastN) return; lastN = v.n; if (v.m) h.onMsg(JSON.parse(v.m)); h.onBin(Float32Array.from(v.b)); }); }
+      setTimeout(opened, 200);
     };
-    T.send = (o) => { if (T.rel && T.rel.readyState === 'open') T.rel.send(JSON.stringify(o)); };
-    T.bin = (a) => { const c = T.fast; if (c && c.readyState === 'open' && c.bufferedAmount < 96000) c.send(a); };
-    T.close = () => { try { T.send({ t: 'bye' }); } catch (e) { } clearTimeout(T.timer); T.unsub.forEach((f) => f()); try { pc.close(); } catch (e) { } if (role === 'host') ref.delete().catch(() => { }); };
-    const mine = ref.collection(role === 'host' ? 'hc' : 'gc'), theirs = ref.collection(role === 'host' ? 'gc' : 'hc');
-    // ---- relay over Firestore ----
-    T.useRelay = () => {
-      if (T.relay || T.opened) return; T.relay = true; say('Direct connection blocked — switching to relay mode…');
-      let meta = null, lastF = 0;
-      T.send = (o) => { if (o.t === 'meta') { meta = o; return; } mine.add({ k: 'm', n: T.seq++, o: JSON.stringify(o) }).catch(() => { }); };
-      T.bin = (a) => { const now = performance.now(); if (now - lastF < 140) return; lastF = now; mine.add({ k: 'f', n: T.seq++, b: Array.from(a, (v) => Math.round(v * 100) / 100), m: meta ? JSON.stringify(meta) : null }).catch(() => { }); meta = null; };
-      setTimeout(opened, 300);
-    };
-    const onDocs = (docs) => {
-      docs.sort((a, b) => (a.n || 0) - (b.n || 0));
-      for (const d of docs) {
-        if (d.k === 'm') { if (d.n > T.lastIn) { T.lastIn = d.n; if (T.relay) h.onMsg(JSON.parse(d.o)); } }
-        else if (d.k === 'f') { if (T.relay && d.n > T.lastFrame) { T.lastFrame = d.n; if (d.m) h.onMsg(JSON.parse(d.m)); h.onBin(Float32Array.from(d.b)); } }
-        else if (d.candidate !== undefined) { if (pc.remoteDescription) addC(d); else T.q.push(d); }
-      }
-    };
-    pc.onicecandidate = (e) => { if (e.candidate) mine.add(e.candidate.toJSON()).catch(() => { }); };
-    const addC = (c) => pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => { });
-    T.unsub.push(theirs.onSnapshot((snap) => onDocs(snap.docChanges().filter((c) => c.type === 'added').map((c) => c.doc.data())), (err) => say('⚠ ' + err.message)));
-    const flushQ = () => { T.q.forEach(addC); T.q = []; };
-    pc.onconnectionstatechange = () => { if (T.relay) return; if (pc.connectionState === 'connecting') say('Opponent found — connecting…'); if (['failed', 'closed'].includes(pc.connectionState)) { if (!T.opened) { if (role === 'host') { ref.update({ relay: true }).catch(() => { }); T.useRelay(); } } else h.onClose && h.onClose(pc.connectionState); } };
+    T.close = () => { try { T.send({ t: 'bye' }); } catch (e) { } clearTimeout(T.timer); T.unsub.forEach((f) => f()); try { T.pc && T.pc.close(); } catch (e) { } if (role === 'host') setTimeout(() => root.remove().catch(() => { }), 400); };
+    T.send = () => { }; T.bin = () => { };
+    // ---------- try direct WebRTC ----------
+    let pc = null;
+    if (typeof RTCPeerConnection !== 'undefined') {
+      pc = T.pc = new RTCPeerConnection({ iceServers: this.ICE.concat(window.MP_TURN || []) });
+      const ready = () => T.rel && T.rel.readyState === 'open' && T.fast && T.fast.readyState === 'open';
+      const wire = (ch) => {
+        ch.binaryType = 'arraybuffer';
+        ch.onmessage = (e) => { if (T.relay) return; if (typeof e.data === 'string') h.onMsg(JSON.parse(e.data)); else h.onBin(new Float32Array(e.data)); };
+        ch.onopen = () => { if (ready() && !T.relay) { T.send = (o) => { if (T.rel.readyState === 'open') T.rel.send(JSON.stringify(o)); }; T.bin = (a) => { if (T.fast.readyState === 'open' && T.fast.bufferedAmount < 96000) T.fast.send(a); }; opened(); } };
+        ch.onclose = () => { if (!T.relay && T.opened) h.onClose && h.onClose('closed'); };
+        if (ch.readyState === 'open') ch.onopen();
+      };
+      pc.onicecandidate = (e) => { if (e.candidate) root.child(me + 'c').push(JSON.stringify(e.candidate.toJSON())).catch(() => { }); };
+      const addC = (c) => pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => { });
+      off(root.child(them + 'c'), 'child_added', (snap) => { const c = JSON.parse(snap.val()); if (pc.remoteDescription) addC(c); else T.q.push(c); });
+      T.flush = () => { T.q.forEach(addC); T.q = []; };
+      pc.onconnectionstatechange = () => { if (!T.relay && ['failed'].includes(pc.connectionState) && !T.opened) useRelay(); };
+      if (role === 'host') { T.rel = pc.createDataChannel('rel', { ordered: true }); T.fast = pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 }); wire(T.rel); wire(T.fast); }
+      else pc.ondatachannel = (e) => { if (e.channel.label === 'rel') T.rel = e.channel; else T.fast = e.channel; wire(e.channel); };
+    }
+    // either side flips the room to relay → both follow
+    off(root.child('relay'), 'value', (snap) => { if (snap.val() === true && !T.opened) useRelay(); });
+    const armTimer = () => { clearTimeout(T.timer); T.timer = setTimeout(() => { if (!T.opened) { say('Direct link blocked on this network — using relay…'); useRelay(); } }, pc ? 6000 : 10); };
     if (role === 'host') {
-      T.rel = pc.createDataChannel('rel', { ordered: true }); T.fast = pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 });
-      wire(T.rel); wire(T.fast);
+      const offer = pc ? await pc.createOffer() : null; if (pc) await pc.setLocalDescription(offer);
+      await root.set({ host: ACCOUNT.uid(), created: firebase.database.ServerValue.TIMESTAMP, offer: offer ? { type: offer.type, sdp: offer.sdp } : null });
+      root.onDisconnect().remove();
+      off(root.child('guest'), 'value', (snap) => { if (!snap.val() || T.seen) return; T.seen = true; say('Opponent found — connecting…'); armTimer(); });
+      off(root.child('answer'), 'value', (snap) => { const a = snap.val(); if (!a || !pc || pc.currentRemoteDescription) return; pc.setRemoteDescription(new RTCSessionDescription(a)).then(T.flush).catch(() => { }); });
+    } else {
+      const v = (await root.once('value')).val();
+      if (!v || !v.host) throw new Error('No game with code ' + code + '. Check the code — the host must stay on the waiting screen.');
+      if (v.guest && v.guest !== ACCOUNT.uid()) throw new Error('That game already has two players. Ask the host for a new code.');
+      let ans = null;
+      if (pc && v.offer) { await pc.setRemoteDescription(new RTCSessionDescription(v.offer)); T.flush(); ans = await pc.createAnswer(); await pc.setLocalDescription(ans); }
+      await root.update({ guest: ACCOUNT.uid(), answer: ans ? { type: ans.type, sdp: ans.sdp } : null, joined: firebase.database.ServerValue.TIMESTAMP });
+      say('Joined — connecting…'); armTimer();
+    }
+    return T;
+  },
+  // legacy path (only if the Realtime Database script didn't load): Firestore signalling
+  async onlineFS(code, role, h) {
+    const db = ACCOUNT.db, ref = db.collection('rooms').doc(code), say = (t) => h.onStatus && h.onStatus(t);
+    const pc = new RTCPeerConnection({ iceServers: this.ICE }), T = { kind: 'online', role, pc, unsub: [], q: [], opened: false };
+    const wire = (ch) => { ch.binaryType = 'arraybuffer'; ch.onmessage = (e) => { if (typeof e.data === 'string') h.onMsg(JSON.parse(e.data)); else h.onBin(new Float32Array(e.data)); }; ch.onopen = () => { if (!T.opened && T.rel && T.rel.readyState === 'open' && T.fast && T.fast.readyState === 'open') { T.opened = true; say('Connected'); h.onOpen && h.onOpen(); } }; if (ch.readyState === 'open') ch.onopen(); };
+    T.send = (o) => { if (T.rel && T.rel.readyState === 'open') T.rel.send(JSON.stringify(o)); };
+    T.bin = (a) => { if (T.fast && T.fast.readyState === 'open') T.fast.send(a); };
+    T.close = () => { T.unsub.forEach((f) => f()); try { pc.close(); } catch (e) { } if (role === 'host') ref.delete().catch(() => { }); };
+    const mine = ref.collection(role === 'host' ? 'hc' : 'gc'), theirs = ref.collection(role === 'host' ? 'gc' : 'hc'), addC = (c) => pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => { });
+    pc.onicecandidate = (e) => { if (e.candidate) mine.add(e.candidate.toJSON()).catch(() => { }); };
+    T.unsub.push(theirs.onSnapshot((sn) => sn.docChanges().forEach((c) => { if (c.type === 'added') { const d = c.doc.data(); if (pc.remoteDescription) addC(d); else T.q.push(d); } })));
+    if (role === 'host') {
+      T.rel = pc.createDataChannel('rel', { ordered: true }); T.fast = pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 }); wire(T.rel); wire(T.fast);
       const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
       await ref.set({ host: ACCOUNT.uid(), created: Date.now(), offer: { type: offer.type, sdp: offer.sdp } });
-      T.unsub.push(ref.onSnapshot((d) => {
-        const v = d.data(); if (!v || !v.answer || pc.currentRemoteDescription) return;
-        say('Opponent found — connecting…');
-        pc.setRemoteDescription(new RTCSessionDescription(v.answer)).then(flushQ).catch(() => { });
-        // no direct link within 10s → relay
-        T.timer = setTimeout(() => { if (!T.opened) { ref.update({ relay: true }).catch(() => { }); T.useRelay(); } }, 10000);
-      }, (err) => say('⚠ ' + err.message)));
+      T.unsub.push(ref.onSnapshot((d) => { const v = d.data(); if (v && v.answer && !pc.currentRemoteDescription) pc.setRemoteDescription(new RTCSessionDescription(v.answer)).then(() => { T.q.forEach(addC); T.q = []; }); }));
     } else {
       pc.ondatachannel = (e) => { if (e.channel.label === 'rel') T.rel = e.channel; else T.fast = e.channel; wire(e.channel); };
-      const d = await ref.get(); if (!d.exists) throw new Error('No game with code ' + code + '. Check the code, and make sure the host is still on the waiting screen.');
-      const v = d.data(); if (v.answer) throw new Error('That game already has two players. Ask the host for a new code.');
-      await pc.setRemoteDescription(new RTCSessionDescription(v.offer)); flushQ();
+      const d = await ref.get(); if (!d.exists) throw new Error('No game with code ' + code + '.');
+      await pc.setRemoteDescription(new RTCSessionDescription(d.data().offer)); T.q.forEach(addC); T.q = [];
       const ans = await pc.createAnswer(); await pc.setLocalDescription(ans);
       await ref.update({ answer: { type: ans.type, sdp: ans.sdp }, guest: ACCOUNT.uid() });
-      say('Joined — connecting…');
-      T.unsub.push(ref.onSnapshot((dd) => { const w = dd.data(); if (w && w.relay) T.useRelay(); }));
     }
     return T;
   },
@@ -304,7 +326,7 @@ const MP = {
     return R;
   },
   kRatings(T) { const R = aiRatings(T.st, 'K'); R.KPW = U.clamp(T.st + 6, 50, 99); R.KAC = U.clamp(T.st + 4, 50, 99); return R; },
-  uni(T, home) { return MATCH.uniFor([T.c1, T.c2], home); },
+  uni(T, home) { return MATCH.uniFor([T.c1, T.c2], home, T.abbr); },
   rost(T) { return this.G.level === 'nfl' && typeof ROSTERS !== 'undefined' ? ROSTERS.slots('nfl', T.abbr, false) : null; },
   injMod(side, unit) { return this.G.inj.filter((x) => x.side === side && x.out > 0 && x.unit === unit).length * 1.5; },
   mkSetup(kind, play, defCall, defSlot, two) {
@@ -316,7 +338,7 @@ const MP = {
       kind, los: kind === 'pat' ? (G.level === 'nfl' ? 85 : 97) : kind === 'kickoff' ? G.kickFrom : G.ballOn, hashY: kind === 'scrimmage' ? G.hashY : 0, play, defCall: defCall || 'C3',
       user: { pos, R, abil: '', num: nm ? nm.num : pos === 'K' ? 3 : 12, w: 220, stamina: 1, last: nm ? nm.name : TO.abbr + ' ' + pos },
       offR: Math.round((kind === 'scrimmage' ? TO.off : TO.st) - this.injMod(off, 'O')), defR: Math.round((kind === 'scrimmage' ? TD.def : TD.st) - this.injMod(def, 'D')),
-      offCol: [TO.c1, TO.c2], defCol: [TD.c1, TD.c2], offUni: this.uni(TO, off === 'A'), defUni: this.uni(TD, def === 'A'),
+      offCol: [TO.c1, TO.c2], defCol: [TD.c1, TD.c2], offAbbr: TO.abbr, defAbbr: TD.abbr, offUni: this.uni(TO, off === 'A'), defUni: this.uni(TD, def === 'A'),
       userSide: 'O', firstDownX: G.mark, wind: { x: 0, y: 0 }, diff: { ai: 0, user: 0, pd: 1 }, level: G.level, targetBias: 0,
       weather: null, pulse: { v: 0.35, vsUser: false }, rosters: { O: ro, D: rd }, keyed: kind === 'scrimmage' && play ? PLAYLOCK.keyed(this.lockG(off), play) * 0.6 : 0,
       mp: { off: this.ctlOf(off), def: this.ctlOf(def), defSlot: defSlot || (kind === 'fg' || kind === 'pat' ? 'R0' : 'LB2') },
@@ -546,7 +568,7 @@ const MP = {
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
       if (IN.p('Escape')) { IN.flush(); return this.confirmLeave(); }
       this.sendInput();
-      this.applyFrame(S);
+      this.applyFrame(S, dt);
       RN.follow(S, dt); RN.draw(S, this.fieldInfo());
       if ((this._bt = (this._bt || 0) + dt) > 0.25) { this._bt = 0; this.renderBug(); }
     };
@@ -557,8 +579,11 @@ const MP = {
     if (p.length || r.length || key !== this._lastDown) { this.send({ t: 'in', d, p, r }); this._lastDown = key; }
     IN.flush();
   },
-  applyFrame(S) {
+  applyFrame(S, dt) {
     const f = this.frame, m = this.meta; if (!f) return;
+    // relay mode sends ~18 frames/s: between frames, glide everyone along their velocity so motion stays smooth
+    if (f === this._lastF) { if (dt && this.T && this.T.relay) for (const p of S.P) if (!p.down && !p.eng) { p.x += p.vx * dt; p.y += p.vy * dt; } return; }
+    this._lastF = f;
     const P = S.P; if (f.length < P.length * 10 + 8) return;
     for (let k = 0; k < P.length; k++) { const p = P[k], o = k * 10; p.x = f[o]; p.y = f[o + 1]; p.z = f[o + 2]; p.vx = f[o + 3]; p.vy = f[o + 4]; p.anim = f[o + 5]; p.down = f[o + 6] > 0; p.face = [f[o + 7], f[o + 8]]; p.eng = f[o + 9] > 0 ? p.eng || {} : null; }
     const o = P.length * 10, b = S.ball; b.x = f[o]; b.y = f[o + 1]; b.z = f[o + 2]; b.spin = f[o + 3];

@@ -95,10 +95,11 @@ const BATTLE = {
   week(C, grade, drill) {
     const b = C.battle; if (!b || b.weeks <= 0) return null;
     const ovr = CAREER.ovr(C), trust = C.life.coachTrust || 50;
-    const rivalGame = 62 + (b.ovr - 70) * 0.6 + U.gauss() * 7;
-    const d = ((grade != null ? grade : 60) - rivalGame) * 0.9 + (ovr - b.ovr) * 1.6 + (trust - 50) * 0.12 + (drill ? 4 : 0) + U.gauss() * 4;
-    b.pts = U.clamp(b.pts + d, -100, 100); b.ovr += U.chance(0.35) ? 1 : 0; b.weeks--;
-    b.log.push(Math.round(d));
+    const rivalGame = 65 + (b.ovr - 70) * 0.6 + U.gauss() * 7, cp = C.week && C.week.comp;
+    // skipping the competition period hands the rival the week's reps
+    const d = ((grade != null ? grade : 58) - rivalGame) * 0.8 + (ovr - b.ovr) * 1.4 + (trust - 50) * 0.1 + (drill ? 3 : 0) + (cp ? 0 : -10) + U.gauss() * 4;
+    b.pts = U.clamp(b.pts + d, -100, 100); b.ovr += U.chance(0.4) ? 1 : 0; b.weeks--;
+    b.log.push(Math.round(d + (cp ? cp.d : 0)));
     if (b.weeks > 0) return { d, done: false };
     const won = b.pts >= 0; b.result = won ? 'won' : 'lost';
     CAREER.news(won ? `<b>BATTLE WON:</b> You beat out ${U.esc(b.rival)}.${b.for === 'Scholarship' ? ' Coach put you on scholarship!' : ''}` : `<b>BATTLE LOST:</b> ${U.esc(b.rival)} gets the nod. Keep grinding.`);
@@ -108,11 +109,55 @@ const BATTLE = {
   },
   // depth while the battle is live (co-starters until the meter tips), then the result sticks unless the gap gets big
   depth(C, gap) {
-    const b = C.battle; if (b) return b.pts >= 8 ? 'Starter' : 'Backup';
-    const d = C.battleDone; if (!d || d.season !== (C.season && C.season.year)) return null;
+    const b = C.battle; if (b && b.for !== 'Scholarship') return b.pts >= 14 ? 'Starter' : 'Backup';
+    const d = C.battleDone; if (!d || d.for === 'Scholarship' || d.season !== (C.season && C.season.year)) return null;
     if (d.result === 'won' && gap > -4) return 'Starter';
     if (d.result === 'lost' && gap < 4) return 'Backup';
     return null;
+  },
+  // ---------------- competition period: a head-to-head drill every battle week ----------------
+  COMP: {
+    QB: { title: '7-ON-7 · COMPLETE 5 OF 7', type: 'timing', rounds: 7, label: 'THROW', goal: 5, thr: 0.45, unit: 'completions', line: 'Seven-on-seven, live rush, no checkdowns. You each get seven throws. Complete five or you\'re running with the twos.' },
+    HB: { title: 'BLITZ PICKUP & CUTS · WIN 8 OF 10', type: 'sequence', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'KeyR', 'KeyF'], n: 10, win: 0.85, goal: 8, unit: 'reps', line: 'Inside run and blitz pickup. Ten reps each. Miss a cut or whiff on a pickup and it shows up on film.' },
+    WR: { title: 'CONTESTED CATCHES · CATCH 5 OF 6', type: 'catch', n: 6, keys: ['KeyJ', 'KeyK', 'KeyL'], spd: 1.25, goal: 5, unit: 'catches', line: 'Jugs at full speed with a DB in your hip. Six balls each. Catch five or don\'t bother looking at the depth chart.' },
+    DE: { title: 'ONE-ON-ONES · WIN 7 OF 9', type: 'sequence', keys: ['KeyQ', 'KeyE', 'ArrowLeft', 'ArrowRight'], n: 9, win: 0.75, goal: 7, unit: 'reps', line: 'Pass-rush one-on-ones against the starting tackles. Nine reps. Win seven.' },
+    LB: { title: 'TEAM PERIOD · FIT 8 OF 10', type: 'sequence', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'], n: 10, win: 0.8, goal: 8, unit: 'fits', line: 'Inside drill. Read your key and fill the right gap. Ten snaps, and I want eight clean fits.' },
+    CB: { title: 'PRESS MAN · MIRROR 8 OF 10', type: 'sequence', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'], n: 10, win: 0.72, goal: 8, unit: 'reps', line: 'Press man against the ones. Ten routes. Lose more than two and you\'re on the bench.' },
+    K: { title: 'PRESSURE KICKS · MAKE 5 OF 6', type: 'timing', rounds: 6, label: 'KICK', ladder: true, goal: 5, thr: 0.45, unit: 'kicks', line: 'Whole team on the sideline, clock running. Six kicks, moving back every make. Hit five.' },
+  },
+  pending(C) { return !!(C.battle && C.battle.weeks > 0 && C.week && !C.week.comp && C.level !== 'hs' && this.COMP[C.player.pos]); },
+  teamCol(C) { const t = C.level === 'nfl' ? NFL_BY[C.pro.team] : COLLEGE_BY[C.col.abbr]; return [t.c1, t.c2, t.name]; },
+  compete(C, done) {
+    const b = C.battle, P = C.player, base = this.COMP[P.pos]; if (!b || !base) return done && done();
+    const [c1, c2, tn] = this.teamCol(C), nfl = C.level === 'nfl';
+    // tighter windows at higher levels and harder settings
+    const hard = (nfl ? 0.9 : 1) * ({ Freshman: 1.15, Varsity: 1.05, 'All-American': 0.95, Heisman: 0.88 }[C.settings && C.settings.difficulty] || 1);
+    const def = Object.assign({}, base, { kicker: 'POSITION BATTLE · COMPETITION PERIOD', sub: base.line, win: base.win ? base.win * hard : undefined, spd: base.spd ? base.spd / hard : (base.type === 'catch' ? 1.1 / hard : undefined) });
+    const n = def.rounds || def.n, coach = nfl ? 'Position coach' : (C.col && C.col.coach ? C.col.coach.hc : 'Position coach');
+    const port = (seed, name, sub) => `<div class="who">${APPEAR.portrait(seed, { c1, c2, num: '', size: 96 })}<b>${U.esc(name)}</b><small>${sub}</small></div>`;
+    UI.modal(`<div class="story"><div class="kicker">${U.esc(tn.toUpperCase())} · COMPETITION PERIOD · WEEK ${b.total - b.weeks + 1} OF ${b.total}</div><h2>${U.esc(def.title)}</h2>
+      <div class="comp-scene">${port(P.ap != null ? P.ap : APPEAR.seedFor(P.first, P.last), P.first + ' ' + P.last, 'You · ' + CAREER.ovr(C) + ' OVR')}<div class="bt-vs">VS</div>${port(APPEAR.hash(b.rival), b.rival, (b.tag || 'Incumbent') + ' · ' + b.ovr + ' OVR')}</div>
+      <div class="comp-coach">${APPEAR.portrait(APPEAR.hash(tn + 'coach'), { c1: '#222', c2: c1, size: 64, helmet: false })}<p><b>${U.esc(coach)}:</b> "${U.esc(def.line)}"</p></div>
+      <div class="comp-bar">THE BAR: ${def.goal} OF ${n} ${def.unit.toUpperCase()} · YOU GO FIRST</div>
+      <div class="choices"><button class="btn gold" data-m="go">LET'S GO</button><button class="btn ghost" data-m="skip">Skip it (the rival gets the reps)</button></div></div>`, (m) => {
+      UI.closeModal();
+      if (m !== 'go') { C.week.comp = { skipped: true, d: -8 }; b.pts = U.clamp(b.pts - 8, -100, 100); CAREER.news(`<b>BATTLE:</b> You sat out the competition period. ${U.esc(b.rival)} took every first-team rep.`); SAVE.autosave(C); return done && done(); }
+      ARCADE.run(def, c1, ({ score, raw }) => {
+        const mine = raw == null ? Math.round(score / 100 * n) : raw;
+        const p = U.clamp(0.6 + (b.ovr - 75) * 0.014 + (nfl ? 0.04 : 0), 0.38, 0.93); let rv = 0; for (let i = 0; i < n; i++) if (Math.random() < p) rv++;
+        const met = mine >= def.goal, d = Math.round((mine - rv) * 5 + (met ? 6 : -7));
+        b.pts = U.clamp(b.pts + d, -100, 100); C.week.comp = { me: mine, rv, n, d, met };
+        C.life.coachTrust = U.clamp(C.life.coachTrust + (met && mine >= rv ? 3 : met ? 1 : -3), 0, 100);
+        const say = met && mine > rv ? 'That\'s how you take a job. Ones next snap.' : met ? 'You cleared the bar, but so did he. Do it again Saturday.' : mine >= rv ? 'Neither of you hit it. Nobody\'s earning anything today.' : 'He out-worked you. Film room, now.';
+        CAREER.news(`<b>COMPETITION PERIOD:</b> ${mine}/${n} ${def.unit} vs ${U.esc(b.rival.split(' ').pop())} ${rv}/${n}. Battle meter ${d >= 0 ? '+' : ''}${d}.`);
+        SAVE.autosave(C);
+        UI.modal(`<div class="story"><div class="kicker">COMPETITION PERIOD · RESULT</div><h2>${met ? (mine > rv ? 'YOU WON THE PERIOD' : 'BAR CLEARED') : 'BELOW THE BAR'}</h2>
+          <div class="comp-scene"><div class="who"><b>YOU</b><div class="comp-res ${met ? 'ok' : 'no'}">${mine}/${n}</div></div><div class="bt-vs">VS</div><div class="who"><b>${U.esc(b.rival.split(' ').pop().toUpperCase())}</b><div class="comp-res ${rv >= def.goal ? 'ok' : 'no'}">${rv}/${n}</div></div></div>
+          <div class="comp-coach">${APPEAR.portrait(APPEAR.hash(tn + 'coach'), { c1: '#222', c2: c1, size: 64, helmet: false })}<p><b>${U.esc(coach)}:</b> "${say}"</p></div>
+          <div class="comp-bar">BATTLE METER ${d >= 0 ? '+' : ''}${d} · NOW ${b.pts >= 0 ? '+' : ''}${Math.round(b.pts)} (need +14 to start while it's open)</div>
+          <div class="choices"><button class="btn gold" data-m="ok">CONTINUE</button></div></div>`, () => { UI.closeModal(); done && done(); });
+      });
+    });
   },
   card(C) {
     const b = C.battle, last = C.battleDone;
@@ -121,6 +166,7 @@ const BATTLE = {
     return `<div class="card battle"><h4>POSITION BATTLE · ${b.weeks} WK LEFT</h4>
       <div class="bt"><div class="bt-me"><b>${U.esc(P.last)}</b><small>#${P.num} · ${CAREER.ovr(C)}</small></div><div class="bt-vs">VS</div><div class="bt-them"><b>${U.esc(b.rival.split(' ').pop())}</b><small>${b.tag || 'Incumbent'} · ${b.ovr}</small></div></div>
       <div class="bt-bar"><div style="width:${pct}%"></div><i style="left:50%"></i></div>
-      <div class="bt-log">${b.log.map((x) => `<span class="${x >= 0 ? 'up' : 'dn'}">${x >= 0 ? '+' : ''}${x}</span>`).join('')}</div></div>`;
+      <div class="bt-log">${b.log.map((x) => `<span class="${x >= 0 ? 'up' : 'dn'}">${x >= 0 ? '+' : ''}${x}</span>`).join('')}</div>
+      ${this.pending(C) ? `<p class="gold"><b>Competition period this week:</b> ${U.esc(this.COMP[P.pos].title)}. It runs before your next game.</p><button class="btn gold" data-act="comp">GO TO COMPETITION PERIOD</button>` : C.week && C.week.comp ? `<p class="dim">This week: ${C.week.comp.skipped ? 'skipped the competition period' : C.week.comp.me + '/' + C.week.comp.n + ' vs ' + C.week.comp.rv + '/' + C.week.comp.n} (${C.week.comp.d >= 0 ? '+' : ''}${C.week.comp.d})</p>` : ''}</div>`;
   },
 };

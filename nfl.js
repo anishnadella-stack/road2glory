@@ -21,7 +21,7 @@ const NFL = {
     const dy = (C.draft && C.draft.year) || C.calYear + 1;
     C.level = 'nfl'; C.phase = 'nfl-combine'; C.calYear = dy;
     C.colStats = C.col ? C.col.career : {}; C.colAwards = C.col ? C.col.awards.slice() : [];
-    C.pro = { year: dy, age: 18 + (dy - 2027), exp: 0, team: null, depth: 'Backup', history: [], awards: [], career: {}, cash: 0, earned: 0, endorse: 0,
+    C.pro = { year: dy, age: C.proAge0 != null ? C.proAge0 : 18 + (dy - 2027), exp: 0, team: null, depth: 'Backup', history: [], awards: [], career: {}, cash: 0, earned: 0, endorse: 0,
       contract: null, boosts: [], perks: {}, owned: {}, injury: 0, draftAdj: 0, combine: {}, interviews: {}, draft: null, probowls: 0, allpro1: 0, allpro2: 0, rings: 0, mvps: 0, seasons: 0, trustHist: [] };
     if (C.col) { const c = C.col, saved = Math.max(0, (c.cash || 0)) + (c.invest || 0); C.pro.cash = saved / 1e6; if (saved > 0) CAREER.news(`<b>Money:</b> ${NIL.fmt(saved)} from your college NIL savings${c.invest ? ' and investments' : ''} carried into your pro account.`); }
     C.life.coachTrust = 50; C.life.energy = 90; C.plan = { train: 8, film: 5, rest: 6, brand: 3, team: 3, family: 2 };
@@ -239,12 +239,14 @@ const NFL = {
   },
 
   // ================= TRAINING CAMP / PRESEASON =================
+  // rookies have to out-play a veteran by a clear margin; late picks and undrafted players even more so
+  rookieTax(C) { const pr = C.pro; if (pr.exp > 1) return 0; const rd = pr.round || 8, t = rd === 1 ? -1.5 : rd <= 3 ? 1 : rd <= 5 ? 2.5 : rd <= 7 ? 3.5 : 5; return pr.exp === 1 ? t * 0.4 : t; },
   incumbent(C) { const T = C.nfl.teams[C.pro.team]; return Math.round(70 + (T.r - 72) * 0.45 + (C.pro.incRoll || 0)); },
   depthEval(C, quiet) {
     if (C.pro.incRoll == null) C.pro.incRoll = U.rand(-3, 3);
-    const eff = CAREER.ovr(C) + (C.life.coachTrust - 50) * 0.1 + (C.pro.round === 1 && C.pro.exp === 0 ? 2.5 : 0) + (C.pro.team && C.pro.chem ? (C.pro.chem - 50) * 0.03 : 0);
+    const eff = CAREER.ovr(C) + (C.life.coachTrust - 50) * 0.1 + (C.pro.team && C.pro.chem ? (C.pro.chem - 50) * 0.03 : 0) - this.rookieTax(C);
     const gap = Math.round((eff - this.incumbent(C)) * 10) / 10, old = C.pro.depth;
-    C.pro.depth = BATTLE.depth(C, gap) || (gap >= 0 ? 'Starter' : gap >= -6 || C.pro.exp > 0 || C.pro.round ? 'Backup' : 'Practice Squad');
+    C.pro.depth = BATTLE.depth(C, gap) || (gap >= 1.5 ? 'Starter' : gap >= -6 || C.pro.exp > 0 || C.pro.round ? 'Backup' : 'Practice Squad');
     C.pro.gap = gap;
     if (!quiet && old !== C.pro.depth) CAREER.release(C.pro.depth === 'Starter' ? `${C.player.first} ${C.player.last} named the ${this.team(C).name}' starting ${C.player.pos}` : `${this.team(C).name} shuffle depth chart at ${C.player.pos}`, `${C.player.last} is listed as ${C.pro.depth.toLowerCase()} on this week's depth chart.`, null, 'team');
     return gap;
@@ -365,7 +367,7 @@ const NFL = {
     if (C.phase !== 'nfl-season') return this.route();
     if (!C.season.styleSet && C.season.gi === 0 && !C.currentMatch) return CAREER.seasonStyle(C, () => this.hub(tab));
     const P = C.player, T = this.team(C), ovr = CAREER.ovr(C), s = C.season;
-    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['team', 'STANDINGS'], ['plan', 'PLAN'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['money', 'MONEY'], ['shop', 'SHOP'], ['legacy', 'LEGACY'], ['save', 'SETTINGS']];
+    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['team', 'STANDINGS'], ['plan', 'PLAN'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['mates', 'TEAM STATS'], ['money', 'MONEY'], ['shop', 'SHOP'], ['legacy', 'LEGACY'], ['save', 'SETTINGS']];
     UI.render(`<div class="hub">
       <header class="hub-head" style="--tc:${T.c1};--tc2:${T.c2}">
         <div class="pc-port">${APPEAR.portrait(P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)), { c1: T.c1, c2: T.c2, num: P.num, w: P.weight, size: 92 })}</div>
@@ -381,9 +383,11 @@ const NFL = {
   click(e) {
     const b = e.target.closest('button,[data-act]'); if (!b) return; const C = this.C, d = b.dataset;
     if (d.tab) return this.hub(d.tab);
+    if ((d.act === 'nplay' || d.act === 'nsim') && BATTLE.pending(C)) return BATTLE.compete(C, () => d.act === 'nplay' ? this.play(false) : this.sim());
     if (d.act === 'nplay') return this.play(false);
     if (d.act === 'nresume') return this.play(true);
     if (d.act === 'nsim') return this.sim();
+    if (d.act === 'nbye' && BATTLE.pending(C)) return BATTLE.compete(C, () => this.bye());
     if (d.act === 'nbye') return this.bye();
     if (d.buy) return this.buy(d.buy);
     if (d.plan) { const [k, dv] = d.plan.split(':'); const tot = Object.values(C.plan).reduce((a, b2) => a + b2, 0); const nv = C.plan[k] + +dv; if (nv >= 0 && (dv < 0 || tot < 30)) C.plan[k] = nv; SAVE.autosave(C); return this.hub('plan'); }
@@ -537,6 +541,7 @@ const NFL = {
         CAREER.release(`${C.player.last} injured; expected to miss ${wk} week${wk === 1 ? '' : 's'}`, `The ${me.name}' ${pos} was hurt during the game against the ${NFL_BY[g.o].name}.`, null, 'team');
       }
     } else if (pr.injury > 0) pr.injury = Math.max(0, pr.injury - (pr.perks.pool ? 2 : 1));
+    TEAMSTATS.game(C, M);
     if (win) s.w++; else s.l++;
     g.res = { w: win, us: M.score.us, them: M.score.them, grade };
     C.stats.games.push({ label: g.label, opp: g.o, w: win, us: M.score.us, them: M.score.them, st: M.stats, grade, sim: !!M.simmed });

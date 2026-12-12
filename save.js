@@ -56,6 +56,7 @@ const SAVE = {
   ckey(slot) { return 'rtg_acct_' + ACCOUNT.uid() + '_' + slot; },
   async write(slot, C) {
     if (!ACCOUNT.uid()) { console.warn('not signed in; save skipped'); return false; }
+    if (C && C.kind !== 'franchise') { try { const o = JSON.parse(localStorage.getItem(this.ckey(slot)) || 'null'); if (o && o.kind === 'franchise') { UI.toast('Slot ' + slot + ' holds a Franchise save — pick another slot'); return false; } } catch (e) { } }
     const data = Object.assign({}, C, { _v: this.VERSION, _savedAt: new Date().toISOString(), _meta: this.meta(C) });
     const json = JSON.stringify(data);
     try { localStorage.setItem(this.ckey(slot), json); } catch (e) { /* cache full: cloud copy still written */ }

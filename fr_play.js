@@ -6,12 +6,30 @@
 const FRSAVE = {
   slot: null, _t: 0,
   meta() { const U_ = FR.U, t = FR.userTeam(), c = FR.Co(U_.user.coach); return { name: U_.franchiseName || (t ? t.name : 'Franchise'), pos: 'FRANCHISE', stars: 0, phase: FRFLOW.LABEL[U_.phase] || U_.phase, record: t ? t.rec.w + '-' + t.rec.l : '', school: t ? t.name : '', coach: c ? c.fn + ' ' + c.ln : '', year: U_.year, week: U_.week }; },
+  // Franchise slots F1–F5 are separate from Road to Glory career slots (1–5). Franchises made before v15
+  // live in a career slot (a stub there points at the universe); they keep working where they are.
+  FSLOTS: ['F1', 'F2', 'F3', 'F4', 'F5'],
+  legacy(slot) { return !/^F/.test(String(slot)); },
+  idxKey() { return 'rtg_fridx_' + ACCOUNT.uid(); },
+  async list() {
+    let idx = {}; try { idx = JSON.parse(localStorage.getItem(this.idxKey()) || '{}'); } catch (e) { }
+    if (ACCOUNT.rtdb && ACCOUNT.uid()) { try { const s = await ACCOUNT.rtdb.ref('fr/' + ACCOUNT.uid() + '/_idx').once('value'); const v = s.val() || {}; for (const k in v) if (!idx[k] || (v[k].at || '') >= (idx[k].at || '')) idx[k] = v[k]; } catch (e) { console.warn('franchise index read failed', e); } }
+    const out = this.FSLOTS.map((slot) => ({ slot, meta: idx[slot] && idx[slot].meta, at: idx[slot] && idx[slot].at }));
+    for (const s of await SAVE.list()) if (s.data && s.data.kind === 'franchise') out.push({ slot: s.slot, meta: s.data._meta, at: s.data._savedAt, legacy: true });
+    return out;
+  },
   async write(slot) {
-    slot = slot || this.slot || '1'; this.slot = slot; if (!ACCOUNT.uid()) return false;
+    slot = slot || this.slot || 'F1'; this.slot = slot; if (!ACCOUNT.uid()) return false;
     const blob = await FR.pack(), at = new Date().toISOString(), meta = this.meta();
     try { localStorage.setItem('rtg_fr_' + ACCOUNT.uid() + '_' + slot, blob); } catch (e) { }
     let ok = true;
     if (ACCOUNT.rtdb) { try { await ACCOUNT.rtdb.ref('fr/' + ACCOUNT.uid() + '/' + slot).set({ d: blob, at }); } catch (e) { ok = false; console.warn('franchise cloud save failed', e); } }
+    if (!this.legacy(slot)) {
+      try { const idx = JSON.parse(localStorage.getItem(this.idxKey()) || '{}'); idx[slot] = { meta, at }; localStorage.setItem(this.idxKey(), JSON.stringify(idx)); } catch (e) { }
+      if (ACCOUNT.rtdb) { try { await ACCOUNT.rtdb.ref('fr/' + ACCOUNT.uid() + '/_idx/' + slot).set({ meta, at }); } catch (e) { ok = false; } }
+      if (!ok && !this._warned) { this._warned = true; UI.toast('Cloud save failed — your franchise is cached in this browser'); }
+      return ok;
+    }
     const stub = { kind: 'franchise', slot, _savedAt: at, _meta: meta, _v: SAVE.VERSION, size: blob.length };
     try { localStorage.setItem(SAVE.ckey(slot), JSON.stringify(stub)); await ACCOUNT.saves().doc(slot).set({ data: JSON.stringify(stub), savedAt: at, meta, v: SAVE.VERSION }); } catch (e) { ok = false; }
     if (!ok && !this._warned) { this._warned = true; UI.toast('Cloud save failed — your franchise is cached in this browser'); }
@@ -24,7 +42,9 @@ const FRSAVE = {
     if (!blob) { try { blob = localStorage.getItem('rtg_fr_' + ACCOUNT.uid() + '_' + slot); } catch (e) { } }
     if (!blob) return null; return FR.unpack(blob);
   },
-  async remove(slot) { try { localStorage.removeItem('rtg_fr_' + ACCOUNT.uid() + '_' + slot); } catch (e) { } if (ACCOUNT.rtdb) try { await ACCOUNT.rtdb.ref('fr/' + ACCOUNT.uid() + '/' + slot).remove(); } catch (e) { } },
+  async remove(slot) {
+    if (!this.legacy(slot)) { try { const idx = JSON.parse(localStorage.getItem(this.idxKey()) || '{}'); delete idx[slot]; localStorage.setItem(this.idxKey(), JSON.stringify(idx)); } catch (e) { } if (ACCOUNT.rtdb) try { await ACCOUNT.rtdb.ref('fr/' + ACCOUNT.uid() + '/_idx/' + slot).remove(); } catch (e) { } }
+    try { localStorage.removeItem('rtg_fr_' + ACCOUNT.uid() + '_' + slot); } catch (e) { } if (ACCOUNT.rtdb) try { await ACCOUNT.rtdb.ref('fr/' + ACCOUNT.uid() + '/' + slot).remove(); } catch (e) { } },
   async exportFile() { const blob = await FR.pack(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ kind: 'franchise', d: blob })], { type: 'application/json' })); a.download = ('Franchise_' + (FR.U.franchiseName || 'save') + '_' + FR.U.year).replace(/[^A-Za-z0-9_-]/g, '') + '.json'; document.body.appendChild(a); a.click(); a.remove(); },
 };
 

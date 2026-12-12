@@ -1,8 +1,27 @@
-# Road to Glory: Gridiron — v14
+# Road to Glory: Gridiron — v15
 
 A College Football 26–style Road to Glory career game that runs locally in your browser.
 Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → recruiting → Early Signing Day → graduation → freshman move-in.
 Stage 2: college career — depth chart & coach trust, 12-game schedule, conference title game, 12-team CFP or bowls, AP poll, Heisman watch, awards, NIL, redshirt, transfer portal, and declaring for the NFL Draft (Stage 3 loads that save).
+
+## What's new in v15
+- **Start anywhere.** New careers can begin:
+  - in **high school** (CBC senior year, as before);
+  - as a **college freshman** at any school, on scholarship or as a walk-on. A school more than two star levels above you only takes you as a walk-on;
+  - or in the **NFL**, at the combine and draft after three generated college seasons.
+- **Team stats.** A new TEAM STATS tab in high school, college and the NFL shows passing, rushing, receiving, defense and kicking for you and your teammates. It covers every game, played or simmed, and has season and "with this team" career totals. The team box score is built from the final score and includes your own stats, so the numbers add up: your catches count toward your QB's completions, and so on.
+- **Harder position battles.** Every battle week has a **competition period** you must play before the game:
+  - QB: 7-on-7, complete 5 of 7
+  - WR: contested catches, catch 5 of 6
+  - HB: cuts and blitz pickup, win 8 of 10
+  - DE: one-on-ones, win 7 of 9
+  - LB: team period, fit 8 of 10
+  - CB: press man, mirror 8 of 10
+  - K: pressure kicks, make 5 of 6
+
+  Your rival gets the same reps. Skipping the period hands him the week. You now need +14 on the battle meter, instead of +8, to start while the battle is open.
+- **Harder climb.** True freshmen, walk-ons and late-round or undrafted NFL rookies start further back. At an SEC or Big Ten powerhouse, a non-redshirt freshman walk-on starts deep on the depth chart and has to win a 6-week scholarship battle first.
+- **Franchise saves are separate.** Franchise mode has its own Load screen and slots (F1–F5). Road to Glory saves no longer show franchises. Older franchises saved in a career slot still load from Franchise → Load, and career saves can't overwrite them.
 
 ## What's new in v14
 - **Online multiplayer that actually connects.** Games use the Firebase Realtime Database. A direct peer-to-peer link is tried first. If a school or home network blocks it, the game switches to a relay after about 6 seconds, so it still plays. **Both players must be signed in.** Host → share the 5-letter code → guest joins → kickoff.

@@ -151,7 +151,7 @@ const FRUI2 = {
   t_set() {
     const S = FR.U.settings, opt = (k, L, lab) => `<div class="set-row"><span>${lab}</span><div class="seg">${L.map(([v, n]) => `<button class="${String(S[k]) === String(v) ? 'on' : ''}" data-act="setk" data-k="${k}" data-v="${v}">${n}</button>`).join('')}</div></div>`;
     return `<div class="card">${opt('diff', [['Freshman', 'Freshman'], ['Varsity', 'Varsity'], ['All-American', 'All-American'], ['Heisman', 'Heisman']], 'Difficulty')}${opt('qlen', [[180, '3 min'], [300, '5 min'], [480, '8 min'], [720, '12 min']], 'Quarter length')}${opt('injuries', [[0, 'Off'], [0.6, 'Low'], [1, 'Normal'], [1.4, 'High']], 'Injuries')}${opt('recruit', [['manual', 'Manual'], ['auto', 'Automatic']], 'Recruiting')}${opt('trades', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], 'Trades')}${opt('cutscenes', [['major', 'Major only'], ['normal', 'Normal'], ['all', 'All']], 'Cutscenes')}</div>
-      <div class="card"><h4>SAVE</h4><p>Slot ${FRSAVE.slot || '1'} · ${U.esc(FR.U.franchiseName || '')}</p><div class="row"><button class="btn gold" data-act="saveNow">Save now</button><button class="btn" data-act="export">Export backup</button><button class="btn ghost" data-act="quit">Save & quit to title</button></div></div>
+      <div class="card"><h4>SAVE</h4><p>Franchise slot ${FRSAVE.legacy(FRSAVE.slot || 'F1') ? (FRSAVE.slot || '1') + ' (older save)' : String(FRSAVE.slot).slice(1)} · ${U.esc(FR.U.franchiseName || '')}</p><div class="row"><button class="btn gold" data-act="saveNow">Save now</button><button class="btn" data-act="export">Export backup</button><button class="btn ghost" data-act="quit">Save & quit to title</button></div></div>
       <div class="card"><h4>DATA IMPORT</h4><p class="dim">Update players from a JSON file — e.g. <code>[{"name":"Josh Allen","pos":"QB","ovr":92,"source":"your source","date":"2026-12-10"}]</code>. Matching players get the new ratings; the source and date are recorded. The game never labels imported numbers as official.</p><button class="btn" data-act="importData">Import ratings JSON</button>${(FR.U.dataLog || []).map((l) => `<p class="dim">${U.esc(l.date)} · ${U.esc(l.source)} · ${l.n} players</p>`).join('')}</div>`;
   },
   setk(d) { FR.U.settings[d.k] = isNaN(+d.v) ? d.v : +d.v; FRUI.hub(); },
@@ -316,3 +316,21 @@ const FRUI2 = {
   draftRecap(d, grades) { if (!d) return ''; const me = FR.U.user.team; return `<table class="tbl sm"><tbody>${d.picks.filter((x) => x.r === 1 || x.t === me).map((x) => `<tr class="${x.t === me ? 'me' : ''}" ${FR.P(x.pid) ? `data-p="${x.pid}"` : ''}><td>${x.pk}</td><td>${U.esc(FR.T(x.t).abbr)}</td><td>${U.esc(x.n)}</td><td>${x.pos}</td><td>${U.esc(x.col || '')}</td>${grades ? `<td>${grades[x.t] || ''}</td>` : ''}</tr>`).join('')}</tbody></table>`; },
 };
 Object.assign(FRUI, { t_recruit: FRUI2.t_recruit.bind(FRUI2), t_portal: FRUI2.t_portal.bind(FRUI2), t_staff: FRUI2.t_staff.bind(FRUI2), t_sched: FRUI2.t_sched.bind(FRUI2), t_stats: FRUI2.t_stats.bind(FRUI2), t_rank: FRUI2.t_rank.bind(FRUI2), t_league: FRUI2.t_league.bind(FRUI2), t_career: FRUI2.t_career.bind(FRUI2), t_set: FRUI2.t_set.bind(FRUI2), t_roster: FRUI2.t_roster.bind(FRUI2), t_fa: FRUI2.t_fa.bind(FRUI2), t_trade: FRUI2.t_trade.bind(FRUI2), t_draft: FRUI2.t_draft.bind(FRUI2), negotiate: FRUI2.negotiate.bind(FRUI2) });
+
+// ---------------- franchise load screen (separate from Road to Glory saves) ----------------
+FRUI.loadScreen = async function () {
+  UI.render('<div class="page"><div class="loading-big">LOADING SAVES…</div></div>');
+  const L = await FRSAVE.list();
+  const card = (s) => `<div class="slot"><div class="slot-n">${s.legacy ? 'OLDER FRANCHISE · SLOT ' + s.slot : 'FRANCHISE ' + s.slot.slice(1)}</div>
+    ${s.meta ? `<div class="slot-i"><b>${U.esc(s.meta.name || 'Franchise')}</b>${s.meta.coach ? ' · ' + U.esc(s.meta.coach) : ''}<br>${U.esc(s.meta.phase || '')} · ${U.esc(s.meta.record || '')}${s.at ? ' · ' + new Date(s.at).toLocaleString() : ''}</div>
+    <div class="row"><button class="btn" data-fl="${s.slot}">Load</button><button class="btn ghost" data-fd="${s.slot}">Delete</button></div>` : '<div class="slot-i dim">Empty</div>'}</div>`;
+  UI.render(`<div class="page"><div class="page-head"><div><div class="kicker">FRANCHISE MODE</div><h2>LOAD FRANCHISE</h2></div><button class="btn ghost" id="back">Back</button></div>
+    <div class="slots">${L.map(card).join('')}</div>
+    <p class="hint">Franchise saves are kept apart from your Road to Glory careers. Older franchises that were saved in a career slot still load from here, and keep working where they are.</p></div>`);
+  document.getElementById('back').onclick = () => FRUI.entry();
+  UI.app().onclick = async (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.fl) return CAREER.loadFranchise(b.dataset.fl);
+    if (b.dataset.fd) UI.modal(`<div class="story"><div class="kicker">DELETE FRANCHISE</div><h2>DELETE THIS FRANCHISE?</h2><p>This can't be undone. Export it from Settings first if you might want it later.</p><div class="choices"><button class="btn" data-m="yes">Delete</button><button class="btn ghost" data-m="no">Cancel</button></div></div>`, async (m) => { UI.closeModal(); if (m === 'yes') { if (FRSAVE.legacy(b.dataset.fd)) await SAVE.remove(b.dataset.fd); else await FRSAVE.remove(b.dataset.fd); } FRUI.loadScreen(); });
+  };
+};

@@ -92,7 +92,7 @@ const CAREER = {
   // ---------------- screens ----------------
   async title() {
     IN.active = false;
-    const saves = await SAVE.list(); const latest = saves.filter((s) => s.data).sort((a, b) => (b.data._savedAt || '').localeCompare(a.data._savedAt || ''))[0];
+    const saves = await SAVE.list(); const latest = saves.filter((s) => s.data && s.data.kind !== 'franchise').sort((a, b) => (b.data._savedAt || '').localeCompare(a.data._savedAt || ''))[0];
     UI.render(`<div class="title-screen live">
       <div class="t-logo"><div class="t-kicker">HS · COLLEGE · NFL</div><h1>ROAD TO<br>GLORY</h1></div>
       <div class="t-menu">
@@ -120,7 +120,7 @@ const CAREER = {
     const saves = await SAVE.list(), legacy = (await SAVE.listLegacy()).filter((s) => s.data && s.data.player);
     UI.render(`<div class="page"><div class="page-head"><h2>SAVES</h2><button class="btn ghost" id="back">Back</button></div>
       <div class="slots">${saves.map((s) => `<div class="slot"><div class="slot-n">${s.slot === 'auto' ? 'AUTOSAVE' : 'SLOT ' + s.slot}</div>
-        ${s.data ? `<div class="slot-i"><b>${U.esc(s.data._meta.name)}</b> · ${s.data._meta.pos} · ${U.stars(s.data._meta.stars)}<br>${s.data._meta.phase} · ${s.data._meta.record} · ${new Date(s.data._savedAt).toLocaleString()}</div>
+        ${s.data && s.data.kind === 'franchise' ? `<div class="slot-i dim">Holds an older Franchise save (${U.esc(s.data._meta ? s.data._meta.name : '')}). Open it from FRANCHISE → Load.</div>` : s.data ? `<div class="slot-i"><b>${U.esc(s.data._meta.name)}</b> · ${s.data._meta.pos} · ${U.stars(s.data._meta.stars)}<br>${s.data._meta.phase} · ${s.data._meta.record} · ${new Date(s.data._savedAt).toLocaleString()}</div>
         <div class="row"><button class="btn" data-load="${s.slot}">Load</button><button class="btn ghost" data-del="${s.slot}">Delete</button></div>` : '<div class="slot-i dim">Empty</div>'}</div>`).join('')}</div>
       <div class="row"><button class="btn" id="imp">Import save file (.json)</button></div>
       <p class="hint">Saves are stored in your account (<b>${U.esc((ACCOUNT.user && ACCOUNT.user.email) || '')}</b>) and follow you to any computer.</p>
@@ -187,7 +187,11 @@ const CAREER = {
             <label>Height<select id="fHt">${["5'8\"", "5'9\"", "5'10\"", "5'11\"", "6'0\"", "6'1\"", "6'2\"", "6'3\"", "6'4\"", "6'5\"", "6'6\""].map((h) => `<option ${h === P.ht ? 'selected' : ''}>${h}</option>`).join('')}</select></label>
             <label>Weight (lb)<input id="fWt" type="number" min="150" max="300" value="${P.wt}"></label>
             <label>Hometown<input id="fHome" value="St. Louis, MO" maxlength="30"></label>
-            <label class="wide">High school<input value="Christian Brothers College HS (CBC) · Cadets · Town and Country, MO" disabled></label>
+            <label class="wide">Start your career<select id="fStart"><option value="hs">High school — CBC senior season, recruiting, signing day</option><option value="college">College — true freshman at a school you pick</option><option value="nfl">NFL — combine and draft after 3 college seasons</option></select></label>
+            <label class="wide" id="wSchool" style="display:none">${'College'}<select id="fSchool">${COLLEGES.slice().sort((a, b) => b.p - a.p || a.name.localeCompare(b.name)).map((t) => `<option value="${t.abbr}" ${t.abbr === 'MIZ' ? 'selected' : ''}>${U.esc(t.name)} · ${CONF_NAMES[t.conf]} · ${'★'.repeat(t.p)}</option>`).join('')}</select></label>
+            <label id="wWalk" style="display:none">Roster spot<select id="fWalk"><option value="0">Scholarship</option><option value="1">Preferred walk-on</option></select></label>
+            <label class="wide" id="wHS">High school<input value="Christian Brothers College HS (CBC) · Cadets · Town and Country, MO" disabled></label>
+            <p class="hint wide" id="startNote"></p>
             <label>Difficulty<select id="fDiff">${Object.keys(DIFFICULTY).map((d) => `<option ${d === 'Varsity' ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
             <label>Game style<select id="fStyle"><option value="moments">Key Moments (play ~8–12 snaps/game)</option><option value="full">Every Snap (play all of your unit's snaps)</option></select></label>
             <label>Senior season<select id="fSeason"><option value="full">Full season (10 games + Class 6 playoffs)</option><option value="showcase">Showcase (5 games, like CFB 26)</option></select></label>
@@ -196,10 +200,23 @@ const CAREER = {
           <div class="summary">${U.stars(st.stars)} ${STAR_BUILDS.find((b) => b.stars === st.stars).name} · ${P.name} · ${ARCHETYPES[st.pos].find((a) => a.id === st.arch).name}</div>
           <div class="row end"><button class="btn big" id="go">START SENIOR YEAR</button></div></div>`);
         document.getElementById('back').onclick = () => { st.step = 2; step(); };
+        const sync = () => {
+          const v = document.getElementById('fStart').value, col = v !== 'hs', sc = COLLEGE_BY[document.getElementById('fSchool').value], walk = document.getElementById('fWalk');
+          document.getElementById('wSchool').style.display = col ? '' : 'none'; document.getElementById('wWalk').style.display = v === 'college' ? '' : 'none'; document.getElementById('wHS').style.display = col ? 'none' : '';
+          const canOffer = sc.p <= st.stars + 2; walk.options[0].disabled = !canOffer; if (!canOffer) walk.value = '1';
+          document.getElementById('go').textContent = v === 'hs' ? 'START SENIOR YEAR' : v === 'college' ? 'START FRESHMAN YEAR' : 'GO TO THE NFL COMBINE';
+          document.getElementById('startNote').innerHTML = v === 'college' ? (canOffer ? `${U.esc(sc.name)} will offer a ${st.stars}-star a scholarship. True freshmen rarely start at a top program; walk-ons almost never do.` : `<b>${U.esc(sc.name)} doesn't offer ${st.stars}-stars.</b> You can join as a preferred walk-on and fight for a scholarship.`) : v === 'nfl' ? `You played three seasons at ${U.esc(sc.name)} (stats are generated from your star rating) and declared for the draft. Your draft stock depends on your ratings, program and combine.` : '';
+        };
+        ['fStart', 'fSchool', 'fWalk'].forEach((id) => { document.getElementById(id).onchange = sync; }); sync();
         document.getElementById('go').onclick = async () => {
           const v = (id) => document.getElementById(id).value.trim();
+          const taken = (await SAVE.list()).find((s) => s.slot === v('fSlot') && s.data);
+          if (taken && taken.data.kind === 'franchise') return UI.toast('Slot ' + v('fSlot') + ' holds a Franchise save — pick another slot');
           this.C = this.newCareer({ stars: st.stars, pos: st.pos, arch: st.arch, first: v('fFirst') || 'Player', last: v('fLast') || 'One', num: U.clamp(+v('fNum') || 0, 0, 99),
             height: v('fHt'), weight: U.clamp(+v('fWt') || P.wt, 150, 300), hometown: v('fHome'), difficulty: v('fDiff'), style: v('fStyle'), season: v('fSeason'), slot: v('fSlot') });
+          const start = v('fStart');
+          if (start === 'college') return this.startCollege(this.C, v('fSchool'), v('fWalk') === '1');
+          if (start === 'nfl') return this.startNFL(this.C, v('fSchool'));
           await SAVE.write(this.C.slot, this.C);
           this.offerTutorial();
         };
@@ -208,6 +225,35 @@ const CAREER = {
     step();
   },
 
+  // ---------------- skip ahead: start in college or the NFL ----------------
+  startCollege(C, abbr, walk) {
+    const s = COLLEGE_BY[abbr] || COLLEGE_BY.MIZ, P = C.player;
+    for (const k of POSITIONS[P.pos].key) P.ratings[k] = Math.min(99, P.ratings[k] + 2); // a senior season of development
+    C.startAt = 'college'; C.recruit.committed = s.abbr;
+    C.signed = { abbr: s.abbr, name: s.name, c1: s.c1, c2: s.c2, p: s.p, walkOn: !!walk || s.p > P.stars + 2 };
+    C.college = { school: s.name, abbr: s.abbr, year: 'Freshman', roommate: U.pick(FIRST) + ' ' + U.pick(LAST) };
+    UI.closeModal && UI.closeModal(); COLLEGE.begin(C);
+  },
+  startNFL(C, abbr) {
+    const s = COLLEGE_BY[abbr] || COLLEGE_BY.MIZ, P = C.player, keys = POSITIONS[P.pos].key;
+    for (const k in P.ratings) P.ratings[k] = Math.min(99, P.ratings[k] + (keys.includes(k) ? 9 : 4)); // three college seasons of growth
+    P.sp += 10; C.startAt = 'nfl'; C.signed = { abbr: s.abbr, name: s.name, c1: s.c1, c2: s.c2, p: s.p, walkOn: false };
+    C.col = { abbr: s.abbr, year: 4, seasons: 3, rsUsed: false, rsYear: false, depth: 'Starter', chem: 60, nil: 0, roommate: '', captain: true, injured: 0, inelig: 0, heismanHype: 0, draftBuzz: P.stars * 2, history: [], awards: [], career: {}, walkOn: false, transfers: 0, cash: 0, invest: 0 };
+    const grades = [];
+    ['FR', 'SO', 'JR'].forEach((cls, i) => {
+      const y = 2024 + i, g = U.clamp(56 + (P.stars - 2) * 6 + i * 4 + U.gauss() * 3, 40, 95), st = {}, gp = i === 0 ? 8 : 12;
+      for (let k = 0; k < gp; k++) TEAMSTATS.sum(st, this.fakeStats(P.pos, U.clamp(g + U.gauss() * 6, 30, 99)));
+      const w = U.clamp(Math.round(4 + s.p * 1.2 + U.gauss() * 1.5), 2, 12);
+      C.col.history.push({ year: y, school: s.abbr, cls, w, l: 12 - w, st, note: '' }); TEAMSTATS.sum(C.col.career, st); grades.push(g);
+      if (i === 2 && g >= 78) C.col.awards.push(`${y} ${g >= 86 ? 'First' : 'Second'}-Team All-${CONF_NAMES[s.conf]}`);
+    });
+    C.level = 'college'; C.calYear = 2026; C.stats = { season: {}, games: [] };
+    C.season = { year: 2026, gi: 0, schedule: [], w: 0, l: 0, grades: grades.map(Math.round), gradeAvg: grades.reduce((a, b) => a + b, 0) / 3, gp: 12, redshirt: false };
+    const v = COLLEGE.draftValue(C);
+    C.draft = { year: 2027, proj: v.label, pick: v.pick, round: v.round, range: v.range, total: v.total, bonus: v.bonus, posRank: v.posRank };
+    C.proAge0 = 21; C.phase = 'stage3-pending';
+    NFL.begin(C);
+  },
   offerTutorial() {
     UI.modal(`<div class="story"><div class="kicker">WELCOME TO ROAD TO GLORY</div><h2>INTERACTIVE TUTORIAL</h2>
       <p>Learn your position by actually doing it: the coach walks you through every control on a practice field, one step at a time, and waits until you get each one right.</p>
@@ -262,7 +308,7 @@ const CAREER = {
     this.tab = tab || this.tab || 'home';
     if (C.phase === 'hs-offseason') this.tab = tab || (this.tab === 'home' ? 'home' : this.tab);
     const P = C.player, ovr = this.ovr(C), arch = this.arch(C);
-    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['recruit', 'RECRUITING'], ['plan', 'PLAN'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['save', 'SETTINGS']];
+    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['recruit', 'RECRUITING'], ['plan', 'PLAN'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['mates', 'TEAM STATS'], ['save', 'SETTINGS']];
     UI.render(`<div class="hub">
       <header class="hub-head" style="--tc:${CBC.c1};--tc2:${CBC.c2}">
         <div class="pc-port">${APPEAR.portrait(P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)), { c1: CBC.c1, c2: CBC.c2, num: P.num, w: P.weight, size: 92 })}</div>
@@ -278,6 +324,8 @@ const CAREER = {
   hubClick(e) {
     const b = e.target.closest('button,[data-act]'); if (!b) return; const C = this.C, d = b.dataset;
     if (d.tab) return this.hub(d.tab);
+    if (d.mv) { TEAMSTATS.view = d.mv; return this.hub('mates'); }
+    if (d.act === 'comp') return BATTLE.compete(C, () => this.hub());
     if (d.abil) { const a = this.abilList(C).find((x) => x.name === d.abil), cost = this.abilCost(C); if (a && !C.player.abilities.includes(a.name) && C.player.sp >= cost && this.ovr(C) >= this.abilReq(C)) { C.player.sp -= cost; C.player.abilities.push(a.name); this.news('ABILITY UNLOCKED: ' + a.name); UI.toast('Ability unlocked: ' + a.name); SAVE.autosave(C); } return this.hub('player'); }
     if (d.act === 'drill') { if (C.week.drill) return UI.toast('You already did extra reps this week'); C.week.drill = true; return ARCADE.practice(C, () => this.hub()); }
     if (d.act === 'tutorial') return TUTORIAL.start(C, () => this.hub());
@@ -367,6 +415,7 @@ const CAREER = {
     const s = this.C.season;
     return `<div class="card"><h4>2026 CBC CADETS</h4><div class="sched">${s.schedule.map((g, i) => { const O = HS_OPPS[g.o]; return `<div class="sg ${i === s.gi && !s.over ? 'cur' : ''}"><span>${U.esc(g.label)}</span><b>${g.home ? 'vs' : '@'} ${O.name}</b><span>${g.res ? `<em class="${g.res.w ? 'w' : 'l'}">${g.res.w ? 'W' : 'L'} ${g.res.us}-${g.res.them}</em> · grade ${g.res.grade}` : (s.over && i > s.gi ? '—' : '')}</span></div>`; }).join('')}</div></div>`;
   },
+  tab_mates() { return TEAMSTATS.tab(this.C); },
   tab_stats() {
     const C = this.C, st = C.stats.season, pos = C.player.pos;
     const line = this.statLine(pos, st) || 'No stats yet.';
@@ -541,6 +590,7 @@ const CAREER = {
     if (win) s.w++; else s.l++;
     g.res = { w: win, us: M.score.us, them: M.score.them, grade, auto: !!auto };
     for (const k in M.stats) { if (/Lng$|fgLong/.test(k)) C.stats.season[k] = Math.max(C.stats.season[k] || 0, M.stats[k]); else C.stats.season[k] = (C.stats.season[k] || 0) + M.stats[k]; }
+    TEAMSTATS.game(C, M);
     C.stats.games.push({ label: g.label, opp: HS_OPPS[g.o].abbr, w: win, us: M.score.us, them: M.score.them, st: M.stats, grade, auto: !!auto, sim: !!M.simmed });
     const sp = Math.round(grade / 20) + (win ? 1 : 0) - (auto ? 1 : 0);
     C.player.sp += Math.max(1, sp); C.life.coachTrust = U.clamp(C.life.coachTrust + (grade - 62) / 6, 0, 100);
@@ -709,7 +759,7 @@ const CAREER = {
   moveIn() {
     const C = this.C, s = C.signed, P = C.player, ovr = this.ovr(C);
     if (!C.college) {
-      const gap = ovr - (60 + s.p * 4) + (s.walkOn ? -6 : 0);
+      const big = Math.max(0, s.p - 3), gap = ovr - (60 + s.p * 4) - 1 - big * 1.2 + (s.walkOn ? -3 - big * 1.6 : 0);
       const depth = gap >= 6 ? 'Starter' : gap >= -1 ? 'Second string' : 'Bench (redshirt candidate)';
       C.college = { school: s.name, abbr: s.abbr, year: 'Freshman', depth, roommate: U.pick(FIRST) + ' ' + U.pick(LAST), dorm: 'Freshman residence hall', moveIn: 'June 2027' };
     }

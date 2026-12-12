@@ -14,7 +14,7 @@ const COLLEGE = {
   // ---------------- entering college ----------------
   begin(C) {
     const s = COLLEGE_BY[C.signed.abbr] || COLLEGE_BY.MIZ;
-    C.hsStats = C.stats; C.hsSeason = { w: C.season.w, l: C.season.l, champion: C.season.champion };
+    C.hsStats = C.stats; C.hsSeason = C.startAt === 'college' ? null : { w: C.season.w, l: C.season.l, champion: C.season.champion };
     C.level = 'college'; C.calYear = 2027;
     C.col = { abbr: s.abbr, year: 1, seasons: 0, rsUsed: false, rsYear: false, depth: 'Backup', chem: 50, nil: 0, roommate: (C.college && C.college.roommate) || U.pick(FIRST) + ' ' + U.pick(LAST),
       captain: false, injured: 0, inelig: 0, heismanHype: 0, draftBuzz: 0, history: [], awards: [], career: {}, walkOn: !!C.signed.walkOn, transfers: 0 };
@@ -50,21 +50,32 @@ const COLLEGE = {
     { // preseason position battle
       const ovr = CAREER.ovr(C), gap = C.col.gap, pos = C.player.pos;
       if (pos === 'K') { /* kickers just compete on the depth chart */ }
-      else if (C.col.walkOn) BATTLE.start(C, { tag: 'Scholarship ' + pos, ovr: Math.round(s0(C)), pts: -20 + gap * 3, weeks: 5, for: 'Scholarship' });
+      else if (C.col.walkOn) BATTLE.start(C, { tag: 'Scholarship ' + pos, ovr: Math.round(s0(C)) + Math.max(0, me.p - 3), pts: U.clamp(-24 - Math.max(0, me.p - 3) * 4 + gap * 1.2, -65, -12), weeks: 6, for: 'Scholarship' });
       else if (C.col.pending5) BATTLE.start(C, { tag: '5★ Freshman', ovr: ovr + U.randi(-1, 4), pts: Math.min(10, gap * 3), weeks: 4 });
-      else if (C.col.newTransfer || Math.abs(gap) <= 6) BATTLE.start(C, { tag: C.col.newTransfer ? 'Incumbent' : U.pick(['Incumbent', 'Returning starter', 'Juco transfer', 'Portal transfer']), ovr: Math.round(s0(C)), pts: U.clamp(gap * 6, -40, 40), weeks: 4 });
+      else if (C.col.newTransfer || Math.abs(gap) <= 8) BATTLE.start(C, { tag: C.col.newTransfer ? 'Incumbent' : U.pick(['Incumbent', 'Returning starter', 'Juco transfer', 'Portal transfer']), ovr: Math.round(s0(C)), pts: U.clamp(gap * 4 - (C.col.year === 1 ? 6 : 0), -45, 35), weeks: 4 });
       C.col.pending5 = false; C.col.newTransfer = false;
       function s0(C) { return C.season.inc; }
     }
+    this.depthEval(C, true); // depth with the camp battle in place
     NIL.season(C);
     C.phase = 'col-season';
   },
+  // how much harder it is to climb the depth chart: true freshmen and walk-ons at big programs start well behind
+  climb(C) {
+    const p = this.team(C).p, big = Math.max(0, p - 3), c = C.col;
+    let t = 0;
+    if (c.year === 1 && !c.rsYear) t += 1 + big * 1.2;            // true freshman: SEC/Big Ten powerhouse ≈ −4.6
+    else if (c.year === 1 || c.year === 2) t += big * 0.5;           // redshirt freshman / sophomore
+    if (c.walkOn) t += 3 + big * 1.6;                                // walk-on: powerhouse ≈ −7.8 more
+    if (c.newTransfer || (C.season && C.season.gi === 0 && c.transfers && c.seasons === 0)) t += 1;
+    return t;
+  },
   depthEval(C, quiet) {
     const s = C.season, ovr = CAREER.ovr(C);
-    const eff = ovr + (C.life.coachTrust - 50) * 0.12 + ((C.col.chem || 50) - 50) * 0.04 + (C.col.captain ? 1.5 : 0);
+    const eff = ovr + (C.life.coachTrust - 50) * 0.12 + ((C.col.chem || 50) - 50) * 0.04 + (C.col.captain ? 1.5 : 0) - this.climb(C);
     const diff = Math.round((eff - s.inc) * 10) / 10;
     const old = C.col.depth;
-    C.col.depth = BATTLE.depth(C, diff) || (diff >= 0 ? 'Starter' : diff >= -5 ? 'Backup' : '3rd String');
+    C.col.depth = BATTLE.depth(C, diff) || (diff >= 1.5 ? 'Starter' : diff >= -4 ? 'Backup' : '3rd String');
     C.col.gap = diff;
     if (!quiet && old !== C.col.depth) CAREER.release(C.col.depth === 'Starter' ? `${C.player.first} ${C.player.last} named starting ${C.player.pos}` : `Depth chart shake-up at ${C.player.pos}`, C.col.depth === 'Starter' ? `${COLLEGE.team(C).name} released its updated depth chart, listing ${C.player.last} as the No. 1 ${C.player.pos}.` : `${C.player.last} is listed as ${C.col.depth.toLowerCase()} on this week's depth chart.`, null, 'team');
     if (false) CAREER.news(C.col.depth === 'Starter' ? `<b>DEPTH CHART:</b> You've been named the starting ${C.player.pos}!` : `<b>DEPTH CHART:</b> You are now ${C.col.depth.toLowerCase()} at ${C.player.pos}.`);
@@ -154,7 +165,7 @@ const COLLEGE = {
     if (C.phase === 'stage3-pending') return this.stage3();
     if (C.phase === 'col-season' && !C.season.styleSet && C.season.gi === 0 && !C.currentMatch) return CAREER.seasonStyle(C, () => this.hub(tab));
     const P = C.player, me = this.team(C), ovr = CAREER.ovr(C), rk = this.rank(C, me.abbr);
-    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['team', 'TEAM & POLL'], ['plan', 'PLAN'], ['nil', 'NIL & MONEY'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['awards', 'AWARDS & DRAFT'], ['save', 'SETTINGS']];
+    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['team', 'TEAM & POLL'], ['plan', 'PLAN'], ['nil', 'NIL & MONEY'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['mates', 'TEAM STATS'], ['awards', 'AWARDS & DRAFT'], ['save', 'SETTINGS']];
     UI.render(`<div class="hub">
       <header class="hub-head" style="--tc:${me.c1};--tc2:${me.c2}">
         <div class="pc-port">${APPEAR.portrait(P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)), { c1: me.c1, c2: me.c2, num: P.num, w: P.weight, size: 92 })}</div>
@@ -171,6 +182,7 @@ const COLLEGE = {
   click(e) {
     const b = e.target.closest('button,[data-act]'); if (!b) return; const C = this.C, d = b.dataset;
     if (d.tab) return this.hub(d.tab);
+    if ((d.act === 'cplay' || d.act === 'csim') && BATTLE.pending(C)) return BATTLE.compete(C, () => d.act === 'cplay' ? this.play(false) : this.sim());
     if (d.act === 'cplay') return this.play(false);
     if (d.act === 'cresume') return this.play(true);
     if (d.act === 'csim') return this.sim();
@@ -257,6 +269,7 @@ const COLLEGE = {
       NIL.tickBoosts(C);
     }
     { const or = this.rank(C, g.o); if (win && or) s.qw = (s.qw || 0) + (or <= 10 ? 1.5 : 1); if (win) s.marg = (s.marg || 0) + U.clamp(M.score.us - M.score.them, 0, 28); }
+    TEAMSTATS.game(C, M);
     if (win) s.w++; else s.l++;
     if (g.conf) { if (win) s.cw++; else s.cl++; }
     const L = C.league.teams, O = L[g.o]; if (win) O.l++; else O.w++; if (g.conf) { if (win) O.cl++; else O.cw++; }

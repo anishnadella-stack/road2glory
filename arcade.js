@@ -174,7 +174,7 @@ const ARCADE = {
         }
       },
       score: () => hits.reduce((a, b) => a + b, 0) / rounds * 100,
-      raw: () => hits.filter((h) => h > 0.3).length,
+      raw: () => hits.filter((h) => h > (def.thr || 0.3)).length,
     };
   },
   // alternate two keys as fast as possible
@@ -230,7 +230,7 @@ const ARCADE = {
     return {
       hud: () => `${Math.min(done + 1, n)}/${n}`,
       step(dt, g, foot) {
-        nextT -= dt; if (nextT <= 0 && spawned < n) { const side = U.chance(0.5) ? -1 : 1; balls.push({ x: side < 0 ? -20 : 740, side, k: U.pick(def.keys), v: U.rand(260, 380) + spawned * 8, res: null }); spawned++; nextT = U.rand(0.55, 1.05); }
+        nextT -= dt; if (nextT <= 0 && spawned < n) { const side = U.chance(0.5) ? -1 : 1; balls.push({ x: side < 0 ? -20 : 740, side, k: U.pick(def.keys), v: (U.rand(260, 380) + spawned * 8) * (def.spd || 1), res: null }); spawned++; nextT = U.rand(0.55, 1.05); }
         foot.textContent = 'Press J / K / L as the ball reaches the circle';
         g.strokeStyle = '#ffd23f'; g.lineWidth = 4; g.beginPath(); g.arc(360, 150, 34, 0, 6.283); g.stroke();
         for (const b of balls) {

@@ -29,7 +29,7 @@ const FRUI = {
         <button class="fe-card" data-m="nfl"><i>🏟</i><b>NFL FRANCHISE</b><span>Coach, GM, or both.</span></button>
         <button class="fe-card" data-m="load"><i>☰</i><b>LOAD FRANCHISE</b><span>Continue a saved universe.</span></button>
       </div><div class="row"><button class="btn ghost" data-m="back">← Back</button></div></div></div>`);
-    UI.app().onclick = (e) => { const b = e.target.closest('[data-m]'); if (!b) return; const m = b.dataset.m; if (m === 'back') return CAREER.title(); if (m === 'load') return CAREER.loadScreen(); this.setup(m); };
+    UI.app().onclick = (e) => { const b = e.target.closest('[data-m]'); if (!b) return; const m = b.dataset.m; if (m === 'back') return CAREER.title(); if (m === 'load') return this.loadScreen(); this.setup(m); };
   },
   setup(mode) {
     UI.render(`<div class="page"><div class="loading-big">GENERATING UNIVERSE…<small>Colleges, NFL rosters, coaches, recruiting class</small></div></div>`);
@@ -37,7 +37,7 @@ const FRUI = {
       FR.newUniverse({ mode }); const U_ = FR.U;
       for (const t of Object.values(U_.teams)) { const u = FR.unitR(t); t._pre = u; const wp = U.clamp(0.5 + (u.ovr - (t.id[0] === 'N' ? 76 : 70)) * 0.035 + FR.gauss() * 0.12, 0.08, 0.95), g = t.id[0] === 'N' ? 17 : 12, w = Math.round(wp * g); t.hist.push({ y: U_.year - 1, w, l: g - w, t: 0, rk: null }); }
       if (typeof REAL_POLL !== 'undefined' && U_.year - 1 === REAL_POLL.y) for (const [rk, ab, rec] of REAL_POLL.poll) { const t = U_.teams['C' + ab]; if (!t) continue; const [w, l] = rec.split('-').map(Number), h = t.hist[t.hist.length - 1]; Object.assign(h, { w, l, rk, real: 1 }); }
-      this._st = { mode, lv: mode === 'nfl' ? 'N' : 'C', filter: 'all', team: null, step: 0, coach: { fn: '', ln: '', exp: 'Veteran', arch: 'Tactician', off: 'Spread', def: '4-3', age: 42 }, role: 'HCGM', settings: { diff: 'All-American', qlen: 300, injuries: 1, recruit: 'manual', trades: 'normal', deadline: 9, cutscenes: 'normal' }, slot: '1', name: '' };
+      this._st = { mode, lv: mode === 'nfl' ? 'N' : 'C', filter: 'all', team: null, step: 0, coach: { fn: '', ln: '', exp: 'Veteran', arch: 'Tactician', off: 'Spread', def: '4-3', age: 42 }, role: 'HCGM', settings: { diff: 'All-American', qlen: 300, injuries: 1, recruit: 'manual', trades: 'normal', deadline: 9, cutscenes: 'normal' }, slot: 'F1', name: '' };
       this.setupDraw();
     }, 30);
   },
@@ -76,7 +76,7 @@ const FRUI = {
           ${opt('injuries', [[0, 'Off'], [0.6, 'Low'], [1, 'Normal'], [1.4, 'High']], 'Injury frequency')}${opt('recruit', [['manual', 'Manual'], ['auto', 'Automatic']], 'Recruiting')}${opt('trades', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], 'Trade difficulty')}
           ${opt('deadline', [[6, 'Week 6'], [9, 'Week 9'], [12, 'Week 12']], 'NFL trade deadline')}${opt('cutscenes', [['major', 'Major only'], ['normal', 'Normal'], ['all', 'All']], 'Cutscene frequency')}
           <div class="set-row"><span>Franchise name</span><input id="fname" value="${U.esc(st.name || t.name + ' ' + (st.mode === 'cu' ? 'Universe' : st.mode === 'nfl' ? 'Franchise' : 'Dynasty'))}" maxlength="40"></div>
-          <div class="set-row"><span>Save slot</span><div class="seg">${['1', '2', '3', '4', '5'].map((s) => `<button class="${st.slot === s ? 'on' : ''}" data-slot="${s}">${s}</button>`).join('')}</div></div>
+          <div class="set-row"><span>Save slot</span><div class="seg">${FRSAVE.FSLOTS.map((s) => `<button class="${st.slot === s ? 'on' : ''}" data-slot="${s}">${s.slice(1)}${(this._used || {})[s] ? '•' : ''}</button>`).join('')}</div></div>
           <p class="hint">Ratings in this mode are generated estimates. NFL first-string names follow the Ourlads depth charts (Dec 2026); salary cap figures follow the 2026 cap. Nothing here is an official EA rating.</p></div>
         <div class="row end"><button class="btn big gold" data-go="1">START ${st.mode === 'cu' ? 'UNIVERSE' : st.mode === 'nfl' ? 'FRANCHISE' : 'DYNASTY'} ›</button></div></div>`);
       UI.app().onclick = async (e) => { const b = e.target.closest('button'); if (!b) return; st.name = this.$('fname').value; if (b.dataset.back) { st.step = 1; return this.setupDraw(); } if (b.dataset.k) { S[b.dataset.k] = isNaN(+b.dataset.v) ? b.dataset.v : +b.dataset.v; return this.setupDraw(); } if (b.dataset.slot) { st.slot = b.dataset.slot; return this.setupDraw(); }

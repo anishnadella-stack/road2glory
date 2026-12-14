@@ -22,7 +22,7 @@ const FR = {
   ovr(p) {
     const W = FRD.W[p.pos]; let s = 0, t = 0;
     for (const k in W) { s += (p.r[k] != null ? p.r[k] : p.b) * W[k]; t += W[k]; }
-    return Math.round(U.clamp(s / t, 30, 99));
+    return Math.round(U.clamp(s / t + (p.oadj || 0), 30, 99)); // oadj keeps a real player's source OVR as the starting point
   },
   setOvr(p) { p.ovr = this.ovr(p); return p.ovr; },
   // full engine rating set (key attributes + derived base for the rest), with form/morale/injury effects
@@ -185,21 +185,30 @@ const FR = {
     }
   },
   backfillCollege(p, t) { const out = []; for (let y = 1; y < p.yr; y++) out.push({ y: this.U.year - (p.yr - y), t: t.abbr, l: 'C', gp: 0, s: {} }); return out; },
+  // NFL rosters: every Madden 26 player on that team (real names, sizes, OVR and attributes);
+  // positions Madden lists too few players at are topped up with generated depth. Ages, contracts,
+  // draft history and development traits are not in the source and are generated (flagged p.est).
   fillNFL(t) {
-    const real = NFL_ROSTER[t.abbr] || NFL_ROSTER[{ ARZ: 'ARI', ARI: 'ARZ' }[t.abbr]] || {};
-    const realList = { QB: real.QB ? [real.QB] : [], HB: real.RB ? [real.RB] : [], TE: real.TE ? [real.TE] : [], WR: real.WR || [], DE: real.DE || [], DT: real.DT || [], CB: real.CB || [], S: real.S || [] };
-    for (const pos in FRD.NROSTER) for (let i = 0; i < FRD.NROSTER[pos]; i++) {
-      const starter = i < (FRD.STARTERS[pos] || 1), rl = realList[pos] && realList[pos][i];
-      const ovr = U.clamp(Math.round((starter ? 78 : 66) + this.gauss() * (starter ? 6 : 5) + (rl ? 3 : 0) + (pos === 'QB' && starter ? 2 : 0)), 52, 97);
-      const age = U.clamp(Math.round(26 + this.gauss() * 3 + (starter ? 1 : -1)), 21, 37);
-      const p = this.genPlayer({ pos, ovr, age, team: t.id, stars: U.randi(2, 5), name: rl ? rl[0] : null });
-      if (rl) { p.num = rl[1]; p.real = 1; } else p.num = this.freeNum(t, p);
+    const M = typeof NFLDB !== 'undefined' && NFLDB.ok() ? NFLDB.players(t.abbr) : [];
+    const mk = (pos, ovr, age, o) => {
+      const p = this.genPlayer({ pos, ovr, age, team: t.id, stars: U.randi(2, 5), name: o ? o.n : null });
+      if (o) {
+        p.r = Object.assign({}, o.R); p.oadj = 0; p.oadj = o.ovr - this.ovr(p); p.ovr = o.ovr; p.mOvr = o.ovr; p.real = 1; p.src = 'M26';
+        p.num = o.num; p.numEst = o.numAssigned; if (o.ht) p.ht = o.ht; if (o.wt) p.wt = o.wt; p.mpos = o.mp; p.est = ['age', 'dev', 'pot', 'contract', 'college', 'draft'];
+        p.pot = U.clamp(Math.max(p.ovr, p.pot), p.ovr, 99);
+      } else p.num = this.freeNum(t, p);
       this.add(p);
       const exp = U.clamp(age - 22, 0, 15); p.exp = exp;
       const col = U.pick(COLLEGES.filter((c) => c.p >= 3)); p.col = col.abbr;
       const rd = ovr >= 86 ? U.randi(1, 2) : ovr >= 78 ? U.randi(1, 4) : U.randi(3, 8); p.dr = rd > 7 ? { y: this.U.year - exp, udfa: 1, team: t.abbr } : { y: this.U.year - exp, rd, pk: (rd - 1) * 32 + U.randi(1, 32), team: t.abbr };
       for (let y = 0; y < Math.min(4, exp + 4); y++) p.car.push({ y: this.U.year - exp - 4 + y, t: col.abbr, l: 'C', gp: 12, s: {} });
       p.con = FRCAP.newContract(p, FRCAP.value(p) * U.rand(0.85, 1.1), U.randi(1, 4), this.U.year);
+      return p;
+    };
+    for (const o of M) if (FRD.W[o.pos]) mk(o.pos, o.ovr, U.clamp(Math.round(26 + this.gauss() * 3 + (o.ovr >= 80 ? 1 : -1)), 21, 37), o);
+    for (const pos in FRD.NROSTER) {
+      const have = FR.roster(t.id).filter((p) => p.pos === pos).length, gen = M.length ? Math.max(0, Math.min(FRD.NROSTER[pos], 2) - have) : FRD.NROSTER[pos] - have;
+      for (let i = 0; i < gen; i++) { const starter = !M.length && i < (FRD.STARTERS[pos] || 1); mk(pos, U.clamp(Math.round((starter ? 78 : 64) + this.gauss() * 5), 50, 90), U.clamp(Math.round(25 + this.gauss() * 3), 21, 35), null); }
     }
   },
   nilVal(p, t) { const tier = FRD.NIL_TIERS.find(([o]) => p.ovr >= o); return +((tier ? tier[1] : 0.03) * (['QB', 'WR', 'HB'].includes(p.pos) ? 1.4 : 1) * (0.7 + (t ? t.pr : 3) * 0.1)).toFixed(2); },

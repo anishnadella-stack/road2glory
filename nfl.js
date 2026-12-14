@@ -34,7 +34,7 @@ const NFL = {
   },
   newLeague(C) {
     C.nfl = { teams: {}, place: {} };
-    for (const t of NFL_TEAMS) C.nfl.teams[t.abbr] = { r: Math.round(U.rand(72, 88)), w: 0, l: 0, pf: 0, pa: 0, dw: 0, dl: 0, cw: 0, cl: 0 };
+    for (const t of NFL_TEAMS) C.nfl.teams[t.abbr] = { r: typeof NFLDB !== 'undefined' && NFLDB.ok() ? NFLDB.team(t.abbr).ovr : Math.round(U.rand(72, 88)), w: 0, l: 0, pf: 0, pa: 0, dw: 0, dl: 0, cw: 0, cl: 0 };
     // previous-season finish (drives the same-place games and draft order)
     for (const t of NFL_TEAMS) { const T = C.nfl.teams[t.abbr]; T.pw = Math.max(0, Math.min(17, Math.round(8.5 + (T.r - 80) * 0.7 + U.gauss() * 2.5))); }
     this.places(C, 'pw');

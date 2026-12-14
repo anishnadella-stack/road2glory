@@ -2,6 +2,32 @@
 
 This file records the state of the master franchise/career redevelopment prompt: what works now, what is partly done, what is missing, and what the next session should build first. Every item marked **Done** was exercised by an automated browser or Node test (see "Testing").
 
+## v17 (Dec 14, 2026): Madden 26 NFL data + real CBC roster
+
+**Done (all verified by tests):**
+- **One NFL database** (`js/madden_data.js` + `js/nfldb.js`), built from the Madden NFL 26 final ratings: 1,967 players, 32 teams, 36 mapped attributes each.
+  - Used by career NFL games (lineups/ratings via `rosterFor`), the multiplayer team list and lineups, franchise rosters (Madden OVR at the start, 0 drift), NFL teammate stats, the career league team strengths, and player search/reprise ("keep ratings" loads the Madden attributes).
+  - Full reports are in `data_src/madden/REPORT.md` (A–E), with `comparison_report.md` alongside.
+- The engine now uses zone coverage (ZCV).
+- **CBC roster** (`data_src/cbc_roster_2026.txt` → `js/cbc_data.js`): all 105 players with real number, position, class, height and weight. Coach: Scott Pingel.
+  - The depth charts (QB1–4, WR1–18, OL1–19 and so on) and position battles come from it.
+  - Any CBC player can be searched and started with his identity kept; all 105 were tested.
+  - Underclassmen now play multiple HS seasons (`HSDEPTH`): Jr → Sr, then recruiting and college. Their class year flows to the college calendar.
+
+**Not done / limits:**
+- The sources have no NFL ages, dev traits, contracts or draft history for most players, so those stay generated and are flagged in `p.est`.
+- 1,688 jersey numbers are assigned, not real.
+- OL spots: 53 come from the site; the rest are classified (KC and BUF each have one G/T swap).
+- Long snappers are not imported.
+- College rosters are unchanged: Madden has no college data.
+- To move to Madden 27 (2026 season): re-extract, then run `python3 data_src/madden/build_madden.py`.
+
+**Tests run (3 passes each, 0 page errors):**
+- cbc.py: 105/105 reprise; Walker has 2 HS seasons.
+- v15, accept.js, fr1–3, v13, mpmix (NFL lineup with Madden ratings).
+- rp (Arch Manning; McConkey with Madden ratings), ol, staff.
+- A Node franchise season plus offseason: roster sizes 54–60.
+
 ## 1. Audit summary: what existed before this session
 
 | Area | State before v16 |

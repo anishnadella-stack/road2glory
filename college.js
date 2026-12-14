@@ -15,7 +15,7 @@ const COLLEGE = {
   begin(C) {
     const s = COLLEGE_BY[C.signed.abbr] || COLLEGE_BY.MIZ;
     C.hsStats = C.stats; C.hsSeason = C.startAt === 'college' ? null : { w: C.season.w, l: C.season.l, champion: C.season.champion };
-    C.level = 'college'; C.calYear = 2027;
+    C.level = 'college'; C.calYear = C.hs && C.hs.grad ? C.hs.grad : 2027;
     C.col = { abbr: s.abbr, year: 1, seasons: 0, rsUsed: false, rsYear: false, depth: 'Backup', chem: 50, nil: 0, roommate: (C.college && C.college.roommate) || U.pick(FIRST) + ' ' + U.pick(LAST),
       captain: false, injured: 0, inelig: 0, heismanHype: 0, draftBuzz: 0, history: [], awards: [], career: {}, walkOn: !!C.signed.walkOn, transfers: 0 };
     C.life.coachTrust = C.signed.walkOn ? 38 : 45; C.life.brand = Math.round(C.life.brand * 0.6); C.life.energy = 85;

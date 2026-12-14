@@ -1,8 +1,13 @@
-# Road to Glory: Gridiron — v16
+# Road to Glory: Gridiron — v17
 
 A College Football 26–style Road to Glory career game that runs locally in your browser.
 Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → recruiting → Early Signing Day → graduation → freshman move-in.
 Stage 2: college career — depth chart & coach trust, 12-game schedule, conference title game, 12-team CFP or bowls, AP poll, Heisman watch, awards, NIL, redshirt, transfer portal, and declaring for the NFL Draft (Stage 3 loads that save).
+
+## What's new in v17
+- NFL rosters and ratings now come from Madden NFL 26 final ratings (1,967 players), shared by career, franchise, multiplayer and player search.
+- The real 2026 CBC roster (105 players) supplies the HS depth chart; any CBC player can be started with his identity kept, and underclassmen play multiple HS seasons.
+- Details: data_src/madden/REPORT.md
 
 ## What's new in v16
 See **DEVELOPMENT_HANDOFF.md** for the full feature list, the partly done items, the test results and the next steps. Highlights:

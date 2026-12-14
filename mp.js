@@ -25,7 +25,7 @@ const MPT = {
       L.sort((a, b) => b.ovr - a.ovr || b.off - a.off); L.forEach((t, i) => { t.rank = i + 1; }); return L;
     }
     let L;
-    if (level === 'nfl') L = NFL_TEAMS.map((t) => { const [o, lean] = MP_NFL[t.abbr] || [80, 0]; return { abbr: t.abbr, name: t.city, mascot: t.name, c1: t.c1, c2: t.c2, off: o + lean, def: o - lean, st: o - 2 + (this.hash(t.abbr) % 5) }; });
+    if (level === 'nfl') L = NFL_TEAMS.map((t) => { if (typeof NFLDB !== 'undefined' && NFLDB.ok()) { const R = NFLDB.team(t.abbr); return { abbr: t.abbr, name: t.city, mascot: t.name, c1: t.c1, c2: t.c2, off: R.off, def: R.def, st: R.st }; } const [o, lean] = MP_NFL[t.abbr] || [80, 0]; return { abbr: t.abbr, name: t.city, mascot: t.name, c1: t.c1, c2: t.c2, off: o + lean, def: o - lean, st: o - 2 + (this.hash(t.abbr) % 5) }; });
     else L = COLLEGES.filter((c) => c.conf !== 'FCS').map((c) => { const o = Math.round(63 + c.p * 4.3), lean = (this.hash(c.abbr) % 7) - 3; return { abbr: c.abbr, name: c.name, mascot: c.mascot, c1: c.c1, c2: c.c2, off: o + lean, def: o - lean, st: o - 3 + (this.hash(c.abbr + 'k') % 6) }; });
     L.forEach((t) => { t.ovr = Math.round(0.45 * t.off + 0.45 * t.def + 0.1 * t.st); t.lg = level; t.key = t.abbr; });
     L.sort((a, b) => b.ovr - a.ovr || b.off - a.off); L.forEach((t, i) => { t.rank = i + 1; });

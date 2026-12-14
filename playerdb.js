@@ -15,8 +15,9 @@ const PLAYERDB = {
     if (this._all) return this._all;
     const out = [], add = (o) => { o.cpos = this.CPOS[o.pos] || null; if (o.cpos && !POSITIONS[o.cpos]) o.cpos = null; o.id = o.lg + ':' + o.team + ':' + o.num + ':' + o.n; out.push(o); };
     // high school (CBC)
-    const hsMap = { QB: 'QB', RB: 'RB', WR: 'WR', TE: 'TE', OL: 'OL', DE: 'DE', DT: 'DT', LB: 'LB', CB: 'CB', S: 'S', K: 'K' };
-    for (const g in CBC_DEPTH) for (const [n, num, cls] of CBC_DEPTH[g]) add({ n, num, pos: hsMap[g] || g, lg: 'hs', team: 'CBC', cls: cls || '', st: CBC_DEPTH[g][0][0] === n });
+    // CBC: every player on the real roster sheet (CBC_ROSTER); two-way players use their first position
+    const hsPos = { DL: 'DE', DB: 'CB', 'OL/DL': 'OL', 'TE/LB': 'TE' }, CL = { 2027: 'Sr.', 2028: 'Jr.', 2029: 'So.', 2030: 'Fr.' };
+    for (const r of CBC_ROSTER.players) { let pos = hsPos[r.pos] || r.pos; if (r.pos === 'DL' && r.wt >= 250) pos = 'DT'; const top = Object.values(CBC_DEPTH).some((L) => L[0] && L[0][0] === r.n && L[0][1] === r.num); add({ n: r.n, first: r.first, last: r.last, num: r.num, pos, lg: 'hs', team: 'CBC', cls: CL[r.grad] + ' (' + r.grad + ')', ht: r.ht, wt: r.wt, st: top }); }
     // college (real rosters)
     if (typeof REAL_CFB !== 'undefined') for (const ab in REAL_CFB) {
       const R = REAL_CFB[ab], st = new Set(R.st || []);
@@ -27,8 +28,9 @@ const PLAYERDB = {
         add({ n: (first ? first + ' ' : '') + last, first: first || '', last, num: +num, pos, lg: 'college', team: ab, cls, ht: H ? Math.floor(H / 1000) * 12 + Math.floor((H % 1000) / 10) : null, wt: +wt || null, st: st.has(nm.trim()) });
       }
     }
-    // NFL (real starters)
-    if (typeof NFL_ROSTER !== 'undefined') for (const ab in NFL_ROSTER) { const R = NFL_ROSTER[ab]; for (const g in R) { const v = R[g]; for (const [n, num] of Array.isArray(v[0]) ? v : [v]) add({ n, num, pos: g, lg: 'nfl', team: ab, cls: '', st: true }); } }
+    // NFL: every Madden 26 player (NFLDB)
+    if (typeof NFLDB !== 'undefined' && NFLDB.ok()) for (const ab of NFLDB.teams()) for (const p of NFLDB.players(ab)) add({ n: p.n, first: p.first, last: p.last, num: p.num, pos: p.pos === 'HB' ? 'RB' : p.pos, lg: 'nfl', team: ab, cls: 'Madden ' + p.ovr, ht: p.ht, wt: p.wt, st: NFLDB.at(ab, p.pos).indexOf(p) < ({ WR: 3, DE: 2, DT: 2, LB: 3, CB: 2, S: 2, OT: 2, OG: 2 }[p.pos] || 1), m: p });
+    else if (typeof NFL_ROSTER !== 'undefined') for (const ab in NFL_ROSTER) { const R = NFL_ROSTER[ab]; for (const g in R) { const v = R[g]; for (const [n, num] of Array.isArray(v[0]) ? v : [v]) add({ n, num, pos: g, lg: 'nfl', team: ab, cls: '', st: true }); } }
     for (const o of out) if (!o.first) { const p = o.n.split(' '); o.first = p[0]; o.last = p.slice(1).join(' ') || p[0]; }
     return (this._all = out);
   },
@@ -42,7 +44,7 @@ const PLAYERDB = {
   yearOf(o) { const c = String(o.cls).replace('RS ', '').replace(/\..*/, '').split('/')[0].toUpperCase(); return { FR: 1, SO: 2, JR: 3, SR: 4, GR: 4 }[c] || 1; },
   // estimated star rating / overall for a real player
   estimate(o) {
-    if (o.lg === 'nfl') return { stars: 5, ovr: o.pos === 'QB' ? 84 : 80 };
+    if (o.lg === 'nfl') return { stars: 5, ovr: o.m ? o.m.ovr : o.pos === 'QB' ? 84 : 80, madden: !!o.m };
     if (o.lg === 'hs') return { stars: o.st ? 3 : 2, ovr: null };
     const t = COLLEGE_BY[o.team] || { p: 3 }, y = this.yearOf(o);
     const stars = U.clamp(Math.round(1.2 + t.p * 0.45 + (o.st ? 1 : 0) + (y >= 3 ? 0.4 : 0)), 2, 5);
@@ -77,9 +79,9 @@ const PLAYERDB = {
       <div class="row" style="align-items:center;gap:16px">${BRANDING.logo(t, 72, { k: 'pf' })}${APPEAR.portrait(APPEAR.seedFor(o.first, o.last), { c1: t.c1, c2: t.c2, num: o.num, w: o.wt || 210, size: 96 })}<div><h2 style="margin:0">#${o.num} ${U.esc(o.n)}</h2>
       <p>${o.pos}${this.note[o.pos] ? ' (' + this.note[o.pos] + ')' : ''} · ${o.cls ? U.esc(o.cls) + ' · ' : ''}${o.ht ? Math.floor(o.ht / 12) + "'" + (o.ht % 12) + '" · ' : ''}${o.wt ? o.wt + ' lb · ' : ''}${o.st ? 'first string' : 'depth'}</p></div></div>
       <label>Archetype <select id="rArch">${L.map((a) => `<option value="${a.id}" ${a.id === arch ? 'selected' : ''}>${U.esc(a.name)}</option>`).join('')}</select></label>
-      <label>Ratings <select id="rKeep"><option value="keep">Keep his estimated ratings (${est.stars}★${est.ovr ? ' · about ' + est.ovr + ' OVR' : ''})</option><option value="custom">Customize: start as a ${'★'.repeat(Math.max(2, est.stars - 1))} and build him up</option></select></label>
+      <label>Ratings <select id="rKeep"><option value="keep">${est.madden ? `Keep his Madden 26 ratings (${est.ovr} OVR)` : `Keep his estimated ratings (${est.stars}★${est.ovr ? ' · about ' + est.ovr + ' OVR' : ''})`}</option><option value="custom">Customize: start as a ${'★'.repeat(Math.max(2, est.stars - 1))} and build him up</option></select></label>
       <label>Save slot <select id="rSlot">${['1', '2', '3', '4', '5'].map((s) => `<option>${s}</option>`).join('')}</select></label>
-      <p class="dim">You'll take his place on the ${U.esc(this.teamName(o))} roster${o.lg === 'college' ? ' in his current class' : o.lg === 'nfl' ? ' as a veteran under contract' : ''}. Ratings are the game's estimate, not official data.</p>
+      <p class="dim">You'll take his place on the ${U.esc(this.teamName(o))} roster${o.lg === 'college' ? ' in his current class' : o.lg === 'nfl' ? ' as a veteran under contract' : ''}. ${est.madden ? 'Ratings: Madden NFL 26 final ratings (leaguestation.com). Age and contract are estimated.' : 'Ratings are the game\'s estimate, not official data.'}</p>
       <div class="choices"><button class="btn gold" data-m="go">START AS ${U.esc(o.n.toUpperCase())}</button><button class="btn ghost" data-m="no">Back</button></div></div>`, async (m) => {
       if (m !== 'go') { UI.closeModal(); return; }
       const keep = document.getElementById('rKeep').value === 'keep', a = document.getElementById('rArch').value, slot = document.getElementById('rSlot').value;
@@ -89,7 +91,7 @@ const PLAYERDB = {
   },
   start(o, opt) {
     const est = this.estimate(o), stars = opt.keep ? est.stars : Math.max(2, est.stars - 1);
-    const C = CAREER.newCareer({ stars, pos: o.cpos, arch: opt.arch, first: o.first, last: o.last, num: o.num, height: o.ht ? Math.floor(o.ht / 12) + "'" + (o.ht % 12) + '"' : POSITIONS[o.cpos].ht, weight: o.wt || POSITIONS[o.cpos].wt, slot: opt.slot });
+    const C = CAREER.newCareer({ reprise: o, stars, pos: o.cpos, arch: opt.arch, first: o.first, last: o.last, num: o.num, height: o.ht ? Math.floor(o.ht / 12) + "'" + (o.ht % 12) + '"' : POSITIONS[o.cpos].ht, weight: o.wt || POSITIONS[o.cpos].wt, slot: opt.slot });
     C.reprise = { id: o.id, n: o.n, team: o.team, lg: o.lg, pos: o.pos, keep: opt.keep, st: !!o.st }; CAREER.C = C;
     if (o.cpos === 'OL' && typeof OLINE !== 'undefined') OLINE.assign(C, o.pos);
     C.story.queue = C.story.queue || [];
@@ -101,9 +103,11 @@ const PLAYERDB = {
       return;
     }
     // NFL veteran: skip the draft, start in camp with his team
-    if (opt.keep) this.lift(C, est.ovr);
+    if (opt.keep && o.m) this.madden(C, o.m); else if (opt.keep) this.lift(C, est.ovr);
     this.startPro(C, o);
   },
+  // his real Madden 26 attributes become the career ratings (every attribute the career uses has a Madden match)
+  madden(C, m) { const P = C.player; for (const k in P.ratings) if (m.R[k] != null) P.ratings[k] = m.R[k]; P.madden = { ovr: m.ovr, ed: MADDEN26.edition }; },
   // raise ratings until the overall reaches a target (keeps the archetype shape)
   lift(C, target) { const P = C.player, keys = POSITIONS[P.pos].key; let guard = 0; while (CAREER.ovr(C) < target && guard++ < 60) { for (const k of keys) P.ratings[k] = Math.min(99, P.ratings[k] + 1); if (guard % 2) for (const k in P.ratings) P.ratings[k] = Math.min(99, P.ratings[k] + 1); } },
   // a real upperclassman: previous college seasons are part of his history (stats generated from his estimate)

@@ -78,6 +78,7 @@ const CAREER = {
       recruit: { schools: {}, committed: null, visits: 0, visitThisWeek: null }, currentMatch: null, signed: null, college: null,
     };
     C.player.stars = this.starsFor(this.recruitScore(C));
+    HSDEPTH.init(C, o.reprise);
     this.C = C;
     for (const s of SCHOOLS) {
       const gap = C.player.stars - (s.p - 1);
@@ -317,7 +318,7 @@ const CAREER = {
       <header class="hub-head" style="--tc:${CBC.c1};--tc2:${CBC.c2}">
         <div class="pc-port">${APPEAR.portrait(P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)), { c1: CBC.c1, c2: CBC.c2, num: P.num, w: P.weight, size: 92 })}</div>
         <div class="pc-main"><div class="pc-name"><span class="hub-logo">${BRANDING.logo({ abbr: 'CBC', c1: CBC.c1, c2: CBC.c2, lg: 'hs' }, 40)}</span>${U.esc(P.first)} <b>${U.esc(P.last)}</b></div>
-          <div class="pc-sub">${P.pos} · ${arch.name} · ${P.height} ${P.weight} lb · CBC Cadets · Class of 2027</div></div>
+          <div class="pc-sub">${P.pos} · ${arch.name} · ${P.height} ${P.weight} lb · CBC Cadets · Class of ${C.hs ? C.hs.grad : 2027} · ${HSDEPTH.label(C)}</div></div>
         <div class="pc-stats"><div><small>OVR</small><b>${ovr}</b></div><div><small>STARS</small><b class="gold">${U.stars(P.stars)}</b></div><div><small>TAPE</small><b>${Math.round(C.tape)}</b></div><div><small>POS RANK</small><b>#${this.rank(C)}</b></div><div><small>RECORD</small><b>${C.season.w}-${C.season.l}</b></div></div>
       </header>
       <nav class="tabs">${tabs.map(([k, n]) => `<button class="${this.tab === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</nav>
@@ -344,6 +345,7 @@ const CAREER = {
     if (d.act === 'play') return this.playGame(false);
     if (d.act === 'resume') return this.playGame(true);
     if (d.act === 'sim') return this.simGame();
+    if (d.act === 'hsNext') return HSDEPTH.nextSeason(C);
     if (d.act === 'signing') { const n = SCHOOLS.filter((x) => C.recruit.schools[x.abbr].offered).length; if (n >= 2 && !C.recruit.top3Done) return this.topThree(); C.phase = 'signing'; SAVE.autosave(C); return this.signingDay(); }
     if (d.save) { SAVE.write(d.save, C).then(() => { if (d.save !== 'auto') C.slot = d.save; UI.toast('Saved to slot ' + d.save + ' in your account'); }); return; }
     if (d.act === 'export') return SAVE.exportFile(C);
@@ -359,7 +361,11 @@ const CAREER = {
   tab_home() {
     const C = this.C, s = C.season;
     let main;
-    if (C.phase === 'hs-offseason') {
+    if (C.phase === 'hs-offseason' && HSDEPTH.under(C)) {
+      main = `<div class="card hero"><div class="kicker">${HSDEPTH.year(C)} SEASON COMPLETE · ${U.esc(HSDEPTH.clsName(C))}</div><h3>${s.champion ? 'CLASS 6 STATE CHAMPIONS' : 'On to next season'}</h3>
+        <p>Final record ${s.w}-${s.l}. You're in the class of ${C.hs.grad}, so there's more high school football to play. Seniors graduate and the depth chart opens up; colleges keep watching.</p>
+        <div class="row"><button class="btn big" data-act="hsNext">START THE ${HSDEPTH.year(C) + 1} SEASON</button><button class="btn ghost" data-tab="recruit">My Recruitment</button></div></div>`;
+    } else if (C.phase === 'hs-offseason') {
       main = `<div class="card hero"><div class="kicker">SEASON COMPLETE</div><h3>${s.champion ? 'CLASS 6 STATE CHAMPIONS' : 'Your high school career is over'}</h3>
         <p>Final record ${s.w}-${s.l}. Use your remaining official visits (${5 - C.recruit.visits} left), then head to Early Signing Day in December.</p>
         <div class="row"><button class="btn big" data-act="signing">GO TO SIGNING DAY</button><button class="btn ghost" data-tab="recruit">My Recruitment</button></div></div>`;
@@ -596,7 +602,7 @@ const CAREER = {
     if (win) s.w++; else s.l++;
     g.res = { w: win, us: M.score.us, them: M.score.them, grade, auto: !!auto };
     for (const k in M.stats) { if (/Lng$|fgLong/.test(k)) C.stats.season[k] = Math.max(C.stats.season[k] || 0, M.stats[k]); else C.stats.season[k] = (C.stats.season[k] || 0) + M.stats[k]; }
-    TEAMSTATS.game(C, M);
+    TEAMSTATS.game(C, M); HSDEPTH.afterGame(C, grade);
     C.stats.games.push({ label: g.label, opp: HS_OPPS[g.o].abbr, w: win, us: M.score.us, them: M.score.them, st: M.stats, grade, auto: !!auto, sim: !!M.simmed });
     const sp = Math.round(grade / 20) + (win ? 1 : 0) - (auto ? 1 : 0);
     C.player.sp += Math.max(1, sp); C.life.coachTrust = U.clamp(C.life.coachTrust + (grade - 62) / 6, 0, 100);
@@ -658,7 +664,7 @@ const CAREER = {
   gameCtx(C, gi) {
     const g = C.season.schedule[gi], O = HS_OPPS[g.o];
     return { us: { abbr: 'CBC', name: CBC.name, mascot: 'Cadets', c1: CBC.c1, c2: CBC.c2, r: CBC.rating }, them: { abbr: O.abbr, name: O.name, mascot: O.mascot, c1: O.c1, c2: O.c2, r: O.r },
-      home: g.home, label: g.label, po: g.t === 'po', rival: !!g.rival, homeP: 2, level: 'hs', qlen: 720, kickFrom: 40, tb: 20, role: 'starter' };
+      home: g.home, label: g.label, po: g.t === 'po', rival: !!g.rival, homeP: 2, level: 'hs', qlen: 720, kickFrom: 40, tb: 20, role: HSDEPTH.role(C) };
   },
   processWeek(grade) {
     const C = this.C, p = C.plan, L = C.life, lines = [];

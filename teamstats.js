@@ -22,7 +22,7 @@ const DEPTH = {
   label(C, r) { if (C.player.pos === 'OL') return r <= 5 ? (C.player.olSlot || 'OL') : 'OL' + r; return (C.player.pos === 'HB' ? 'RB' : C.player.pos) + r; },
   // share of the position group's work at this rank (targets, carries, snaps)
   share(C) {
-    const r = (C.col && C.level === 'college' ? C.col.rank : C.pro && C.level === 'nfl' ? C.pro.rank : 1) || 1, pos = C.player.pos;
+    const r = (C.level === 'college' && C.col ? C.col.rank : C.level === 'nfl' && C.pro ? C.pro.rank : C.hs ? C.hs.rank : 1) || 1, pos = C.player.pos;
     const T = { WR: [1, 0.8, 0.62, 0.36, 0.15], HB: [1, 0.45, 0.15], TE: [1, 0.35, 0.1], DE: [1, 0.9, 0.5, 0.2], LB: [1, 0.9, 0.8, 0.3], CB: [1, 0.95, 0.55, 0.2] }[pos];
     return T ? T[Math.min(r, T.length) - 1] : 1;
   },
@@ -44,6 +44,8 @@ const TEAMSTATS = {
     } else if (lv === 'college' && typeof REAL_CFB !== 'undefined' && REAL_CFB[ab]) {
       const R = REAL_CFB[ab], st = new Set(R.st || []), rows = R.rows.map((r) => r.split('|')).sort((a, b) => st.has(b[1]) - st.has(a[1]));
       for (const [num, nm, pos0, cls, ht, wt] of rows) { const H = +ht, hin = Math.floor(H / 1000) * 12 + Math.floor((H % 1000) / 10); let pos = FR.realPos(pos0, hin, +wt); if (pos === 'OT' || pos === 'OG' || pos === 'C' || pos === 'P' || !pos) continue; const [last, first] = nm.split(',').map((x) => x.trim()); add((first ? first + ' ' : '') + last, +num, pos, cls.replace('/TR', '')); }
+    } else if (lv === 'nfl' && typeof NFLDB !== 'undefined' && NFLDB.ok()) {
+      for (const p of NFLDB.players(ab)) if (this.QUOTA[p.pos]) add(p.n, p.num, p.pos, '');
     } else if (lv === 'nfl' && typeof NFL_ROSTER !== 'undefined') {
       const R = NFL_ROSTER[ab] || NFL_ROSTER[{ ARZ: 'ARI', ARI: 'ARZ' }[ab]] || {}, map = { QB: 'QB', RB: 'HB', TE: 'TE', WR: 'WR', DE: 'DE', DT: 'DT', LB: 'LB', CB: 'CB', S: 'S' };
       for (const g in map) { const v = R[g]; if (!v) continue; for (const a of Array.isArray(v[0]) ? v : [v]) add(a[0], a[1], map[g], ''); }
@@ -173,5 +175,43 @@ const TEAMSTATS = {
       ${C.player.pos === 'OL' ? table('BLOCKING (YOU)', [['SNAPS', (s) => f(s.snaps)], ['PANCAKES', (s) => f(s.pancakes)], ['KEY BLK', (s) => f(s.keyBlocks)], ['SACKS ALW', (s) => f(s.sacksAllowed)], ['PRESS ALW', (s) => f(s.pressAllowed)]], (p) => p.me, 'pancakes') : ''}
       ${table('KICKING', [['FG', (s) => f(s.fgMade) + '/' + f(s.fgAtt)], ['LONG', (s) => f(s.fgLong)], ['XP', (s) => f(s.xpMade) + '/' + f(s.xpAtt)]], had('fgAtt', 'xpAtt'), 'fgMade')}
       </div>`;
+  },
+};
+// ---------------- CBC depth chart (high school) ----------------
+// A created player starts where his star rating puts him; a reprised CBC player starts at his real spot.
+// Good games move you up the chart, bad ones move you down. Underclassmen play more than one season.
+const HSDEPTH = {
+  GROUP: { QB: 'QB', HB: 'RB', WR: 'WR', OL: 'OL', DE: 'DE', LB: 'LB', CB: 'CB', K: null },
+  init(C, o) {
+    const [n] = DEPTH.ROLE[C.player.pos] || [1];
+    let rank = { 5: 1, 4: 1, 3: n + 1, 2: n + 2 }[C.player.stars] || 1, grad = 2027;
+    if (o && o.lg === 'hs') { const g = this.GROUP[C.player.pos], L = (g && CBC_DEPTH[g]) || [], i = L.findIndex((a) => a[0] === o.n); if (i >= 0) rank = i + 1; const r = CBC_ROSTER.players.find((p) => p.n === o.n && p.num === o.num); if (r) grad = r.grad; }
+    C.hs = { rank, grad, year: 2026, seasons: [] };
+  },
+  year(C) { return (C.hs && C.hs.year) || 2026; },
+  under(C) { return !!(C.hs && C.hs.grad > this.year(C) + 1); },
+  clsName(C) { const y = C.hs ? C.hs.grad - this.year(C) : 1; return { 1: 'Senior', 2: 'Junior', 3: 'Sophomore', 4: 'Freshman' }[y] || 'Senior'; },
+  label(C) { return C.hs ? DEPTH.label(C, C.hs.rank) + ' · ' + this.clsName(C) : DEPTH.label(C, 1); },
+  role(C) { if (!C.hs) return 'starter'; const [n] = DEPTH.ROLE[C.player.pos] || [1]; return C.hs.rank <= n ? 'starter' : 'backup'; },
+  afterGame(C, grade) {
+    if (!C.hs || grade == null) return; const [n] = DEPTH.ROLE[C.player.pos] || [1], h = C.hs, old = h.rank;
+    const g = this.GROUP[C.player.pos], ahead = (g && CBC_DEPTH[g] || [])[h.rank - 2];
+    if (grade >= 74 && h.rank > 1 && U.chance(0.35 + (grade - 74) * 0.03)) h.rank--;
+    else if (grade < 50 && h.rank <= n && U.chance(0.35)) h.rank++;
+    if (h.rank !== old) CAREER.news(`<b>DEPTH CHART:</b> ${h.rank < old ? 'You moved up' : 'You slipped'} to <b>${DEPTH.label(C, h.rank)}</b>${h.rank < old && ahead ? ', ahead of ' + U.esc(ahead[0]) : ''}.`);
+  },
+  nextSeason(C) {
+    const h = C.hs, s = C.season;
+    h.seasons.push({ year: h.year, w: s.w, l: s.l, champion: s.champion, st: C.stats.season, rank: h.rank });
+    h.year++;
+    // seniors ahead of you on the real chart graduate
+    const g = this.GROUP[C.player.pos], L = (g && CBC_DEPTH[g]) || [], gone = L.slice(0, h.rank - 1).filter((a) => (+String(a[2]).length && CBC_ROSTER.players.find((p) => p.n === a[0] && p.grad <= h.year))).length;
+    h.rank = Math.max(1, h.rank - gone - 1);
+    for (const k of POSITIONS[C.player.pos].key) C.player.ratings[k] = Math.min(99, C.player.ratings[k] + 2); C.player.sp = (C.player.sp || 0) + 4;
+    const sched = SCHED_FULL.map((x) => Object.assign({}, x, { res: null, play: true }));
+    C.season = { gi: 0, schedule: sched, w: 0, l: 0, over: false, champion: false, styleSet: true };
+    C.stats = { season: {}, games: [] }; C.phase = 'hs-season'; C.week = {};
+    CAREER.news(`<b>${h.year} SEASON:</b> you're a ${this.clsName(C).toLowerCase()} now, starting at <b>${DEPTH.label(C, h.rank)}</b>.`);
+    SAVE.autosave(C); CAREER.hub('home');
   },
 };

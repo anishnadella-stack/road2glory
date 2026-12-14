@@ -909,14 +909,14 @@ function aiDefense(S, p, dt) {
       if (!A.deep && r.x > A.x + 5) continue; // underneath defenders pass vertical routes off to the deep zone
       const cl = S.claim && S.claim[r.slot]; if (cl && cl.by !== p && S.t - cl.t < 0.05 && U.dist(cl.by, r) < 4 && (!A.deep || (cl.by.assign && cl.by.assign.deep))) continue; // already covered (one man per receiver)
       const d = Math.hypot(r.x - A.x, r.y - A.y);
-      const rad = A.deep ? 16 : 9;
+      const rad = (A.deep ? 16 : 9) * (0.8 + 0.4 * nr(p.R.ZCV)); // better zone defenders see more of their area
       if (d < rad) { const sc = A.deep ? -r.x + 0.6 * Math.abs(r.y - A.y) : d; if (sc < td) { td = sc; threat = r; } }
     }
     let tx = A.x, ty = A.y;
     if (threat) (S.claim = S.claim || {})[threat.slot] = { by: p, t: S.t };
     if (threat) {
       if (A.deep) { tx = Math.max(A.x - 3, threat.x + 6); ty = U.lerp(A.y, threat.y, 0.8); }
-      else { const q = qbOf(S); const [ux, uy] = U.unit(q.x - threat.x, q.y - threat.y); tx = threat.x + ux * 1.6; ty = threat.y + uy * 1.6; }
+      else { const q = qbOf(S); const [ux, uy] = U.unit(q.x - threat.x, q.y - threat.y); const cush = 2.2 - 1.0 * nr(p.R.ZCV); tx = threat.x + ux * cush; ty = threat.y + uy * cush; }
     }
     if (te < 0.4 && !A.deep) return [0, 0, false];
     return [...toward(p, tx, ty, 0.8), A.deep || threat != null || Math.abs(p.x - tx) > 3];
@@ -1309,7 +1309,7 @@ function catchCheck(S) {
       const vsU = P.thrower && P.thrower.isUser && !c.p.isUser, pd = vsU ? passD(S) : 1, deepB = P.T > 1.45 ? 1 : 0;
       if (!c.p.isUser && !U.chance(Math.min(0.95, (0.25 + 0.65 * nr(c.p.R.AWR)) * (vsU ? 0.85 + 0.15 * pd : 1)))) continue;
       let pInt = (0.12 + 0.42 * nr(c.p.R.CTH)) * close * (c.act === 'hawk' ? 1.35 : auto ? 0.8 : 0.3) * (hasAb(c.p, 'hawk') ? 1.25 : 1) * (vsU ? Math.pow(pd, 0.35) * (1 + 0.1 * deepB) : 1);
-      let pSwat = (0.3 + 0.45 * nr(c.p.R.MCV)) * close * (c.act === 'swat' ? 1.35 : auto ? 0.75 : 0.6) * (vsU ? Math.sqrt(pd) : 1);
+      let pSwat = (0.3 + 0.45 * nr(c.p.assign && c.p.assign.type === 'zone' ? c.p.R.ZCV : c.p.R.MCV)) * close * (c.act === 'swat' ? 1.35 : auto ? 0.75 : 0.6) * (vsU ? Math.sqrt(pd) : 1);
       if (c.p.isUser && auto) { pInt *= 0.6; pSwat *= 0.8; }
       const r = Math.random();
       if (r < pInt) { b.st = 'held'; b.holder = c.p; S.carrier = c.p; S.intBy = c.p; S.msgs.push('INTERCEPTED!'); c.p.vx *= 0.6; c.p.vy *= 0.6; return; }
@@ -1334,7 +1334,7 @@ function catchCheck(S) {
         const od = S.P.filter((o) => o.team === 'D' && !o.down && !P.tried.has(o)).sort((a, b2) => U.dist(a, c.p) - U.dist(b2, c.p))[0];
         if (od && (!od.isUser || (od.uCatch && S.t - od.uCatch.t < 1.0))) {
           const inPhase = 1 - U.dist(od, c.p) / 1.6, bh = od.uCatch && od.isUser ? 1.3 : 1;
-          const pDef = (0.12 + 0.28 * nr(od.R.MCV) + 0.12 * nr(od.R.AWR)) * inPhase * pdU * deepC * bh * (c.act === 'aggr' ? 0.8 : 1);
+          const pDef = (0.12 + 0.28 * nr(od.assign && od.assign.type === 'zone' ? od.R.ZCV : od.R.MCV) + 0.12 * nr(od.R.AWR)) * inPhase * pdU * deepC * bh * (c.act === 'aggr' ? 0.8 : 1);
           if (U.chance(Math.min(0.55, pDef))) {
             P.tried.add(od);
             if (U.chance(0.06 + 0.14 * nr(od.R.CTH))) { b.st = 'held'; b.holder = od; S.carrier = od; S.intBy = od; S.cpInt = true; S.msgs.push('INTERCEPTED!'); od.vx *= 0.6; od.vy *= 0.6; return; }

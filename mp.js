@@ -353,7 +353,7 @@ const MP = {
     const R = pos === 'QB' ? this.qbRatings(TO, off) : this.kRatings(TO);
     const nm = pos === 'QB' ? TO.qb : null;
     const s = {
-      kind, los: kind === 'pat' ? (G.level === 'nfl' ? 85 : 97) : kind === 'kickoff' ? G.kickFrom : G.ballOn, hashY: kind === 'scrimmage' ? G.hashY : 0, play, defCall: defCall || 'C3',
+      kind, down: G.down, los: kind === 'pat' ? (G.level === 'nfl' ? 85 : 97) : kind === 'kickoff' ? G.kickFrom + (G.koAdj && G.koAdj.team === G.kicking ? G.koAdj.yds : 0) : G.ballOn, hashY: kind === 'scrimmage' ? G.hashY : 0, play, defCall: defCall || 'C3',
       user: { pos, R, abil: '', num: nm ? nm.num : pos === 'K' ? 3 : 12, w: 220, stamina: 1, last: nm ? nm.name : TO.abbr + ' ' + pos },
       offR: Math.round((kind === 'scrimmage' ? TO.off : TO.st) - this.injMod(off, 'O')), defR: Math.round((kind === 'scrimmage' ? TD.def : TD.st) - this.injMod(def, 'D')),
       offCol: [TO.c1, TO.c2], defCol: [TD.c1, TD.c2], offAbbr: TO.abbr, defAbbr: TD.abbr, offUni: this.uni(TO, off === 'A'), defUni: this.uni(TD, def === 'A'),
@@ -416,13 +416,13 @@ const MP = {
     if (runs && G.clock > 0) G.clock = Math.max(0, G.clock - dt);
     if (S.kind === 'scrimmage' && S.phase === 'pre') {
       this.playClock -= dt;
-      if (this.playClock <= 0) { S.phase = 'live'; S.falseStart = true; endPlay(S, 'penalty', S.los - 5); S.result.desc = 'DELAY OF GAME · 5 YARDS'; }
+      if (this.playClock <= 0) { S.preFoul = flag(S, 'dog', S_get(S, 'QB', 'O') || S.user); S.falseStart = !S.preFoul; S.phase = 'live'; endPlay(S, 'penalty', S.los); if (!S.preFoul) S.result.desc = 'DELAY OF GAME · 5 YARDS'; }
     }
     if ((this._bt = (this._bt || 0) + dt) > 0.25) { this._bt = 0; this.renderBug(); }
   },
   encode(S) {
     const P = S.P, f = new Float32Array(P.length * 10 + 8);
-    for (let i = 0; i < P.length; i++) { const p = P[i], o = i * 10; f[o] = p.x; f[o + 1] = p.y; f[o + 2] = p.z; f[o + 3] = p.vx; f[o + 4] = p.vy; f[o + 5] = p.anim; f[o + 6] = p.down ? 1 : 0; f[o + 7] = p.face[0]; f[o + 8] = p.face[1]; f[o + 9] = p.eng ? 1 : 0; }
+    for (let i = 0; i < P.length; i++) { const p = P[i], o = i * 10; f[o] = p.x; f[o + 1] = p.y; f[o + 2] = p.z; f[o + 3] = p.vx; f[o + 4] = p.vy; f[o + 5] = p.anim; f[o + 6] = p.down ? 1 + Math.max(0, ['back', 'stomach', 'side', 'sit', 'knee', 'partial'].indexOf(p.pose)) : 0; f[o + 7] = p.face[0]; f[o + 8] = p.face[1]; f[o + 9] = p.eng ? 1 : 0; }
     const b = S.ball, o = P.length * 10; f[o] = b.x; f[o + 1] = b.y; f[o + 2] = b.z; f[o + 3] = b.spin; f[o + 4] = { held: 1, air: 2, kick: 2, lat: 2, loose: 3, snap: 4, tee: 5 }[b.st] || 0;
     f[o + 5] = S.carrier ? S.P.indexOf(S.carrier) : -1; f[o + 6] = this.G.clock; f[o + 7] = this.playClock || 0;
     return f;
@@ -448,6 +448,7 @@ const MP = {
     this.teamStats(S, R, off, def);
     const wasTwo = !!this.two; this.two = false; G.phase = 'result';
     if (S.kind === 'kickoff') {
+      G.koAdj = null;
       if (R.retTD) { this.log(G.teams[def].abbr + ' KICK RETURN TD'); this.score(def, 6); G.poss = def; G.phase = 'pat'; }
       else { this.give(def, 100 - R.retSpot); G.phase = 'call'; G.clockRunning = !R.desc.includes('TOUCHBACK'); this.log(R.desc); }
     } else if (S.kind === 'pat') {
@@ -479,6 +480,14 @@ const MP = {
   afterTry(side) { const G = this.G; G.kicking = side; G.phase = 'kickoff'; G.patTwo = false; if (G.ot) { G.phase = 'call'; this.otPossEnd(); } },
   applyScrimmage(R, off, def) {
     const G = this.G, T = G.teams, before = G.ballOn;
+    if (R.type === 'penalty' && R.enf) {
+      const e = R.enf, by = R.pen && R.pen.fouls.find((f) => f.name === R.penalty), side = by ? (by.by === 'O' ? off : def) : (R.penYds < 0 ? off : def);
+      G.stats[side].pen = (G.stats[side].pen || 0) + 1; this.log(R.desc);
+      if (e.possChange) { this.log('Turnover on downs'); this.give(def, 100 - Math.round(e.ballOn)); G.phase = 'call'; return; }
+      G.ballOn = U.clamp(Math.round(e.ballOn), 1, 99);
+      if (e.firstDown) { G.down = 1; G.toGo = Math.min(10, 100 - G.ballOn); G.mark = G.ballOn + G.toGo; } else { G.down = U.clamp(e.down, 1, 4); G.toGo = Math.max(1, G.mark - G.ballOn); }
+      G.phase = 'call'; return;
+    }
     if (R.type === 'penalty') {
       let py = R.penYds == null ? 5 : R.penYds;
       if (py > 0 && G.ballOn + py >= 100) py = Math.floor((100 - G.ballOn) / 2);
@@ -489,7 +498,7 @@ const MP = {
       G.stats[py >= 0 ? def : off].pen = (G.stats[py >= 0 ? def : off].pen || 0) + 1;
       this.log(R.desc); G.phase = 'call'; return;
     }
-    if (R.td) { this.score(off, 6); this.log(T[off].abbr + ' TOUCHDOWN'); G.phase = 'pat'; return; }
+    if (R.td) { this.score(off, 6); this.log(T[off].abbr + ' TOUCHDOWN' + (R.pen ? ' · ' + R.desc : '')); if (R.kickPen) G.koAdj = { team: off, yds: R.kickPen.against === (R.kickPen.scorer || 'O') ? -15 : 15 }; G.phase = 'pat'; return; }
     if (R.defTD) { this.score(def, 6); this.log(T[def].abbr + ' ' + R.desc); G.poss = def; G.phase = 'pat'; return; }
     if (R.safety) { this.score(def, 2); this.log('SAFETY · ' + T[def].abbr + ' +2'); G.kicking = off; G.phase = 'kickoff'; return; }
     if (R.turnover) { this.log(T[off].abbr + ' ' + R.desc); this.give(def, R.touchback ? 20 : 100 - Math.round(R.endX)); G.phase = 'call'; return; }
@@ -497,6 +506,7 @@ const MP = {
     this.log(T[off].abbr + ' · ' + (R.desc || '').toLowerCase());
     if (G.ballOn >= G.mark) { G.down = 1; G.toGo = Math.min(10, 100 - G.ballOn); G.mark = G.ballOn + G.toGo; G.stats[off].fd = (G.stats[off].fd || 0) + 1; }
     else { G.down++; G.toGo = G.mark - G.ballOn; if (G.down > 4) { this.log('Turnover on downs'); this.give(def, 100 - G.ballOn); } }
+    if (R.enf && R.enf.post) { const e = R.enf; if (e.possChange) { this.give(def, 100 - Math.round(e.ballOn)); } else { G.ballOn = U.clamp(Math.round(e.ballOn), 1, 99); if (e.firstDown) { G.down = 1; G.toGo = Math.min(10, 100 - G.ballOn); G.mark = G.ballOn + G.toGo; } else { G.down = U.clamp(e.down, 1, 4); G.toGo = Math.max(1, G.mark - G.ballOn); } } }
     if (R.endY != null) G.hashY = U.clamp(R.endY, -PHY.HASH, PHY.HASH);
     G.phase = 'call';
   },
@@ -603,7 +613,7 @@ const MP = {
     if (f === this._lastF) { if (dt && this.T && this.T.relay) for (const p of S.P) if (!p.down && !p.eng) { p.x += p.vx * dt; p.y += p.vy * dt; } return; }
     this._lastF = f;
     const P = S.P; if (f.length < P.length * 10 + 8) return;
-    for (let k = 0; k < P.length; k++) { const p = P[k], o = k * 10; p.x = f[o]; p.y = f[o + 1]; p.z = f[o + 2]; p.vx = f[o + 3]; p.vy = f[o + 4]; p.anim = f[o + 5]; p.down = f[o + 6] > 0; p.face = [f[o + 7], f[o + 8]]; p.eng = f[o + 9] > 0 ? p.eng || {} : null; }
+    for (let k = 0; k < P.length; k++) { const p = P[k], o = k * 10; p.x = f[o]; p.y = f[o + 1]; p.z = f[o + 2]; p.vx = f[o + 3]; p.vy = f[o + 4]; p.anim = f[o + 5]; p.down = f[o + 6] > 0; if (p.down) p.pose = ['back', 'stomach', 'side', 'sit', 'knee', 'partial'][Math.round(f[o + 6]) - 1] || 'side'; p.face = [f[o + 7], f[o + 8]]; p.eng = f[o + 9] > 0 ? p.eng || {} : null; }
     const o = P.length * 10, b = S.ball; b.x = f[o]; b.y = f[o + 1]; b.z = f[o + 2]; b.spin = f[o + 3];
     b.st = ['dead', 'held', 'air', 'loose', 'snap', 'tee'][f[o + 4]] || 'dead';
     const ci = f[o + 5]; S.carrier = ci >= 0 ? P[ci] : null; if (b.st === 'held') b.holder = S.carrier;

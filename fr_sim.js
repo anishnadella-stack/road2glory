@@ -122,13 +122,21 @@ const FRSIM = {
     if (G.driveStart) G.driveStart.plays++;
     const qb = this.pick(S, 'QB'); S.used.add(qb && qb.id);
     if (kind === 'kneel') { G.clock -= 40; G.ballOn -= 1; G.down++; G.toGo++; this.say(G, `${FR.short(qb)} kneels`); return this.afterSnap(G, -1, false); }
-    // penalties (pre/post snap)
-    if (Math.random() < 0.055) {
-      const k = U.pick([['False start', -5, 'O'], ['Holding', -10, 'O'], ['Offside', 5, 'D'], ['Defensive pass interference', 15, 'D'], ['Holding, defense', 5, 'D']]);
-      const by = k[2] === 'O' ? S : D; by.ts.pen++; by.ts.peny += Math.abs(k[1]);
-      this.say(G, `🚩 ${k[0]} · ${by.t.abbr}`);
-      G.ballOn = U.clamp(G.ballOn + k[1], 1, 99); if (k[2] === 'D' && (k[1] >= 15 || k[0].includes('Holding'))) { G.down = 1; G.toGo = Math.min(10, 100 - G.ballOn); } else G.toGo = Math.max(1, G.toGo - k[1]);
-      G.clock -= 4; return;
+    // penalties: the shared catalog (penalties.js) at accepted-per-snap rates. An accepted live-ball foul replaces the play
+    // (its stats never count, as in a real box score); dead-ball fouls are enforced from the current (succeeding) spot.
+    if (typeof PEN !== 'undefined') {
+      const lvl = G.nfl ? 'nfl' : 'college', F = PEN.simFouls({ level: lvl, los: G.ballOn, pass: kind === 'pass', yards: 0, disc: { O: PEN.teamDisc(S.t.abbr), D: PEN.teamDisc(D.t.abbr) } });
+      const f = F[0];
+      if (f) {
+        const ctx = { los: G.ballOn, down: G.down, mark: G.ballOn + G.toGo, level: lvl, pass: kind === 'pass' }, st = PEN.enforce(f, ctx, null), by = f.by === 'O' ? S : D, nm = PEN.name(f.id, lvl);
+        by.ts.pen++; by.ts.peny += Math.abs(Math.round(st.y || 0)); G.clock -= 4;
+        this.say(G, `🚩 ${nm} · ${by.t.abbr}${st.safety ? ' · in the end zone, SAFETY' : ' · ' + PEN.stText(st, ctx)}`);
+        if (st.safety) { this.score(G, D, 2); this.endDrive(G, 'Safety'); if (!this.otCheck(G)) { this.setBall(G, 20); this.punt(G, S); } return; }
+        if (st.possChange) { this.endDrive(G, 'Downs'); return this.turnover(G, U.clamp(st.ballOn, 1, 99)); }
+        G.ballOn = U.clamp(Math.round(st.ballOn), 1, 99); G.inRZ = G.inRZ || G.ballOn >= 80;
+        if (st.firstDown) { G.down = 1; G.toGo = Math.min(10, 100 - G.ballOn); } else { G.down = U.clamp(st.down, 1, 4); G.toGo = Math.max(1, ctx.mark - G.ballOn); }
+        return;
+      }
     }
     const Ou = S.u, Du = D.u, wxp = G.wx.type === 'rain' ? 0.04 : G.wx.type === 'snow' ? 0.06 : G.wx.type === 'wind' ? 0.05 : 0;
     const fat = (G.q - 1) * 0.004;

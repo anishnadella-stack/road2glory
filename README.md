@@ -1,8 +1,12 @@
-# Road to Glory: Gridiron — v17
+# Road to Glory: Gridiron — v18
 
 A College Football 26–style Road to Glory career game that runs locally in your browser.
 Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → recruiting → Early Signing Day → graduation → freshman move-in.
 Stage 2: college career — depth chart & coach trust, 12-game schedule, conference title game, 12-team CFP or bowls, AP poll, Heisman watch, awards, NIL, redshirt, transfer portal, and declaring for the NFL Draft (Stage 3 loads that save).
+
+## What's new in v18
+- Reliable celebrations: scorers get up according to how they fell (back, stomach, side, sit, knee) before celebrating. There is a real Heisman pose, and a team celebration with teammates gathering in ring slots.
+- Rule-book penalties: 41 fouls with NFL / NCAA / NFHS enforcement, realistic per-opportunity rates, and accept/decline decisions with a referee card.
 
 ## What's new in v17
 - NFL rosters and ratings now come from Madden NFL 26 final ratings (1,967 players), shared by career, franchise, multiplayer and player search.

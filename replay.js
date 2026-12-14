@@ -18,7 +18,7 @@ const REPLAY = {
     const r = this.rec; if (!r || r.S !== S) return;
     r.dt += dt; if (r.dt < 1 / 30) return; r.dt = 0;
     const P = S.P, f = new Float32Array(P.length * 10 + 5);
-    for (let i = 0; i < P.length; i++) { const p = P[i], o = i * 10; f[o] = p.x; f[o + 1] = p.y; f[o + 2] = p.z; f[o + 3] = p.vx; f[o + 4] = p.vy; f[o + 5] = p.anim; f[o + 6] = p.down ? 1 : 0; f[o + 7] = p.face[0]; f[o + 8] = p.face[1]; f[o + 9] = p.eng ? 1 : 0; }
+    for (let i = 0; i < P.length; i++) { const p = P[i], o = i * 10; f[o] = p.x; f[o + 1] = p.y; f[o + 2] = p.z; f[o + 3] = p.vx; f[o + 4] = p.vy; f[o + 5] = p.anim; f[o + 6] = p.down ? 1 + Math.max(0, ['back', 'stomach', 'side', 'sit', 'knee', 'partial'].indexOf(p.pose)) : 0; f[o + 7] = p.face[0]; f[o + 8] = p.face[1]; f[o + 9] = p.eng ? 1 : 0; }
     const b = S.ball, o = P.length * 10; f[o] = b.x; f[o + 1] = b.y; f[o + 2] = b.z; f[o + 3] = b.spin; f[o + 4] = b.st === 'held' ? 1 : b.st === 'air' || b.st === 'kick' ? 2 : 0;
     if (r.snapI == null && S.phase === 'live') r.snapI = r.frames.length;
     r.frames.push(f); if (r.frames.length > 30 * 16) { r.frames.shift(); if (r.snapI) r.snapI--; }
@@ -27,7 +27,7 @@ const REPLAY = {
   worth(R) { return R && (R.td || R.defTD || R.turnover || R.sack || R.safety || (R.yards >= 20 && R.kind === 'scrimmage') || (R.kind === 'fg' && (R.good || R.blocked) && R.dist >= 40)); },
   apply(r, i) {
     const S = r.S, f = r.frames[i], P = S.P;
-    for (let k = 0; k < P.length; k++) { const p = P[k], o = k * 10; p.x = f[o]; p.y = f[o + 1]; p.z = f[o + 2]; p.vx = f[o + 3]; p.vy = f[o + 4]; p.anim = f[o + 5]; p.down = f[o + 6] > 0; p.face = [f[o + 7], f[o + 8]]; p.eng = f[o + 9] > 0 ? p.eng || {} : null; }
+    for (let k = 0; k < P.length; k++) { const p = P[k], o = k * 10; p.x = f[o]; p.y = f[o + 1]; p.z = f[o + 2]; p.vx = f[o + 3]; p.vy = f[o + 4]; p.anim = f[o + 5]; p.down = f[o + 6] > 0; if (p.down) p.pose = ['back', 'stomach', 'side', 'sit', 'knee', 'partial'][Math.round(f[o + 6]) - 1] || 'side'; p.face = [f[o + 7], f[o + 8]]; p.eng = f[o + 9] > 0 ? p.eng || {} : null; }
     const o = P.length * 10; S.ball.x = f[o]; S.ball.y = f[o + 1]; S.ball.z = f[o + 2]; S.ball.spin = f[o + 3]; S.ball.st = f[o + 4] === 1 ? 'held' : f[o + 4] === 2 ? 'air' : 'dead';
     if (S.ball.st === 'held') S.ball.st = 'replay';
   },

@@ -153,7 +153,7 @@ const FRPLAY = {
     const uniO = MATCH.uniFor([off.t.c1, off.t.c2], off === G.H, off.t.abbr), uniD = MATCH.uniFor([def.t.c1, def.t.c2], def === G.H, def.t.abbr);
     const setup = { kind: 'scrimmage', los: G.ballOn, hashY: U.rand(-3, 3), play, defCall: defCall || U.pick(['C1', 'C2', 'C3', 'C3', 'C2']), user, userSlot: offense ? 'QB' : (this.defSlot || 'LB2'),
       offR: Math.round(off.u.off), defR: Math.round(def.u.def), offCol: [off.t.c1, off.t.c2], defCol: [def.t.c1, def.t.c2], offAbbr: off.t.abbr, defAbbr: def.t.abbr, offUni: uniO, defUni: uniD, userSide: offense ? 'O' : 'D',
-      firstDownX: G.ballOn + G.toGo, wind: { x: 0, y: 0 }, diff, level: G.nfl ? 'nfl' : 'college', targetBias: 0, weather: null, pulse: { v: 0.3, vsUser: false }, rosters: { O: ro.O, D: rd.O }, keyed: 0 };
+      firstDownX: G.ballOn + G.toGo, down: G.down, disc: { O: PEN.teamDisc(off.t.abbr), D: PEN.teamDisc(def.t.abbr) }, wind: { x: 0, y: 0 }, diff, level: G.nfl ? 'nfl' : 'college', targetBias: 0, weather: null, pulse: { v: 0.3, vsUser: false }, rosters: { O: ro.O, D: rd.O }, keyed: 0 };
     this.cur = { offense, off, def, ro, rd, play };
     const S = this.S = createPlay(setup); RN.follow(S, 0, true); IN.flush();
     let last = performance.now(), acc = 0; const t0 = G.clock;
@@ -164,7 +164,9 @@ const FRPLAY = {
       if (S.phase === 'live') G.clock = Math.max(0, G.clock - dt * (900 / (this.G.qlen || 300)) * 0.35);
       RN.follow(S, dt); RN.draw(S, this.fieldInfo());
       if (S.sfx && S.sfx.length) { for (const e of S.sfx) AUDIO.play(e); S.sfx.length = 0; }
-      if (S.over) { cancelAnimationFrame(this.raf); this.S = null; this.apply(S); }
+      if (S.over) { cancelAnimationFrame(this.raf); this.S = null; const R0 = S.result, mine = this.cur.offense ? 'O' : 'D';
+        if (R0 && R0.pen && typeof PEN !== 'undefined') return PEN.show(R0, R0.pen.chooser === mine, (k) => { if (k != null && k !== R0.pen.pick && R0.penRaw) { const N = PEN.finalize(JSON.parse(JSON.stringify(R0.penRaw)), R0.penCtx, R0.penAdj, k); N.penRaw = R0.penRaw; N.penAdj = R0.penAdj; N.penCtx = R0.penCtx; S.result = N; } this.apply(S); }, { offAbbr: this.cur.off.t.abbr, defAbbr: this.cur.def.t.abbr });
+        this.apply(S); }
     };
     this.raf = requestAnimationFrame(loop);
   },
@@ -177,7 +179,15 @@ const FRPLAY = {
     if (G.driveStart) G.driveStart.plays++;
     const tk = P(S.ev.tackler), ast = S.ev.assists && S.ev.assists[0] ? P(S.ev.assists[0]) : null, qb = P(S.P.find((x) => x.slot === 'QB'));
     let ev;
+    if (R.type === 'penalty' && R.enf) {
+      const fo = R.pen && R.pen.fouls.find((f) => f.name === R.penalty), by = fo ? (fo.by === 'O' ? off : def) : (R.yards < 0 ? off : def); by.ts.pen++; by.ts.peny += Math.abs(R.penYds || 0);
+      FRSIM.say(G, R.desc); G.clock -= 4; const e = R.enf;
+      if (e.possChange) { FRSIM.endDrive(G, 'Downs'); FRSIM.turnover(G, U.clamp(e.ballOn, 1, 99)); return this.after(R); }
+      G.ballOn = U.clamp(Math.round(e.ballOn), 1, 99); if (e.firstDown) { G.down = 1; G.toGo = Math.min(10, 100 - G.ballOn); } else { G.down = U.clamp(e.down, 1, 4); G.toGo = Math.max(1, (S.setup.firstDownX || G.ballOn + 10) - G.ballOn); }
+      return this.after(R);
+    }
     if (R.type === 'penalty') { const by = R.yards < 0 ? off : def; by.ts.pen++; by.ts.peny += Math.abs(R.yards); G.ballOn = U.clamp(G.ballOn + R.yards, 1, 99); G.toGo = Math.max(1, G.toGo - R.yards); FRSIM.say(G, '🚩 ' + R.desc); G.clock -= 4; return this.after(R); }
+    if (R.type === 'safety' && R.pen) { FRSIM.say(G, R.desc, true); FRSIM.score(G, def, 2); FRSIM.endDrive(G, 'Safety'); FRSIM.setBall(G, 20); FRSIM.punt(G, off); return this.after(R); }
     if (R.sack) ev = { type: 'sack', qb, sackBy: tk || ast, yds: R.yards };
     else if (S.thrown) { const tgt = S.pass && S.pass.target ? P(S.pass.target) : null; ev = { type: 'pass', qb, tgt, cmp: !!(S.caught && S.caught.team === 'O'), yds: R.yards, td: R.td, int: !!S.intBy, intBy: P(S.intBy), intTD: R.defTD, pd: P(S.pd), tkl: R.td ? null : tk, ast }; if (ev.cmp && S.caught) ev.tgt = P(S.caught); }
     else { const car = P(S.ev.fumbleBy) || P(S.carrier) || P(S.P.find((x) => x.slot === 'RB')); ev = { type: 'run', rusher: car, yds: R.yards, td: R.td, tkl: tk, ast }; }
@@ -189,6 +199,8 @@ const FRPLAY = {
     if (R.turnover) { FRSIM.endDrive(G, S.intBy ? 'INT' : 'Fumble'); if (R.defTD) { FRSIM.score(G, def, 6); G.poss = def; FRSIM.pat(G, def); } else FRSIM.turnover(G, U.clamp(R.endX, 1, 99)); }
     else if (R.td) FRSIM.afterSnap(G, 100 - G.ballOn, true);
     else FRSIM.afterSnap(G, R.yards, false);
+    if (R.enf && R.enf.post && !R.turnover && !R.td && G.poss === off) { const e = R.enf; if (!e.possChange) { G.ballOn = U.clamp(Math.round(e.ballOn), 1, 99); if (e.firstDown) { G.down = 1; G.toGo = Math.min(10, 100 - G.ballOn); } else { G.down = U.clamp(e.down, 1, 4); G.toGo = Math.max(1, (S.setup.firstDownX || G.ballOn + 10) - G.ballOn); } } }
+    if (R.pen) for (const fo of R.pen.fouls) if (fo.post || (R.type === 'penalty' && fo.name === R.penalty)) { const t = fo.by === 'O' ? off : def; if (fo.post) { t.ts.pen++; t.ts.peny += 15; } }
     this.after(R);
   },
   after(R) { const G = this.G; FRSIM.tick(G); this.bug(); MATCH && document.getElementById('flash') && this.flash(R.desc); setTimeout(() => this.loop(), 1300); },

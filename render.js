@@ -294,6 +294,62 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     return 'rgb(' + c(n >> 16) + ',' + c((n >> 8) & 255) + ',' + c(n & 255) + ')';
   },
   skinFor(seed) { return ['#f1c9a5', '#d9a97c', '#b9835a', '#8d5a3b', '#6b4127', '#4a2c1a'][Math.abs(seed | 0) % 6]; },
+  // ---------------- grounded / recovering player: torso angle, hip height and knee bend from ANIM keyframes ----------------
+  downBody(p, S, s, k, U_, skin, bw, H, glove, lw, B) {
+    const g = this.g, dir = (p.face[1] * this.cam.dir >= 0 ? 1 : -1), Hs = H / 2.03, Ll = 0.98 * k * Hs, Lt = 0.64 * k * Hs, hr = 0.25 * k;
+    const lying = B.a > 1.1, hipY = s.y - Math.max(0.1, B.hip) * Ll, hipX = s.x + (lying ? -dir * 0.15 * k : 0);
+    const sh = [hipX + dir * Math.sin(B.a) * Lt * (lying ? 1.35 : 1), hipY - Math.cos(B.a) * Lt];
+    const head = [sh[0] + dir * Math.sin(B.a) * 0.32 * k, sh[1] - Math.cos(B.a) * 0.32 * k + (lying ? -0.02 * k : 0)];
+    const ol = 'rgba(0,0,0,0.38)';
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    // legs
+    for (const side of [-1, 1]) {
+      const off = side * bw * 0.25; let knee, foot;
+      if (B.lie === 'kneel' && side < 0) { knee = [hipX + dir * 0.18 * k + off, s.y - 0.06 * k]; foot = [knee[0] - dir * 0.5 * k, s.y - 0.03 * k]; }
+      else {
+        const h = Math.max(0, hipY - (s.y - 0.08 * k)) * -1 + 0, reach = Math.sqrt(Math.max(0, Ll * Ll - Math.pow(s.y - hipY, 2)));
+        const back = lying ? 1 : 0.25 + 0.4 * B.knee;
+        foot = [hipX - dir * reach * back * (side < 0 ? 1 : 0.85) + off * 0.3, s.y - 0.04 * k - (lying ? B.knee * 0.12 * k : 0)];
+        knee = [(hipX + foot[0]) / 2 + dir * B.knee * 0.25 * k, (hipY + foot[1]) / 2 - B.knee * (lying ? 0.28 : 0.2) * k + h * 0];
+      }
+      g.strokeStyle = ol; g.lineWidth = lw * 2.2; g.beginPath(); g.moveTo(hipX + off, hipY); g.lineTo(knee[0], knee[1]); g.lineTo(foot[0], foot[1]); g.stroke();
+      g.strokeStyle = U_.pants; g.lineWidth = lw * 1.8; g.beginPath(); g.moveTo(hipX + off, hipY); g.lineTo(knee[0], knee[1]); g.stroke();
+      g.strokeStyle = U_.socks; g.lineWidth = lw * 1.2; g.beginPath(); g.moveTo(knee[0], knee[1]); g.lineTo(foot[0], foot[1]); g.stroke();
+      g.fillStyle = '#111'; g.beginPath(); g.ellipse(foot[0], foot[1], 0.13 * k, 0.06 * k, 0, 0, 6.283); g.fill();
+    }
+    // torso: slim when lying flat (we see the body edge-on), full shoulder width when upright
+    const up = Math.cos(B.a), tw = U.lerp(0.36 * k, bw * 1.9, U.clamp(up, 0, 1)), faceUp = B.lie === 'back';
+    g.strokeStyle = ol; g.lineWidth = tw + Math.max(2, 0.05 * k); g.beginPath(); g.moveTo(hipX, hipY); g.lineTo(sh[0], sh[1]); g.stroke();
+    g.strokeStyle = faceUp ? this.shade(U_.jersey, 18) : U_.jersey; g.lineWidth = tw; g.beginPath(); g.moveTo(hipX, hipY); g.lineTo(sh[0], sh[1]); g.stroke();
+    g.fillStyle = U_.pants; g.beginPath(); g.ellipse(hipX, hipY, U.lerp(0.3 * k, bw * 0.8, U.clamp(up, 0, 1)), U.lerp(0.2 * k, bw * 0.6, U.clamp(up, 0, 1)), 0, 0, 6.283); g.fill();
+    if (k > 6) { // number on the chest (face up) or the back (face down), lying along the body
+      const mx = (hipX * 0.45 + sh[0] * 0.55), my = (hipY * 0.45 + sh[1] * 0.55), fs = Math.max(7, U.lerp(0.26, 0.42, U.clamp(up, 0, 1)) * k);
+      g.save(); g.translate(mx, my); if (B.a > 0.8) g.rotate(-dir * (Math.PI / 2) * U.clamp((B.a - 0.8) / 0.7, 0, 1) * 0.0); g.font = `900 ${fs}px Oswald, Impact, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillStyle = U_.num; g.fillText(String(p.num), 0, 0); g.restore();
+      if (faceUp && B.a > 1) { g.strokeStyle = U_.stripe; g.lineWidth = Math.max(1, 0.05 * k); g.beginPath(); g.moveTo(sh[0] - dir * 0.05 * k, sh[1] - 0.12 * k); g.lineTo(sh[0] - dir * 0.18 * k, sh[1]); g.lineTo(sh[0] - dir * 0.05 * k, sh[1] + 0.12 * k); g.stroke(); } // collar: he's face up
+    }
+    // arms: support the body when pushing up, flat when lying
+    for (const side of [-1, 1]) {
+      const sp = [sh[0] + side * bw * 0.35 * (lying ? 0.3 : 1), sh[1] + (lying ? side * 0.08 * k : 0)];
+      let hand;
+      if (B.arm > 0.75) hand = [sp[0] + dir * 0.08 * k, s.y - 0.05 * k]; // hand planted on the turf
+      else if (lying && B.lie === 'back') hand = [sp[0] + dir * 0.1 * k + side * 0.05 * k, sp[1] - 0.32 * k * (side > 0 ? 1 : 0.55)]; // arms flopped up/out on his back
+      else if (lying) hand = [sp[0] - dir * 0.22 * k, sp[1] + 0.06 * k]; // face down: hands under the shoulders
+      else hand = [sp[0] + side * 0.12 * k, sp[1] + 0.5 * k];
+      const el = [(sp[0] + hand[0]) / 2 + side * 0.06 * k, (sp[1] + hand[1]) / 2];
+      g.strokeStyle = ol; g.lineWidth = lw * 1.5; g.beginPath(); g.moveTo(sp[0], sp[1]); g.lineTo(el[0], el[1]); g.lineTo(hand[0], hand[1]); g.stroke();
+      g.strokeStyle = U_.jersey; g.lineWidth = lw * 1.3; g.beginPath(); g.moveTo(sp[0], sp[1]); g.lineTo(el[0], el[1]); g.stroke();
+      g.strokeStyle = skin; g.lineWidth = lw * 1.0; g.beginPath(); g.moveTo(el[0], el[1]); g.lineTo(hand[0], hand[1]); g.stroke();
+      g.fillStyle = glove; g.beginPath(); g.arc(hand[0], hand[1], 0.075 * k, 0, 6.283); g.fill();
+    }
+    // helmet: facemask up when on his back, buried when face-down
+    g.fillStyle = U_.helmet; g.beginPath(); g.ellipse(head[0], head[1], hr, hr * 1.02, 0, 0, 6.283); g.fill(); g.strokeStyle = ol; g.lineWidth = Math.max(1, 0.035 * k); g.stroke();
+    g.fillStyle = U_.stripe; g.fillRect(head[0] - 0.03 * k, head[1] - hr, 0.06 * k, hr * 2);
+    if (B.lie === 'back' || B.lie === 'side' || B.lie === 'sit' || B.lie === 'kneel' || B.lie === 'stand') {
+      g.strokeStyle = '#c8c8c8'; g.lineWidth = Math.max(1, 0.03 * k); const fx = B.lie === 'back' ? 0 : dir * hr * 0.75, fy = B.lie === 'back' ? -hr * 0.85 : 0;
+      for (let i = -1; i <= 1; i++) { g.beginPath(); g.moveTo(head[0] + fx + (B.lie === 'back' ? i * 0.07 * k : 0), head[1] + fy + (B.lie === 'back' ? 0 : i * 0.07 * k)); g.lineTo(head[0] + fx * 1.35 + (B.lie === 'back' ? i * 0.07 * k : 0), head[1] + fy * 1.35 + (B.lie === 'back' ? 0 : i * 0.07 * k)); g.stroke(); }
+    }
+  },
   // ---------------- football players: position-built bodies, uniforms, stances, action poses ----------------
   player(p, S) {
     const s = this.proj(p.x, p.y, p.z); if (!s || s.d > 95) return; const g = this.g, k = s.s;
@@ -303,17 +359,12 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     const hin = p.hin || 73, H = hin / 36, wf = U.clamp((p.w - 165) / 160, 0, 1), big = p.role === 'OL' || p.role === 'DL', lean_ = p.role === 'WR' || p.role === 'CB';
     const bw = (0.29 + wf * 0.27 + (big ? 0.03 : 0)) * k; // shoulder half-width grows with weight
     const glove = A.gloves === 0 ? '#f2f2f2' : A.gloves === 1 ? '#151515' : U_.jersey, ol = 'rgba(0,0,0,0.38)', lw = Math.max(1.2, (0.15 + wf * 0.05) * k);
+    // on the turf / getting up: posture-specific body (ANIM keyframes), then the normal standing figure
     if (p.down) {
-      // on the turf: torso, legs, helmet — and a get-up kneel in the last moments
-      const getUp = p.downT != null && p.downT < 0.7 && p !== S.carrier && S.phase !== 'dead';
-      const dir = (p.face[1] * this.cam.dir >= 0 ? 1 : -1);
-      if (getUp) { g.fillStyle = U_.pants; g.fillRect(s.x - 0.25 * k, s.y - 0.55 * k, 0.5 * k, 0.5 * k); g.fillStyle = U_.jersey; g.beginPath(); g.ellipse(s.x, s.y - 0.95 * k, bw, 0.42 * k, 0, 0, 6.283); g.fill(); g.fillStyle = U_.helmet; g.beginPath(); g.arc(s.x + dir * 0.1 * k, s.y - 1.45 * k, 0.24 * k, 0, 6.283); g.fill(); return; }
-      g.fillStyle = U_.socks; g.fillRect(s.x - dir * 1.05 * k - 0.2 * k, s.y - 0.14 * k, 0.4 * k, 0.12 * k);
-      g.fillStyle = U_.pants; g.beginPath(); g.ellipse(s.x - dir * 0.6 * k, s.y - 0.18 * k, 0.38 * k, 0.15 * k, 0, 0, 6.283); g.fill();
-      g.fillStyle = U_.jersey; g.beginPath(); g.ellipse(s.x + dir * 0.1 * k, s.y - 0.22 * k, 0.5 * H * k, 0.26 * k, 0, 0, 6.283); g.fill();
-      if (k > 7) { g.fillStyle = U_.num; g.font = `900 ${0.32 * k}px Oswald, Impact, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(p.num), s.x + dir * 0.1 * k, s.y - 0.22 * k); }
-      g.fillStyle = U_.helmet; g.beginPath(); g.arc(s.x + dir * 0.95 * k, s.y - 0.3 * k, 0.24 * k, 0, 6.283); g.fill(); g.fillStyle = U_.stripe; g.fillRect(s.x + dir * 0.95 * k - 0.03 * k, s.y - 0.54 * k, 0.06 * k, 0.48 * k);
-      return;
+      const T = typeof ANIM !== 'undefined' ? ANIM.recT(p) : 0.7;
+      const gu = p.gu != null ? p.gu : (p.downT != null && p.downT < T && p !== S.carrier && S.phase !== 'dead' ? 1 - p.downT / T : 0);
+      if (typeof ANIM !== 'undefined') { this.downBody(p, S, s, k, U_, skin, bw, H, glove, lw, ANIM.bodyAt(p.pose || 'side', gu)); return; }
+      g.fillStyle = U_.jersey; g.beginPath(); g.ellipse(s.x, s.y - 0.22 * k, 0.5 * H * k, 0.26 * k, 0, 0, 6.283); g.fill(); return;
     }
     const sp = Math.hypot(p.vx, p.vy), run = Math.min(1, sp / 5.5), ph = p.anim;
     const facing = p.face[0] * this.cam.dir; // >0: running away from camera (we see his back)
@@ -331,7 +382,9 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     if (p.move === 'hit') { crouch = 0.25; armsFwd = 0.8; }
     if (S.qbCharge && p.slot === 'QB') throwArm = -1; // cocked
     if (S.pass && S.pass.thrower === p && S.t - S.pass.t0 < 0.28) throwArm = 1; // release & follow-through
-    if (p.celeb) armsUp = p.celeb === 'ref' ? 0 : 1;
+    const hk = p.celeb === 'heisman' ? U.clamp(p.celebK || 0, 0, 1) : 0, fwdS = p.face[1] * this.cam.dir >= 0 ? 1 : -1;
+    if (p.celeb && p.celeb !== 'heisman') armsUp = p.celeb === 'ref' ? 0 : 1;
+    if (hk) crouch = Math.max(crouch, 0.18 * hk);
     if (S.ball.st === 'air' && S.pass && !S.pass.away && p.slot !== 'QB') { const L = S.pass.land, tl = S.pass.t0 + S.pass.T - S.t; if (tl < 0.7 && Math.hypot(L.x - p.x, L.y - p.y) < 2.6) armsUp = 1; }
     if (S.ball.holder === p && S.ball.st === 'held' && p.slot !== 'QB') tuck = 1;
     const waving = (p.isUser && S.callBall != null && S.t - S.callBall < 1.2 && !S.thrown) || (p.trailer && S.phase === 'live' && S.carrier && S.carrier.team === p.team && (p.isUser ? S.callLat != null && S.t - S.callLat < 1.5 : Math.sin(S.t * 6 + p.num) > 0.2));
@@ -347,8 +400,14 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     for (const side of [-1, 1]) {
       const st = Math.sin(ph + (side > 0 ? Math.PI : 0));
       const lift = Math.max(0, st) * (0.3 + stride) * k * run * (p.z > 0.1 ? 0.3 : 1), swing = st * stride * k * run;
-      const hip = [hx + side * bw * 0.34, hipY], foot = [s.x + side * bw * base + swing, s.y - lift];
-      const knee = [(hip[0] + foot[0]) / 2 + side * (0.05 + crouch * 0.12) * k, (hip[1] + foot[1]) / 2 - lift * 0.45 + crouch * 0.05 * k];
+      const hip = [hx + side * bw * 0.34, hipY]; let foot = [s.x + side * bw * base + swing, s.y - lift];
+      let knee = [(hip[0] + foot[0]) / 2 + side * (0.05 + crouch * 0.12) * k, (hip[1] + foot[1]) / 2 - lift * 0.45 + crouch * 0.05 * k];
+      if (hk) { // Heisman: front knee driven up, back leg extended behind and pushing off
+        const front = side > 0;
+        const hf = front ? [hip[0] + fwdS * 0.22 * k, hip[1] + 0.62 * k] : [hip[0] - fwdS * 0.78 * k, s.y];
+        const hkn = front ? [hip[0] + fwdS * 0.42 * k, hip[1] + 0.05 * k] : [hip[0] - fwdS * 0.38 * k, (hip[1] + s.y) / 2 + 0.08 * k];
+        foot = [U.lerp(foot[0], hf[0], hk), U.lerp(foot[1], hf[1], hk)]; knee = [U.lerp(knee[0], hkn[0], hk), U.lerp(knee[1], hkn[1], hk)];
+      }
       const thick = 1 + wf * 0.45;
       g.strokeStyle = ol; g.lineWidth = lw * 1.8 * thick; g.beginPath(); g.moveTo(hip[0], hip[1]); g.lineTo(knee[0], knee[1]); g.lineTo(foot[0], foot[1]); g.stroke();
       g.strokeStyle = U_.pants; g.lineWidth = lw * 1.5 * thick; g.beginPath(); g.moveTo(hip[0], hip[1]); g.lineTo(knee[0], knee[1]); g.stroke();
@@ -403,6 +462,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       if (tuck && side < 0) hand = [sx - padW * 0.2, shp[1] + 0.35 * k];
       if (p.move === 'stiff' && side > 0) hand = [shp[0] + 0.65 * k, shp[1]];
       if (throwArm && side > 0) hand = throwArm < 0 ? [shp[0] + 0.25 * k, shp[1] - 0.45 * k] : [shp[0] - 0.05 * k, shp[1] - 0.6 * k];
+      if (hk) { const want = side > 0 ? [shp[0] + fwdS * 0.86 * k, shp[1] - 0.08 * k] : [sx - fwdS * 0.12 * k, shp[1] + 0.36 * k]; hand = [U.lerp(hand[0], want[0], hk), U.lerp(hand[1], want[1], hk)]; } // stiff arm out front, ball tucked
       const elbow = [(shp[0] + hand[0]) / 2 + side * 0.09 * k, (shp[1] + hand[1]) / 2 + 0.03 * k];
       const mid = [(shp[0] + elbow[0]) / 2, (shp[1] + elbow[1]) / 2];
       g.strokeStyle = ol; g.lineWidth = lw * 1.3 * armT; g.beginPath(); g.moveTo(shp[0], shp[1]); g.lineTo(elbow[0], elbow[1]); g.lineTo(hand[0], hand[1]); g.stroke();
@@ -411,6 +471,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       g.strokeStyle = sleeveC || skin; g.lineWidth = lw * 1.0 * armT; g.beginPath(); g.moveTo(mid[0], mid[1]); g.lineTo(elbow[0], elbow[1]); g.lineTo(hand[0], hand[1]); g.stroke();
       if (A.band && k > 9) { g.strokeStyle = '#f2f2f2'; g.lineWidth = lw * 1.1 * armT; const wb = [elbow[0] + (hand[0] - elbow[0]) * 0.75, elbow[1] + (hand[1] - elbow[1]) * 0.75]; g.beginPath(); g.moveTo(wb[0], wb[1]); g.lineTo(wb[0] + (hand[0] - elbow[0]) * 0.12, wb[1] + (hand[1] - elbow[1]) * 0.12); g.stroke(); }
       g.fillStyle = big ? '#1b1b1b' : glove; g.beginPath(); g.arc(hand[0], hand[1], 0.078 * k * (1 + wf * 0.25), 0, 6.283); g.fill();
+      if (hk > 0.4 && side < 0 && k > 4) { g.fillStyle = '#7a3b12'; g.beginPath(); g.ellipse(hand[0] + fwdS * 0.06 * k, hand[1] - 0.04 * k, 0.15 * k, 0.085 * k, fwdS * 0.4, 0, 6.283); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = Math.max(1, 0.015 * k); g.beginPath(); g.moveTo(hand[0], hand[1] - 0.05 * k); g.lineTo(hand[0] + fwdS * 0.11 * k, hand[1] - 0.05 * k); g.stroke(); }
       if (throwArm < 0 && side > 0 && p.slot === 'QB' && S.ball.holder === p && k > 5) { g.fillStyle = '#7a3b12'; g.beginPath(); g.ellipse(hand[0] + 0.05 * k, hand[1] - 0.06 * k, 0.12 * k, 0.07 * k, -0.6, 0, 6.283); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = Math.max(1, 0.015 * k); g.beginPath(); g.moveTo(hand[0], hand[1] - 0.06 * k); g.lineTo(hand[0] + 0.1 * k, hand[1] - 0.06 * k); g.stroke(); }
     }
     // neck & helmet: shell with stripe and decal, rear bumper when seen from behind; facemask, face, visor, eye black when facing the camera

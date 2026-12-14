@@ -424,3 +424,23 @@ em.up{color:var(--ok);font-style:normal}em.dn{color:var(--bad);font-style:normal
 .staff-opt{display:grid;grid-template-columns:1fr auto;gap:2px 10px;border-top:1px solid #1d2a47;padding-top:8px;margin-top:8px}
 .staff-opt small{grid-column:1;color:#9fb0cf}.staff-opt em{grid-column:1;font-style:normal;color:#7ff0b1;font-size:12px}.staff-opt button{grid-column:2;grid-row:1/4;align-self:center}
 .fo-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.fo-grid small{display:block;color:#8fa0bf;font:600 11px Oswald,Impact,sans-serif;letter-spacing:.06em}.fo-grid b{font:700 22px Oswald,Impact,sans-serif}.fo-grid b.dn{color:#ff4d6d}.fo-grid em{display:block;font-style:normal;font-size:11px;color:#9fb0cf}
+
+/* ---------- referee / penalty card ---------- */
+.pen-card { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 60; background: rgba(0,0,0,0.35); pointer-events: auto; }
+.pen-card.hidden { display: none; }
+.pen-card .pc-in { width: min(560px, 92vw); background: linear-gradient(180deg, #1b1b1b, #0e0e0e); border: 2px solid #f5c400; border-radius: 10px; padding: 14px 16px; color: #f2f2f2; font-family: Oswald, 'Arial Narrow', sans-serif; box-shadow: 0 10px 40px rgba(0,0,0,0.6); }
+.pen-card .pc-flag { background: #f5c400; color: #111; font-weight: 900; letter-spacing: 2px; display: inline-block; padding: 2px 10px; border-radius: 3px; margin-bottom: 8px; }
+.pen-card .pc-foul { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid #333; }
+.pen-card .pc-foul b { font-size: 18px; letter-spacing: 0.5px; }
+.pen-card .pc-foul span { color: #bbb; font-size: 14px; text-align: right; }
+.pen-card .pc-dd { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0 6px; }
+.pen-card .pc-dd div { background: #222; border-radius: 6px; padding: 6px 8px; }
+.pen-card .pc-dd i { display: block; font-style: normal; font-size: 11px; color: #f5c400; letter-spacing: 1px; }
+.pen-card .pc-dd b { font-size: 15px; }
+.pen-card .pc-note { color: #aaa; font-size: 13px; margin: 4px 0; }
+.pen-card .pc-opts { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.pen-card .pc-opts .btn { text-align: left; display: flex; flex-direction: column; padding: 8px 10px; }
+.pen-card .pc-opts .btn span { font-size: 13px; opacity: 0.85; font-weight: 400; }
+.pen-card .pc-opts .btn em { font-size: 11px; color: #f5c400; font-style: normal; }
+.pen-card .pc-opts .btn.primary em { color: #3a2a00; font-weight: 700; }
+.pen-card .pc-opts .btn:not(.primary) { background: #2a2a2a; color: #eee; border-color: #555; }

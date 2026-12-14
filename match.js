@@ -171,7 +171,8 @@ const MATCH = {
     M.patPending = null; M.kickoffPending = true; M.kicking = team;
   },
   simKickoff(kick) {
-    const M = this.M; const recv = this.other(kick);
+    const M = this.M; const recv = this.other(kick), adj = M.koAdj && M.koAdj.team === kick ? M.koAdj.yds : 0; M.koAdj = null;
+    if (adj) { const tbP = adj > 0 ? 0.65 : 0.08; M.kickoffPending = false; const st = U.chance(tbP) ? M.tb : U.clamp(U.randi(18, 40) - adj, 1, 60); this.give(recv, st); this.tick(6); this.log('Kickoff from the ' + (M.kickFrom + adj) + ' (15-yard enforcement) · ' + this.abbr(recv) + ' ball at own ' + M.ballOn); return; }
     if (kick === 'us' && this.isK()) { const tb = U.chance(0.15 + 0.5 * U.nr(this.C.player.ratings.KPW)); M.kickoffPending = false; this.give(recv, tb ? M.tb : U.randi(18, 34)); this.log('Kickoff · ' + (tb ? 'touchback' : 'returned to the ' + M.ballOn)); this.tick(6); return; }
     M.kickoffPending = false;
     if (U.chance(0.015)) { this.give(recv, 50); this.scoreTD(recv); this.log(this.abbr(recv) + ' KICK RETURN TD'); return; }
@@ -260,7 +261,75 @@ const MATCH = {
       }
     }
     r.box = { pass: pass && !sack || sack, comp, sack, int, td: !!r.td, yds: r.yards, fum: fum && !!r.turnover };
+    // fouls on a simulated snap: same catalog, rates and enforcement as live plays (the coach decides accept/decline)
+    if (typeof PEN !== 'undefined' && !r.safety) {
+      const us = M.poss === 'us', disc = { O: PEN.teamDisc(us ? M.usAbbr : M.oppAbbr), D: PEN.teamDisc(us ? M.oppAbbr : M.usAbbr) };
+      const F = PEN.simFouls({ level: M.level, los: M.ballOn, pass, yards: r.yards, disc, live: 1.15 });
+      if (F.length) {
+        const ctx = { los: M.ballOn, down: M.down, mark: M.mark, level: M.level, pass, comp, offAbbr: us ? M.usAbbr : M.oppAbbr, defAbbr: us ? M.oppAbbr : M.usAbbr };
+        r.desc = r.td ? 'TOUCHDOWN' : int ? 'INTERCEPTION' : fum ? 'FUMBLE' : inc ? 'incomplete' : sack ? 'sack, loss of ' + Math.abs(r.yards) : (r.yards >= 0 ? 'gain of ' : 'loss of ') + Math.abs(r.yards);
+        if (r.turnover && !int) r.endX = M.ballOn + r.yards;
+        const adj = PEN.adjudicate(ctx, r, F); PEN.finalize(r, ctx, adj);
+        if (r.type === 'penalty') r.time = F.some((f) => PEN.CAT[f.id].ph === 'pre') ? 3 : 8;
+      }
+    }
     return r;
+  },
+
+  // ---------- penalties: apply the rule book's enforcement (see penalties.js) ----------
+  applyEnf(e, opp) {
+    const M = this.M;
+    if (e.safety) return;
+    if (e.possChange) { this.log('Turnover on downs'); this.give(opp, 100 - Math.round(e.ballOn)); return; }
+    M.ballOn = U.clamp(Math.round(e.ballOn), 1, 99);
+    if (e.firstDown) { M.down = 1; M.toGo = Math.min(10, 100 - M.ballOn); M.mark = M.ballOn + M.toGo; }
+    else { M.down = U.clamp(e.down, 1, 4); M.toGo = Math.max(1, M.mark - M.ballOn); }
+  },
+  // a foul carried to the next kickoff: kicking team (the scorer) moves up 15 if the other team fouled, back 15 if it fouled
+  koPen(scorer, kp) { const M = this.M; const scorerSide = kp.scorer || 'O', yds = kp.yds || 15; M.koAdj = { team: scorer, yds: kp.against === scorerSide ? -yds : yds }; },
+  penTally(R) {
+    const M = this.M; if (!R.pen) return; M.penBox = M.penBox || { us: { n: 0, y: 0 }, them: { n: 0, y: 0 } };
+    const offTeam = M.poss, defTeam = this.other(M.poss), acc = R.type === 'penalty' || R.type === 'safety';
+    for (const f of R.pen.fouls) { if (!(f.post || (acc && R.penalty === f.name))) continue; const t = f.by === 'O' ? offTeam : defTeam; M.penBox[t].n++; M.penBox[t].y += Math.abs(f.post ? 15 : R.penYds || 0); }
+  },
+  // the referee's announcement; the user's team decides when the rules give a choice
+  penaltyCall(R, done) {
+    const M = this.M; if (!R.pen || M.simGame || typeof PEN === 'undefined') return done(R);
+    const userTeamSide = M.poss === 'us' ? 'O' : 'D', mine = R.pen.chooser === userTeamSide;
+    const ctx = R.penCtx;
+    PEN.show(R, mine, (k) => {
+      if (k == null || k === R.pen.pick || !R.penRaw) return done(R);
+      const N = PEN.finalize(JSON.parse(JSON.stringify(R.penRaw)), ctx, R.penAdj, k); N.penRaw = R.penRaw; N.penAdj = R.penAdj; N.penCtx = ctx; N.pen.user = true;
+      Object.assign(N, { time: R.time, endY: R.endY, grade: R.type === 'penalty' && N.type !== 'penalty' ? R.penRaw.grade : N.grade });
+      this.log('Decision: ' + N.pen.options[k].label);
+      done(N);
+    }, { offAbbr: ctx.offAbbr, defAbbr: ctx.defAbbr });
+  },
+
+  // contact with the kicker on a field goal / try: the kicking team may keep the kick or take the yards
+  kickFoulCall(R, done) {
+    const M = this.M, S = this.S, f = (R.kickFouls || []).find((x) => x.by === 'D');
+    if (!f || typeof PEN === 'undefined') return done();
+    const ctx = { los: M.ballOn, down: M.down, mark: M.mark, level: M.level, offAbbr: M.usAbbr, defAbbr: M.oppAbbr }, nm = PEN.name(f.id, M.level);
+    let keepLbl, keepV, accLbl, accV, acc = null;
+    if (S.kind === 'pat') {
+      keepLbl = R.good ? 'Keep the point' + (f.id === 'rtk' ? ' · 15 yards on the kickoff' : '') : 'Keep the miss'; keepV = R.good ? 1 : 0;
+      accLbl = 'Accept · re-kick the try from half the distance closer'; accV = 0.985;
+    } else {
+      acc = PEN.enforce({ id: f.id, by: 'D' }, ctx, null);
+      keepLbl = R.good ? 'Keep the ' + R.dist + '-yard field goal' : 'Decline · opponent takes over after the miss'; keepV = R.good ? 3 - 0.85 : -PEN.ep1(100 - Math.max(20, 107 - M.ballOn) + 0);
+      accLbl = 'Accept ' + nm + ' · ' + PEN.stText(acc, ctx); accV = PEN.value(acc, ctx);
+    }
+    const ai = accV > keepV ? 0 : 1;
+    R.pen = { fouls: [{ id: f.id, by: 'D', num: f.num, name: nm, team: M.oppAbbr }], chooser: 'O', forced: false, before: S.kind === 'pat' ? 'Try' : PEN.ddText(M.down, M.mark - M.ballOn, M.ballOn) + ' at ' + PEN.spotName(M.ballOn), after: '', options: [{ key: 'accept', label: accLbl, after: accLbl }, { key: 'decline', label: keepLbl, after: keepLbl }], pick: ai, ai, enfSpot: 'previous spot' };
+    const go = (k) => {
+      k = k == null ? ai : k;
+      if (k === 0) { if (S.kind === 'pat') { R.good = U.chance(0.985); R.desc += ' · ' + nm + ' accepted, re-kick ' + (R.good ? 'GOOD' : 'NO GOOD'); } else { R.kickAccepted = acc; R.desc += ' · ' + nm + ' accepted'; } }
+      else { R.desc += ' · ' + nm + ' declined'; if (S.kind === 'pat' && R.good && f.id === 'rtk') M.koAdj = { team: 'us', yds: 15 }; }
+      this.log('🚩 ' + nm + ' #' + f.num + ' · ' + (k === 0 ? 'accepted' : 'declined')); done();
+    };
+    if (M.simGame) return go(null);
+    PEN.show(R, true, go, { offAbbr: M.usAbbr, defAbbr: M.oppAbbr });
   },
 
   // ---------- apply any result (engine or sim) ----------
@@ -274,7 +343,8 @@ const MATCH = {
     if (R.grade != null && !R.sim) M.grades.push(R.grade);
     const before = M.ballOn;
     this.tick(R.time ?? 30);
-    if (R.penalty) {
+    if (R.type === 'penalty' && R.enf) { M.penalties = (M.penalties || 0) + 1; this.log(R.desc || 'Penalty'); this.penTally(R); this.applyEnf(R.enf, opp); return; }
+    if (R.penalty && !R.enf && R.type === 'penalty') {
       let py = R.penYds == null ? 5 : R.penYds;
       if (py > 0 && M.ballOn + py >= 100) py = Math.floor((100 - M.ballOn) / 2); // half the distance to the goal
       if (py < 0 && M.ballOn + py <= 0) py = -Math.floor(M.ballOn / 2);
@@ -283,13 +353,16 @@ const MATCH = {
       else { M.toGo = M.mark - M.ballOn; if (R.lossOfDown) { M.down++; if (M.down > 4) { this.log('Turnover on downs'); this.give(opp, 100 - M.ballOn); return; } } }
       this.log(R.desc || 'Penalty'); M.penalties = (M.penalties || 0) + 1; return;
     }
-    if (R.td) { M.ballOn = 100; this.scoreTD(team); return; }
-    if (R.defTD) { this.scoreTD(opp); return; }
+    if (R.pen) this.penTally(R);
+    if (R.td) { M.ballOn = 100; if (R.kickPen) this.koPen(team, R.kickPen); this.scoreTD(team); return; }
+    if (R.defTD) { if (R.kickPen) this.koPen(opp, R.kickPen); this.scoreTD(opp); return; }
     if (R.safety) { M.score[opp] += 2; this.log('SAFETY · ' + this.abbr(opp) + ' +2'); M.kickoffPending = true; M.kicking = team; M.down = 1; return; }
     if (R.turnover) {
       const nb = R.touchback ? 20 : 100 - Math.round(R.endX);
       this.log(this.abbr(team) + ' ' + (R.type === 'int' || R.desc === 'INTERCEPTION' ? 'INTERCEPTED' : 'TURNOVER') + ' → ' + this.abbr(opp) + ' ball');
-      this.give(opp, nb); return;
+      this.give(opp, nb);
+      if (R.postAfterTurn) { const p = R.postAfterTurn, b0 = M.ballOn; M.ballOn = p.by === 'D' ? Math.max(1, Math.round(b0 - Math.min(p.yds, b0 / 2))) : Math.min(99, Math.round(b0 + Math.min(p.yds, (100 - b0) / 2))); M.toGo = Math.min(10, 100 - M.ballOn); M.mark = M.ballOn + M.toGo; }
+      return;
     }
     M.ballOn = U.clamp(Math.round(R.endX), 1, 99);
     const gained = M.ballOn - before;
@@ -297,6 +370,7 @@ const MATCH = {
     else this.log(this.abbr(team) + ' · ' + (R.type === 'inc' ? 'incomplete' : R.type === 'sack' ? 'sack, ' + gained : (gained >= 0 ? '+' : '') + gained + ' yds'));
     if (M.ballOn >= M.mark) { M.down = 1; M.toGo = Math.min(10, 100 - M.ballOn); M.mark = M.ballOn + M.toGo; }
     else { M.down++; M.toGo = M.mark - M.ballOn; if (M.down > 4) { this.log('Turnover on downs'); this.give(opp, 100 - M.ballOn); } }
+    if (R.enf && R.enf.post) this.applyEnf(R.enf, opp); // dead-ball foul after the play, from the succeeding spot
     if (R.endY != null) M.hashY = U.clamp(R.endY, -PHY.HASH, PHY.HASH);
   },
   addStats(s) { const t = this.M.stats; for (const k in s) { if (/Lng$|fgLong/.test(k)) t[k] = Math.max(t[k] || 0, s[k]); else t[k] = (t[k] || 0) + s[k]; } },
@@ -480,7 +554,7 @@ const MATCH = {
     const s = {
       kind, los: M.ballOn, hashY: M.hashY, play, defCall: defCall || CALLER.defense(M), user: this.userBlock(),
       offR: us ? M.ourR : M.oppR, defR: us ? M.oppR : M.ourR, offCol: us ? cbc : opp, defCol: us ? opp : cbc,
-      userSide: this.isDefUser() ? 'D' : 'O', firstDownX: M.mark, wind: M.wind, diff, press: this._press,
+      userSide: this.isDefUser() ? 'D' : 'O', firstDownX: M.mark, down: M.down, disc: typeof PEN !== 'undefined' ? { O: PEN.teamDisc(us ? M.usAbbr : M.oppAbbr), D: PEN.teamDisc(us ? M.oppAbbr : M.usAbbr) } : null, wind: M.wind, diff, press: this._press,
       pulse: { v: this.pulse() / 100, vsUser: !M.home }, weather: WEATHER.mods(M.weather), level: M.level,
       offUni: this.uniFor(us ? M.usCol : M.oppCol, us ? M.home : !M.home, us ? M.usAbbr : M.oppAbbr), defUni: this.uniFor(us ? M.oppCol : M.usCol, us ? !M.home : M.home, us ? M.oppAbbr : M.usAbbr),
       targetBias: this.pos() === 'WR' ? 0.3 + trust / 250 : this.pos() === 'HB' ? 0.25 : 0,
@@ -494,7 +568,7 @@ const MATCH = {
     if (kind !== 'scrimmage') { s.offR = M.ourR; s.defR = M.oppR; s.offCol = cbc; s.defCol = opp; s.userSide = 'O'; s.hashY = 0; s.offUni = this.uniFor(M.usCol, M.home); s.defUni = this.uniFor(M.oppCol, !M.home); }
     if (kind !== 'scrimmage') s.rosters = this.rostersFor(true);
     if (kind === 'pat') s.los = 97;
-    if (kind === 'kickoff') s.los = M.kickFrom - (M.celebPen && M.kicking === 'us' ? 15 : 0);
+    if (kind === 'kickoff') s.los = M.kickFrom + (M.koAdj && M.koAdj.team === M.kicking ? M.koAdj.yds : 0);
     return s;
   },
   launchScrimmage(play, defCall) { this.M.liveSnaps = (this.M.liveSnaps || 0) + 1;
@@ -559,30 +633,28 @@ const MATCH = {
   ],
   celebrate(done) {
     const S = this.S, M = this.M, C = this.C, u = S.user, el = document.getElementById('presnap');
+    // stop any leftover celebration from the previous play before starting a new one
+    if (this._celeb && !this._celeb.done) CELEB.reset(this._celeb);
     el.innerHTML = `<div class="celeb"><b>CELEBRATE</b>${this.CELEBS.map((c) => `<button class="pcard" data-cel="${c.id}"><i>${c.key}</i><b>${c.n}</b><span>${c.d}</span></button>`).join('')}</div>`;
-    el.classList.remove('hidden'); IN.flush(); let picked = null, t = 0, last = performance.now();
-    const pick = (id) => { if (picked) return; picked = this.CELEBS.find((c) => c.id === id); el.classList.add('hidden'); u.celeb = id; t = 0; };
+    el.classList.remove('hidden'); IN.flush(); let picked = null, ctl = null, wait = 0, last = performance.now();
+    // the scorer's physical state is handled first (get up / slow down); the pick is queued until he is standing
+    const pick = (id) => { if (picked) return; picked = this.CELEBS.find((c) => c.id === id) || this.CELEBS[0]; el.classList.add('hidden'); el.onclick = null; ctl = this._celeb = CELEB.start(S, u, picked.id); };
     el.onclick = (e) => { const b = e.target.closest('[data-cel]'); if (b) pick(b.dataset.cel); };
-    const mates = S.P.filter((p) => p.team === u.team && p !== u && !p.down).sort((a, b) => U.dist(a, u) - U.dist(b, u)).slice(0, 5);
+    const finish = () => {
+      const k = picked.id;
+      if (k === 'team') FX.chem(C, 2); if (k === 'dance') FX.life(C, 'brand', 2); if (k === 'pose') FX.life(C, 'brand', 3); if (k === 'ref') FX.life(C, 'coachTrust', 1);
+      // celebration fouls: NCAA/NFHS flag far more celebrations than the NFL
+      const pen = picked.pen * (M.level === 'nfl' ? 0.5 : M.level === 'hs' ? 1.2 : 1);
+      if (pen && U.chance(pen)) { M.koAdj = { team: 'us', yds: -15 }; FX.life(C, 'coachTrust', -3); this.log('🚩 Unsportsmanlike conduct (celebration) · 15 yards on the kickoff'); UI.toast('🚩 FLAG: excessive celebration — 15 yards on the kickoff'); }
+      CAREER.clampLife && CAREER.clampLife(); return done();
+    };
     const loop = (now) => {
-      const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
+      const dt = Math.min(0.05, (now - last) / 1000); last = now; wait += dt;
       for (const c of this.CELEBS) if (IN.p('Digit' + c.key)) pick(c.id);
       IN.flush();
-      if (!picked && t > 6) pick('ref');
-      if (picked) {
-        const k = picked.id;
-        if (k === 'dance') { u.z = Math.abs(Math.sin(t * 9)) * 0.35; u.face = [Math.cos(t * 6), Math.sin(t * 6)]; }
-        if (k === 'pose') { u.z = 0; u.face = [0, -1]; }
-        if (k === 'team') for (const m of mates) { const d = U.dist(m, u); if (d > 1.2) { m.x += (u.x - m.x) / d * 7 * dt; m.y += (u.y - m.y) / d * 7 * dt; m.anim += dt * 8; } else { m.z = Math.abs(Math.sin(t * 8 + m.num)) * 0.4; m.celeb = 'team'; } }
-        if (k === 'ref' && t < 0.4) { S.ball.st = 'air'; S.ball.z = 1.2 - t; }
-        if (t > 1.8) {
-          u.celeb = null; u.z = 0; for (const m of mates) { m.celeb = null; m.z = 0; }
-          if (k === 'team') FX.chem(C, 2); if (k === 'dance') FX.life(C, 'brand', 2); if (k === 'pose') FX.life(C, 'brand', 3); if (k === 'ref') FX.life(C, 'coachTrust', 1);
-          const pen = picked.pen * (M.level === 'nfl' ? 0.5 : M.level === 'hs' ? 1.2 : 1);
-          if (pen && U.chance(pen)) { M.celebPen = true; FX.life(C, 'coachTrust', -3); this.log('🚩 Unsportsmanlike conduct (celebration) · 15 yards on the kickoff'); UI.toast('🚩 FLAG: excessive celebration — 15 yards on the kickoff'); }
-          CAREER.clampLife && CAREER.clampLife(); return done();
-        }
-      }
+      if (!picked && wait > 6) pick('ref');
+      if (ctl && CELEB.step(ctl, dt)) { this._celebLog = ctl.log; return finish(); }
+      if (ctl && ctl.t > 12) { CELEB.reset(ctl); this._celebLog = ctl.log.concat('safety reset'); return finish(); } // watchdog: never hang the game
       RN.follow(S, dt); RN.draw(S, this.fieldInfo());
       this.raf = requestAnimationFrame(loop);
     };
@@ -596,7 +668,7 @@ const MATCH = {
     const pcEl = document.getElementById('playclock');
     if (S.kind === 'scrimmage' && S.phase === 'pre') {
       this.playClock -= dt; pcEl.classList.remove('hidden'); pcEl.textContent = Math.max(0, Math.ceil(this.playClock)); pcEl.classList.toggle('low', this.playClock < 5);
-      if (this.playClock <= 0 && S.userSlot === 'QB' && S.user && S.user.team === 'O') { S.phase = 'live'; S.falseStart = true; endPlay(S, 'penalty', S.los - 5); S.result.desc = 'DELAY OF GAME · 5 YARDS'; }
+      if (this.playClock <= 0 && S.userSlot === 'QB' && S.user && S.user.team === 'O') { S.preFoul = flag(S, 'dog', S_get(S, 'QB', 'O') || S.user); S.falseStart = !S.preFoul; S.phase = 'live'; endPlay(S, 'penalty', S.los); if (!S.preFoul) S.result.desc = 'DELAY OF GAME · 5 YARDS'; }
       if (M.clock <= 0 && M.clockRunning && S.phase === 'pre') { S.cancelled = true; cancelAnimationFrame(this.raf); pcEl.classList.add('hidden'); this.afterPlay(); return; }
     } else pcEl.classList.add('hidden');
     if ((this._ct = (this._ct || 0) + dt) > 0.1) { this._ct = 0; const ce = document.getElementById('sbClock'); if (ce) { ce.textContent = U.clock(Math.ceil(M.clock)); ce.classList.toggle('run', runs); } }
@@ -641,7 +713,10 @@ const MATCH = {
     const S = this.S; while (this.msgShown < S.msgs.length) { const m = S.msgs[this.msgShown++]; if (m) this.flash(m); }
   },
   playDone() {
-    const S = this.S, R = S.result, M = this.M;
+    const S = this.S;
+    if (S.kind === 'scrimmage' && S.result && S.result.pen && !S.result._penShown) { S.result._penShown = true; return this.penaltyCall(S.result, (N) => { N._penShown = true; S.result = N; this.playDone(); }); }
+    if ((S.kind === 'fg' || S.kind === 'pat') && S.result && S.result.kickFouls && !S.result._kfDone) { S.result._kfDone = true; return this.kickFoulCall(S.result, () => this.playDone()); }
+    const R = S.result, M = this.M;
     document.getElementById('banner').classList.add('hidden');
     if (S.user) M.stam = U.clamp(S.user.stamina, 0.05, 1);
     if (R.scramble) M.userScrambles = (M.userScrambles || 0) + 1;
@@ -655,8 +730,9 @@ const MATCH = {
       this.aiTimeout();
     }
     else if (S.kind === 'pat') { this.addStats(R.stats); M.grades.push(R.grade); if (R.good) M.score.us += 1; this.log(M.usAbbr + ' PAT ' + (R.good ? 'good' : 'NO GOOD')); M.patPending = null; M.kickoffPending = true; M.kicking = 'us'; }
+    else if (S.kind === 'fg' && R.kickAccepted) { M.grades.push(R.grade); M.clockRunning = false; this.log(M.usAbbr + ' ' + R.desc.toLowerCase()); this.applyEnf(R.kickAccepted, 'them'); }
     else if (S.kind === 'fg') { this.addStats(R.stats); M.grades.push(R.grade); M.clockRunning = false; if (R.good) { M.score.us += 3; this.log(M.usAbbr + ' ' + R.dist + '-yd FG GOOD'); M.kickoffPending = true; M.kicking = 'us'; M.down = 1; } else { this.log(M.usAbbr + ' ' + R.dist + '-yd FG ' + (R.blocked ? 'BLOCKED' : 'no good')); this.give('them', Math.max(20, 107 - M.ballOn)); } }
-    else if (S.kind === 'kickoff') { this.addStats(R.stats); M.grades.push(R.grade); M.kickoffPending = false; M.celebPen = false; M.clockRunning = false; if (R.retTD) { this.give('them', 99); this.scoreTD('them'); } else { this.give('them', R.retSpot === 80 && /TOUCHBACK/.test(R.desc) ? M.tb : 100 - R.retSpot); this.log('Kickoff · ' + R.desc.toLowerCase()); } }
+    else if (S.kind === 'kickoff') { this.addStats(R.stats); M.grades.push(R.grade); M.kickoffPending = false; M.koAdj = null; M.clockRunning = false; if (R.retTD) { this.give('them', 99); this.scoreTD('them'); } else { this.give('them', R.retSpot === 80 && /TOUCHBACK/.test(R.desc) ? M.tb : 100 - R.retSpot); this.log('Kickoff · ' + R.desc.toLowerCase()); } }
     this.afterPlay();
   },
   afterPlay() { this.renderBug(); this.saveMid(); this.advance(); },

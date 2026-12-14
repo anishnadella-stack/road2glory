@@ -2,6 +2,20 @@
 
 This file records the state of the master franchise/career redevelopment prompt: what works now, what is partly done, what is missing, and what the next session should build first. Every item marked **Done** was exercised by an automated browser or Node test (see "Testing").
 
+## v18 (Dec 14, 2026): celebrations, animation states, rule-book penalties
+See `data_src/GAMEPLAY_PENALTIES_CELEBRATIONS.md` for the full report (bugs, states, catalog, rates, NFL/NCAA/NFHS rules, enforcement, AI, tests, limitations).
+
+**Done:**
+- `js/celebrate.js`: animation state machine with posture falls and pose-specific get-ups, plus a celebration controller (Heisman, team, dance, ref).
+- `js/penalties.js`: 41-foul catalog with per-opportunity rates calibrated to 2024 NFL / D-I totals, enforcement engine, expected-points accept/decline, referee card.
+- The engine detects each foul only in its real situation.
+- Career, franchise, multiplayer and both simulators share the rules.
+
+**Next:**
+- Multiplayer human accept/decline sync.
+- Live punts, then fair-catch interference.
+- Expected-points model with clock and score.
+
 ## v17 (Dec 14, 2026): Madden 26 NFL data + real CBC roster
 
 **Done (all verified by tests):**

@@ -110,6 +110,7 @@ const FR = {
     for (const t of Object.values(U_.teams)) this.staffTeam(t);
     for (const t of Object.values(U_.teams)) { if (t.id[0] === 'C') this.fillCollege(t); else this.fillNFL(t); }
     for (const t of Object.values(U_.teams)) if (t.id[0] === 'N') for (let y = yr; y < yr + 3; y++) for (let r = 1; r <= 7; r++) t.picks.push({ y, r, from: t.abbr });
+    if (typeof REAL_POLL !== 'undefined' && yr === REAL_POLL.y + 1 && !o.noRealDraft) FRNFL.realDraft(REAL_POLL.y + 1);
     FRREC.newClass(yr + 1);
     return U_;
   },
@@ -159,14 +160,19 @@ const FR = {
       p.ap = APPEAR.hash(first + ' ' + last + t.abbr); this.add(p); p.nil = this.nilVal(p, t);
       if (starter) t.dc[pos] = (t.dc[pos] || []).concat([p.id]);
     }
-    if (R.dc) for (const pos in FRD.CROSTER) { // two-deep only: fill the rest of the roster with generated depth
-      const have = FR.roster(t.id).filter((p) => p.pos === pos).length;
-      for (let i = have; i < FRD.CROSTER[pos]; i++) { const yr = U.randi(1, 4), p = this.genPlayer({ pos, ovr: U.clamp(Math.round(base - 8 + (yr - 2.5) * 3 + this.gauss() * 4), 45, 84), age: 17 + yr, yr, rs: false, team: t.id, stars: U.randi(2, 4) }); p.num = this.freeNum(t, p); this.add(p); p.nil = this.nilVal(p, t); }
-    }
+    if (R.dc) this.topup(t, base);
     for (const k in t.dc) t.dc[k].sort((a, b) => this.P(b).ovr - this.P(a).ovr);
     t.real = { src: R.src, date: R.date, stadium: R.stadium, cap: R.cap }; t.rmax = R.dc ? 0 : 90;
     if (R.coach) t.realCoach = R.coach;
   },
+  // generated depth behind a real two-deep (and refill after seniors leave)
+  topup(t, base) {
+    for (const pos in FRD.CROSTER) {
+      const have = FR.roster(t.id).filter((p) => p.pos === pos).length;
+      for (let i = have; i < FRD.CROSTER[pos]; i++) { const yr = U.randi(1, 4), p = this.genPlayer({ pos, ovr: U.clamp(Math.round(base - 8 + (yr - 2.5) * 3 + this.gauss() * 4), 45, 84), age: 17 + yr, yr, rs: false, team: t.id, stars: U.randi(2, 4) }); p.num = this.freeNum(t, p); this.add(p); p.nil = this.nilVal(p, t); }
+    }
+  },
+
   fillCollege(t) {
     if (typeof REAL_CFB !== 'undefined' && REAL_CFB[t.abbr]) return this.fillReal(t, REAL_CFB[t.abbr]);
     const base = this.collegeLevel(t);

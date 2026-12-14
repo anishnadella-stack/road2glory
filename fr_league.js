@@ -185,6 +185,7 @@ const FRL = {
     return 'ok';
   },
   weekly() {
+    if (FR.U.user && FR.U.user.team && FR.U.user.team[0] === 'N') FR.U.user.scoutPts = Math.min(40, (FR.U.user.scoutPts || 0) + 3); // college-season scouting budget
     const U_ = FR.U; this.heal();
     if (U_.week <= 12) this.poll();
     FRREC.weekly && FRREC.weekly();

@@ -108,6 +108,7 @@ const RN = {
   },
 
   draw(S, M) {
+    this._S = S;
     this._abbr = S && S.setup ? [S.setup.offAbbr || '', S.setup.defAbbr || ''] : null;
     this._mpView = !!(S.setup && S.setup.mp); this._rp = !!S.replaying;
     this.last = [S, M];
@@ -219,6 +220,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
   shadow(p) {
     const s = this.proj(p.x, p.y, 0); if (!s) return; const g = this.g;
     g.fillStyle = 'rgba(0,0,0,0.32)'; g.beginPath(); g.ellipse(s.x, s.y, (p.down ? 1.1 : 0.55) * s.s, 0.18 * s.s, 0, 0, Math.PI * 2); g.fill();
+    if (this._S && this._S.olT === p && this._S.user && this._S.user.role === 'OL' && !this._rp) { g.strokeStyle = 'rgba(255,77,109,0.9)'; g.lineWidth = Math.max(2, 0.08 * s.s); g.beginPath(); g.ellipse(s.x, s.y, 0.75 * s.s, 0.24 * s.s, 0, 0, Math.PI * 2); g.stroke(); }
     if (p.isUser && !this._rp && (!this._mpView || p.ctl === this.view)) {
       const pulse = 1 + Math.sin(this.t * 6) * 0.06;
       g.strokeStyle = 'rgba(61,220,132,0.95)'; g.lineWidth = Math.max(2, 0.1 * s.s); g.beginPath(); g.ellipse(s.x, s.y, 0.85 * s.s * pulse, 0.27 * s.s * pulse, 0, 0, Math.PI * 2); g.stroke();

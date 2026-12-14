@@ -1,0 +1,159 @@
+# Road to Glory — Development Handoff (v16, Dec 13 2026)
+
+This file records the state of the master franchise/career redevelopment prompt: what works now, what is partly done, what is missing, and what the next session should build first. Every item marked **Done** was exercised by an automated browser or Node test (see "Testing").
+
+## 1. Audit summary: what existed before this session
+
+| Area | State before v16 |
+|---|---|
+| Franchise Mode (`fr_*.js`) | Already deep. It had:<ul><li>College Dynasty, NFL Franchise and Connected Universe modes</li><li>A play-by-play league simulator, schedules, polls, the CFP, bowls and NFL playoffs</li><li>Awards, records and retirements</li><li>Recruiting, the transfer portal and NIL</li><li>Staff, the coaching carousel and jobs</li><li>The salary cap, contracts, restructures and the franchise tag</li><li>Free agency, trades with AI evaluation and counters</li><li>A draft with a war room, scouting and interviews</li><li>Dialogue scenes and owner/AD meters</li></ul> |
+| Career Mode (`career.js`, `college.js`, `nfl.js`) | <ul><li>HS → college → NFL, with college and NFL starts (v15)</li><li>Team stats and competition periods (v15)</li><li>An NIL/money shop in college and a boosts/perks shop in the NFL</li><li>Contracts, free agency and retirement in the NFL</li></ul> |
+| Real data | <ul><li>`real_data.js`: 31 college programs from Ourlads, 8 of them with full rosters and 23 with two-deeps, plus the 2026 AP Top 25 and the Heisman finalists</li><li>`rosters.js`: NFL starters for all 32 teams and the CBC roster</li></ul> |
+| Branding | <ul><li>`brand.js`: stadiums for every team</li><li>Helmet, mask, stripes and pants for about 18 teams; all other teams use their real colors</li></ul> |
+| Multiplayer (`mp.js`) | College-only or NFL-only 1v1, online through a WebRTC → Firebase RTDB relay |
+
+## 2. Implemented in this session (Done)
+
+1. **Draft classes for the next three years come from real players.**
+   - When a universe starts in 2027, a **2027 NFL Draft** runs first (`FRNFL.realDraft`). Its pool is the real 2026 college seniors plus the juniors good enough to leave early. All 224 picks go to NFL rosters, the undrafted players become free agents, and rosters are cut to 53.
+   - Every returning real player then moves up a class. The 2028 and 2029 classes are therefore the real 2026 juniors, sophomores and freshmen.
+   - Real programs refill the spots their seniors left with generated depth.
+2. **Future Draft Classes big board** (Franchise → Draft tab, outside the draft):
+   - Lists the next three drafts, each ranked by a projected grade: current rating plus expected growth, seen through your scouts.
+   - Filters by position, marks real players as REAL, and lets you star players onto your board. Starred players carry into the live draft board.
+   - **In-season scouting**: +3 scouting points every week, and 4 points per scouting trip.
+3. **Teammate stats come from the real play-by-play.**
+   - Every play now writes a record to the game: live engine plays (with the jersey numbers of the receiver, ball carrier, tackler, interceptor and so on) and simulated snaps. The career Team Stats tab builds the team box score from those plays.
+   - Real teammates who made the plays get the credit; the rest is shared out by depth. Your own numbers are never double-counted.
+   - In tests, team passing equals team receiving, and touchdowns match exactly.
+4. **Mixed college/NFL multiplayer.**
+   - The lobby has a **COLLEGE + NFL** option. All teams appear in one grid with logos, plus ALL/NFL/COLLEGE filters.
+   - Three balance modes: Standard (college −7), Competitive balance (same scale) and Custom (a host-set handicap for each side).
+   - Mixed games use NFL rules unless both teams are college. College rosters use real names where the game has them.
+   - Tested: Ohio State vs the Chargers kicks off with the right QBs, uniforms and end zones.
+5. **One logo system for every team** (`BRANDING.logo`).
+   - Original badge marks built from each team's real colors and abbreviation, in five shapes, with stripe bands from the uniform data. They are not copies of trademarked logos.
+   - Used in franchise crests everywhere, the multiplayer picker and VS bar, the career hub headers (HS, college and NFL), the player database, and the future draft board.
+6. **Depth charts with several starters.**
+   - `DEPTH.rank` turns the grade gap into a chart rank: WR1–WR5, RB1–RB3, DE1–DE4, LB1–LB4, CB1–CB4, QB1–QB2, and LT/LG/C/RG/RT for the line.
+   - Rank sets the starter/backup role. Your share of targets, carries, sacks and tackles in simulated snaps scales with rank (WR3 gets 62% of a WR1's targets).
+   - Labels show in the career header and on the depth card.
+7. **Reprise the role (player database).** The title screen has **PLAY AS A REAL PLAYER**.
+   - Search 3,000+ players: the CBC roster, real college rosters and NFL starters. Filter by level, team and position.
+   - The profile card shows his logo, an avatar, position, class, size and starter status. You keep his estimated ratings or customize them, and choose an archetype and a slot.
+   - **HS**: starts his CBC season.
+   - **College**: joins his team in his real class, with earlier seasons filled in as estimates. A real starter keeps his job (tested with Arch Manning, who starts at QB1).
+   - **NFL**: a veteran on his team, past the draft, under contract (tested with Ladd McConkey, WR1 for the Chargers).
+8. **Offensive line career position** (`oline.js` plus the engine).
+   - Choose OL at creation (LT/LG/C/RG/RT) or reprise a real lineman.
+   - In live games you control your lineman. You lock onto a defender by contact. Your assignment has a red ring at the snap.
+   - Hold toward him to anchor or drive. Space = punch, which stuns him briefly and makes him much less likely to shed. Drive a man 2+ yards on a run for a PANCAKE.
+   - Stats tracked: snaps, pancakes, key blocks, sacks allowed and pressures allowed. Each snap is graded.
+   - Simulated snaps use PBK/RBK.
+   - OL also has a competition-period drill, an extra-reps drill, an award (Outland Trophy), an aging curve and a contract value.
+9. **Your Team (staff).** New tab in college and NFL careers.
+   - **NFL hires:**
+     - Agent: standard, or a power broker (+6% / +12% on offers and better odds on big asks).
+     - Business manager: +energy and +Brand every week.
+     - Financial advisor: returns on your cash each season and a better take-home share.
+     - Marketing rep: +35% endorsement income, minus his 10% cut.
+     - PR rep: your Brand drops at most 1 point a week.
+   - **College hires:**
+     - NIL agent: +25% NIL income, minus a 10% fee.
+     - Academic tutor: +3 energy every week.
+     - Personal skills trainer: +1 skill point every week.
+     - Media coach: +1 Brand every week.
+   - Fees and retainers really come out of your cash.
+10. **Franchise home: Front Office card** (NFL): cap space, next year's picks (with traded-in picks shown), roster count, team morale, injuries and chemistry.
+
+## 3. Partially implemented
+
+- **Real rosters for every program.**
+  - 31 programs are real. Other FBS/FCS teams are generated.
+  - NFL teams have real **starters** only; depth and practice squads are generated.
+  - No public source publishes ratings, so all real-player ratings are estimates from AP rank, starter status and class.
+- **The 2027 draft is AI-only.** It runs before your tenure, so you can't make picks in it. Adding a "Start at the 2027 Draft" option would mean starting the flow in the offseason phase.
+- **The 2030 class (third future year) is mostly generated**, because it comes from the 2027 high-school recruiting class. Adding real 2027 recruit rankings would fix it.
+- **Logos and uniforms.** These are original marks, not licensed logos (on purpose). Specific helmet, stripe and pants designs exist for about 18 teams; the rest use team colors on a generic template. There are no alternate uniforms yet.
+- **OL on special teams.** OL snaps on FG/PAT/punt units are **simulated**. The engine's FG unit uses slots OL-4…OL4 and the kick is user-driven, so OL users don't play those snaps live yet.
+- **Reprise avatars.** They are generated faces, not likenesses. A real NFL player's college history is unknown, so his college line reads "college".
+- **Depth ranks.** These come from the grade gap, not from comparing against each named teammate's ratings. Position battles are still one-on-one against a single rival.
+
+## 4. Not done (and why)
+
+- **Licensed logos and photos.** Not legally usable. The game uses faithful original substitutes.
+- **Historical rosters.** No source was loaded this session.
+- **Franchise relocation/rebranding, Hall of Fame, coaching trees and waiver claims.** These are not started; there was no time this session.
+- **A draft clock / mock-draft page in the franchise draft.** The war room and board exist, but there is no timed clock or published mock draft.
+- **Player comparison screen (side by side).** Not started.
+- **Practice-squad and IR management screens in franchise.** The data exists (injuries, cutdowns); dedicated screens do not.
+
+## 5. New interconnected systems
+
+- `REAL_CFB` / `NFL_ROSTER` / `CBC_DEPTH` → used by **PLAYERDB** (career search), **FR.fillReal** (franchise), **ROSTERS.slots** (in-game names for career and multiplayer) and **TEAMSTATS** (teammate names). It is one source of truth.
+- `BRANDING.logo` / `BRANDING.dress` / `STADIUMS` → franchise, career, multiplayer and the uniforms on the field.
+- `M.box` (play-by-play in `MATCH.applyResult`) → **TEAMSTATS** credits real teammates.
+- `DEPTH` → career depth labels and roles, and simulated usage in `MATCH.simSnap`.
+- `STAFF` → the NFL weekly pay step (`nfl.js`), negotiations, `nextSeason`, and `NIL.week`.
+- `FRNFL.realDraft` → `hist.drafts`, NFL rosters and FA; `futureClasses` → the draft tab and `U.user.fboard` → `startDraft`.
+
+## 6. Files
+
+**New:** `js/playerdb.js`, `js/oline.js`, `js/staff.js`, `DEVELOPMENT_HANDOFF.md`
+
+**Changed:**
+- `js/engine.js`: user lineman, block leverage, play box and OL grading
+- `js/match.js`: play box, OL slot, OL simulated credit, depth-share usage
+- `js/render.js`: assignment ring
+- `js/teamstats.js`: DEPTH, box-based credit, blocking table
+- `js/brand.js`: logo system
+- `js/mp.js`: mixed league, balance, logos
+- `js/fr_core.js`: `topup`, real-draft hook
+- `js/fr_nfl.js`: `realDraft`, future-board carryover
+- `js/fr_ui.js`: crest via `BRANDING`, front-office card
+- `js/fr_ui2.js`: future classes board
+- `js/fr_league.js`: in-season scouting points
+- `js/college.js`: depth ranks, reprise starter rule, staff tab, logo
+- `js/nfl.js`: depth ranks, colName, quiet begin, staff, logo
+- `js/career.js`: title button, OL line spot, staff actions, logo
+- `js/nil.js`: NIL agent and staff week
+- `index.html`
+- `css/style.css`
+
+## 7. Testing (this session)
+
+All tests are in `/home/claude/tests`; run them with `python3 <file>` while `python3 server.py 8123 --no-browser` is running.
+
+| Test | What it covers | Result |
+|---|---|---|
+| `v15.py` | <ul><li>College walk-on start</li><li>Competition period</li><li>A full season of team stats (box-based; passing equals receiving, TDs match)</li><li>NFL start</li><li>HS start</li><li>Separate franchise saves</li></ul> | pass ×3 |
+| `rp.py` | Reprise Jaleel Walker (HS), Arch Manning (college QB1) and Ladd McConkey (NFL WR1, through camp) | pass |
+| `ol.py` | 14 live OL snaps at LT: snaps, key blocks and pressures recorded and graded | pass, 0 errors |
+| `olseason.py` | Two simulated college seasons as an OL | pass |
+| `staff.py` | NFL agent, marketing and advisor hires; college NIL agent and tutor effects | pass |
+| `mpmix.py` | Ohio State vs Chargers mixed online game: 110 logos, correct QBs, kickoff, relay frames | pass |
+| Node checks | The 2027 real draft (224 picks; No. 1 is Jeremiah Smith), real-team class aging, future classes | pass |
+| `fr1.py` / `fr2.py` / `fr3.py` / `accept.js` | Franchise regression: full seasons, offseason, draft and the connected universe | pass ×3 |
+| `v13.py` / `mp4.py` | Earlier career and relay multiplayer regression | pass ×3 |
+
+## 8. Known issues
+
+- Team points in the team box can differ from the final score by a few points when *your* simulated stats include more TDs than the score allows. Team totals still add up.
+- The high-school OL "season sim" harness advanced seasons without the normal offseason flow; use the UI path to check multi-season OL careers.
+- Real-player ratings are estimates and favor QBs at top programs. As a result, the 2027 draft takes QBs heavily in the top 10.
+- Reprised NFL veterans get an estimated contract (APY from OVR), not their real deal.
+
+## 9. Next session: do these first
+
+1. Make OL special teams live: an AI kicker with the user on the FG/PAT unit (map LT→`OL-2`, LG→`OL-1`, C→`OL0`, RG→`OL1`, RT→`OL2` in `buildFG`).
+2. Add a "Start at the 2027 Draft" franchise option: run `realDraft` interactively, with the user's picks, a draft clock and a mock draft.
+3. Fill NFL depth from real 53-man rosters (data source needed) and add college depth for more programs.
+4. Add a player comparison screen and practice-squad, IR and waiver screens to franchise.
+5. Add a 2027 recruiting class (real top-300 recruits) so the 2030 draft class is real.
+6. Add alternate uniforms and specific designs for the remaining teams in `BRAND`.
+
+## 10. Launching
+
+- **Locally:** run `python3 server.py` (default port 8000, with save API) and open the printed URL.
+- **GitHub Pages:** upload the flat build (`road2glory_vXX_github.zip`) to the repo root.
+- Online multiplayer and cloud saves need a signed-in account. Both players must be signed in.

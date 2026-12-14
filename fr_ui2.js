@@ -260,7 +260,7 @@ const FRUI2 = {
   t_draft() {
     const U_ = FR.U, t = FR.userTeam(), D = U_.draft;
     if (U_.phase === 'combine' || (!D && ['declare', 'portal', 'resign'].includes(U_.phase))) return this.board();
-    if (!D) return `<div class="card"><h4>NFL DRAFT</h4><p>The draft happens in the offseason. Prospects declare after the college season; scout them during the Combine phase.</p>${U_.hist.drafts.length ? this.draftRecap(U_.hist.drafts[U_.hist.drafts.length - 1]) : ''}</div>`;
+    if (!D) return this.futureBoard() + `<div class="card"><h4>LAST DRAFT${U_.hist.drafts.length && U_.hist.drafts[U_.hist.drafts.length - 1].real ? ' · built from real 2026 college rosters' : ''}</h4>${U_.hist.drafts.length ? this.draftRecap(U_.hist.drafts[U_.hist.drafts.length - 1]) : '<p>No drafts yet.</p>'}</div>`;
     if (D.done || D.i >= D.order.length) return `<div class="card"><h4>${D.y} DRAFT COMPLETE</h4>${D.grades ? `<p>Your class grade: <b>${D.grades[t.id] || '—'}</b></p>` : ''}${this.draftRecap({ y: D.y, picks: D.picks }, D.grades)}</div>`;
     const cur = D.order[D.i], mine = cur.team === t.id && U_.user.role !== 'HC', pool = D.pool.map((id) => FR.P(id)).filter(Boolean).sort((a, b) => this.boardRank(a) - this.boardRank(b));
     return `<div class="war"><div class="card otc ${mine ? 'me' : ''}"><div class="kicker">ROUND ${cur.r} · PICK ${cur.pk}</div><h3>${FRUI.crest(FR.T(cur.team), 40)} ${U.esc(FR.T(cur.team).name)} ${mine ? 'ARE ON THE CLOCK' : 'on the clock'}</h3>
@@ -269,6 +269,30 @@ const FRUI2 = {
       <div class="grid2"><div class="card"><h4>${mine ? 'MAKE YOUR PICK' : 'BEST AVAILABLE'}</h4><table class="tbl sm"><tbody>${pool.slice(0, 40).map((p) => { const s = FRNFL.scouted(p); return `<tr><td>${FRUI.face(p, 24)}</td><td>${p.pos}</td><td data-p="${p.id}"><b>${U.esc(FR.name(p))}</b> <small>${U.esc(FR.T(p.team) ? FR.T(p.team).abbr : p.col || '')}</small>${(D.board || []).includes(p.id) ? ' <em class="up">BOARD</em>' : ''}${U_.draft.int && U_.draft.int[p.id] ? ' <em>INT</em>' : ''}</td><td>GRADE ${s.grade}</td><td>${s.pot != null ? 'POT ' + s.pot : ''}</td><td>${p.comb ? p.comb.forty + 's' : ''}</td><td>${mine ? `<button class="btn xs gold" data-act="drPick" data-v="${p.id}">SELECT</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
         <div class="card"><h4>THE BOARD SO FAR</h4><div class="picks">${D.picks.slice().reverse().slice(0, 30).map((x) => `<div class="li"><span>${x.pk}</span><b>${U.esc(FR.T(x.t).abbr)}</b><em>${U.esc(x.n)} · ${x.pos} · ${U.esc(x.col || '')}</em></div>`).join('')}</div></div></div></div>`;
   },
+  // ---------------- future classes: the next three drafts, from the college players in the universe ----------------
+  futureClasses() {
+    const U_ = FR.U, y1 = U_.year + 1, out = { [y1]: [], [y1 + 1]: [], [y1 + 2]: [] };
+    for (const p of Object.values(U_.players)) {
+      if (!p.team || p.team[0] !== 'C' || p.declared) continue;
+      const y = p.yr >= 3 ? y1 : p.yr === 2 ? y1 + 1 : p.yr === 1 ? y1 + 2 : null; if (!y) continue;
+      const yrs = y - y1, proj = FRREC.draftGrade(p) + yrs * Math.max(0, (p.pot - p.ovr)) * 0.25;
+      out[y].push({ p, proj });
+    }
+    for (const y in out) out[y].sort((a, b) => b.proj - a.proj);
+    return out;
+  },
+  futureBoard() {
+    const U_ = FR.U, C = this.futureClasses(), ys = Object.keys(C), sel = this._fy && C[this._fy] ? this._fy : ys[0], pos = this._fpos || 'ALL', fb = U_.user.fboard || [];
+    const L = C[sel].filter((x) => pos === 'ALL' || x.p.pos === pos).slice(0, 40);
+    return `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h4 style="margin:0">FUTURE DRAFT CLASSES · BIG BOARD</h4>
+        <div class="seg">${ys.map((y) => `<button class="${y === sel ? 'on' : ''}" data-act="fbYear" data-v="${y}">${y}</button>`).join('')}</div></div>
+      <p class="dim">Scouting points: <b>${U_.user.scoutPts || 0}</b> (+3 a week during the season, 4 per scouting trip). ${sel} class: college players who will be draft-eligible that spring, ranked by projected grade (current rating plus expected growth, seen through your scouts). ★ = on your board. Real-roster players are marked REAL. Ratings for real players are estimates.</p>
+      <div class="seg wrap">${['ALL', 'QB', 'HB', 'WR', 'TE', 'OT', 'OG', 'C', 'DE', 'DT', 'LB', 'CB', 'S', 'K', 'P'].map((x) => `<button class="${x === pos ? 'on' : ''}" data-act="fbPos" data-v="${x}">${x}</button>`).join('')}</div>
+      <table class="tbl sm"><thead><tr><th>#</th><th></th><th>POS</th><th>PLAYER</th><th>SCHOOL</th><th>CLASS</th><th>PROJ</th><th>POT</th><th></th></tr></thead><tbody>${L.map((x, i) => { const p = x.p, s = FRNFL.scouted(p), t = FR.T(p.team); return `<tr><td>${i + 1}</td><td>${FRUI.face(p, 22)}</td><td>${p.pos}</td><td data-p="${p.id}"><b>${U.esc(FR.name(p))}</b>${p.real ? ' <span class="tag">REAL</span>' : ''}</td><td>${FRUI.crest(t, 18)} ${U.esc(t.abbr)}</td><td>${['', 'FR', 'SO', 'JR', 'SR', 'GR'][p.yr] || ''}${p.rs ? ' (RS)' : ''}</td><td>${Math.round(x.proj + (s.grade - FRREC.draftGrade(p)))}</td><td>${s.pot || '—'}</td><td><button class="btn xs" data-act="drScout" data-v="${p.id}" ${s.lvl >= 2 ? 'disabled' : ''}>Scout</button> <button class="btn sm ${fb.includes(p.id) ? 'gold' : 'ghost'}" data-act="fbStar" data-v="${p.id}">${fb.includes(p.id) ? '★' : '☆'}</button></td></tr>`; }).join('')}</tbody></table></div>`;
+  },
+  fbYear(d) { this._fy = d.v; FRUI.hub('draft'); },
+  fbPos(d) { this._fpos = d.v; FRUI.hub('draft'); },
+  fbStar(d) { const U_ = FR.U, B = U_.user.fboard = U_.user.fboard || []; const i = B.indexOf(d.v); if (i >= 0) B.splice(i, 1); else B.push(d.v); FRUI.hub('draft'); },
   boardRank(p) { const B = (FR.U.draft && FR.U.draft.board) || []; const i = B.indexOf(p.id); return i >= 0 ? i - 1000 : -FRNFL.scouted(p).grade; },
   board() {
     const U_ = FR.U, pool = Object.values(U_.players).filter((p) => p.declared).sort((a, b) => -FRNFL.scouted(a).grade + FRNFL.scouted(b).grade).slice(0, 150), D = U_.draft || (U_.draft = { board: [], int: {} }), B = D.board || (D.board = []), I = D.int || (D.int = {});

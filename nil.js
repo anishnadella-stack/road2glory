@@ -68,6 +68,8 @@ const NIL = {
     for (const d of done) lines.push(`NIL deal with ${d.brand} completed.`);
     const job = this.JOBS.find((j) => j.id === (c.job || 'none')) || this.JOBS[0];
     if (job.pay) { inc += 0; c.cash += job.pay; L.energy -= job.e; C.player.sp = Math.max(0, C.player.sp - job.sp); lines.push(`<b>Job:</b> ${job.name} +${this.fmt(job.pay)} (−${job.e} energy)`); }
+    const ag = typeof STAFF !== 'undefined' ? STAFF.fx(C, 'nil') : 0; if (ag && inc > 0) { const gain = inc * ag, fee = (inc + gain) * 0.1; inc = inc + gain - fee; lines.push(`<b>NIL agent:</b> +${this.fmt(gain)} negotiated, ${this.fmt(fee)} fee`); }
+    if (typeof STAFF !== 'undefined') STAFF.week(C);
     const tax = inc * NIL_TAX, exp = this.expenses(C);
     c.cash += inc - tax - exp; c.nil = (c.nil || 0) + inc;
     if (C.owned.ccar) L.energy += 2; if (C.perks.cnutri) L.energy += 3; if (C.perks.cgym) C.player.sp += 1;

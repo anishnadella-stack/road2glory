@@ -6,6 +6,27 @@
 //  completions are your receivers' catches, the team's TDs match the score, and so on.
 //  Season totals roll into "with this team" career totals every year you stay.
 // =====================================================================
+// ---------------- multi-slot depth charts (WR1–WR4, RB1–RB3, DE/LB/CB rotations) ----------------
+const DEPTH = {
+  // starters per position, and how far down the chart still plays snaps
+  ROLE: { QB: [1, 2], HB: [1, 3], WR: [3, 5], TE: [1, 3], DE: [2, 4], LB: [3, 4], CB: [2, 4], K: [1, 1], OL: [5, 7] },
+  STEP: 2.75,
+  // rank on the chart from the grade gap to the starter-level incumbent (+1.5 = top of the chart)
+  rank(C, gap, battleDepth) {
+    const pos = C.player.pos === 'OL' ? 'OL' : C.player.pos, [n] = this.ROLE[pos] || [1];
+    let r = gap >= 1.5 ? 1 : 1 + Math.ceil((1.5 - gap) / this.STEP);
+    if (battleDepth === 'Starter') r = Math.min(r, n); else if (battleDepth === 'Backup') r = Math.max(r, n + 1) === n + 1 ? n + 1 : Math.min(r, n + 1);
+    return Math.max(1, r);
+  },
+  depthOf(C, r) { const [n] = this.ROLE[C.player.pos] || [1]; return r <= n ? 'Starter' : r === n + 1 ? 'Backup' : '3rd String'; },
+  label(C, r) { if (C.player.pos === 'OL') return r <= 5 ? (C.player.olSlot || 'OL') : 'OL' + r; return (C.player.pos === 'HB' ? 'RB' : C.player.pos) + r; },
+  // share of the position group's work at this rank (targets, carries, snaps)
+  share(C) {
+    const r = (C.col && C.level === 'college' ? C.col.rank : C.pro && C.level === 'nfl' ? C.pro.rank : 1) || 1, pos = C.player.pos;
+    const T = { WR: [1, 0.8, 0.62, 0.36, 0.15], HB: [1, 0.45, 0.15], TE: [1, 0.35, 0.1], DE: [1, 0.9, 0.5, 0.2], LB: [1, 0.9, 0.8, 0.3], CB: [1, 0.95, 0.55, 0.2] }[pos];
+    return T ? T[Math.min(r, T.length) - 1] : 1;
+  },
+};
 const TEAMSTATS = {
   view: 'season',
   QUOTA: { QB: 2, HB: 3, WR: 5, TE: 2, DE: 3, DT: 3, LB: 4, CB: 3, S: 3, K: 1 },
@@ -60,11 +81,35 @@ const TEAMSTATS = {
     const D = { tackles: this.r(lvl === 'hs' ? 48 : 62, 7), sacks: this.r(2.2, 1.3), tfl: this.r(5.5, 2), ints: this.r(0.9, 0.8), pd: this.r(4.5, 1.8), ff: U.chance(0.45) ? 1 : 0 };
     D.tfl = Math.max(D.tfl, D.sacks);
     const K = { fgAtt: fg + (U.chance(0.3) ? 1 : 0), fgMade: fg, xpAtt: td, xpMade: td, fgLong: fg ? U.randi(24, 52) : 0 };
+    // 1b) a played game has a real play-by-play: use its actual team totals instead
+    const box = (M.box || []).filter((b) => b && b.o != null), named = {};
+    if (box.length >= 20) {
+      const O = box.filter((b) => b.o), Dp = box.filter((b) => !b.o), sum = (L, f) => L.reduce((a, b) => a + f(b), 0);
+      B.passAtt = sum(O, (b) => b.pass && !b.sack ? 1 : 0); B.comp = sum(O, (b) => b.comp ? 1 : 0); B.passYds = sum(O, (b) => b.comp ? b.yds : 0); B.passTD = sum(O, (b) => b.comp && b.td ? 1 : 0); B.int = sum(O, (b) => b.int ? 1 : 0);
+      B.rushAtt = sum(O, (b) => !b.pass ? 1 : 0); B.rushYds = sum(O, (b) => !b.pass ? b.yds : 0); B.rushTD = sum(O, (b) => !b.pass && b.td ? 1 : 0);
+      D.sacks = sum(Dp, (b) => b.sack ? 1 : 0); D.ints = sum(Dp, (b) => b.int ? 1 : 0); D.ff = sum(Dp, (b) => b.fum ? 1 : 0);
+      D.tackles = sum(Dp, (b) => (b.comp || !b.pass || b.sack) && !b.td && !b.int ? 1 : 0); D.tfl = sum(Dp, (b) => (b.sack || (!b.pass && b.yds < 0)) ? 1 : 0); D.pd = Math.round(sum(Dp, (b) => b.pass && !b.comp && !b.sack && !b.int ? 1 : 0) * 0.4);
+      // credit the actual players the engine named (by slot + jersey number), skipping plays credited to you
+      const grp = (slot) => /^QB/.test(slot) ? 'QB' : /^(RB|HB|FB)/.test(slot) ? 'HB' : /^TE/.test(slot) ? 'TE' : /^(X|Z|SL|WR)/.test(slot) ? 'WR' : /^DE/.test(slot) ? 'DE' : /^DT|^NT/.test(slot) ? 'DT' : /^(LB|OLB|MLB)/.test(slot) ? 'LB' : /^(CB|NB)/.test(slot) ? 'CB' : /^(S|FS|SS)/.test(slot) ? 'S' : null;
+      const who = (ref) => { if (!ref) return null; const g = grp(String(ref[0])); return g && T.list.find((m) => m.pos === g && +m.num === +ref[1]); };
+      const give = (m, k, v) => { if (!m || !v) return; m.st[k] = (m.st[k] || 0) + v; named[k] = (named[k] || 0) + v; };
+      for (const b of O) {
+        if (b.rcv && !b.u.rec) { const m = who(b.rcv); give(m, 'rec', 1); give(m, 'targets', 1); give(m, 'recYds', b.yds); if (b.td) give(m, 'recTD', 1); }
+        if (b.car && !b.u.rushAtt) { const m = who(b.car); if (m && m.pos !== 'QB') { give(m, 'rushAtt', 1); give(m, 'rushYds', b.yds); if (b.td) give(m, 'rushTD', 1); } }
+      }
+      for (const b of Dp) {
+        if (b.tk && !b.u.tackles) { const m = who(b.tk); give(m, 'tackles', 1); if (b.sack) give(m, 'sacks', 1); if (b.sack || b.yds < 0) give(m, 'tfl', 1); }
+        if (b.intBy && !b.u.ints) { const m = who(b.intBy); give(m, 'ints', 1); give(m, 'pd', 1); }
+        if (b.pd && !b.u.pd) give(who(b.pd), 'pd', 1);
+        if (b.ff && !b.u.ff) give(who(b.ff), 'ff', 1);
+      }
+      T.real = (T.real || 0) + 1;
+    }
     // 2) your own numbers count toward the team — the team totals are never smaller than yours
     if (played && up === 'QB') for (const k of ['passAtt', 'comp', 'passYds', 'passTD', 'int']) B[k] = Math.max(B[k], mine[k] || 0);
     if (played) { // what you did has to fit inside the team's numbers
       B.comp = Math.max(B.comp, mine.rec || 0); B.passAtt = Math.max(B.passAtt, B.comp); B.passYds = Math.max(B.passYds, mine.recYds || 0);
-      B.passTD = Math.max(B.passTD, mine.recTD || 0); B.rushTD = Math.max(td - B.passTD, mine.rushTD || 0, 0);
+      B.passTD = Math.max(B.passTD, mine.recTD || 0); B.rushTD = box.length >= 20 ? Math.max(B.rushTD, mine.rushTD || 0) : Math.max(td - B.passTD, mine.rushTD || 0, 0);
       B.rushAtt = Math.max(B.rushAtt, mine.rushAtt || 0); B.rushYds = Math.max(B.rushYds, mine.rushYds || 0);
       if (up === 'K') { K.fgMade = mine.fgMade || 0; K.fgAtt = mine.fgAtt || 0; }
     }
@@ -76,21 +121,21 @@ const TEAMSTATS = {
     // 4) receiving = completions (minus your catches)
     const rcv = [...group('WR'), ...group('TE'), ...group('HB')], rw = rcv.map((m, i) => ({ WR: [30, 23, 16, 7, 3], TE: [13, 4], HB: [9, 4, 2] }[m.pos][group(m.pos).indexOf(m)] || 1));
     if (played && (up === 'WR' || up === 'HB')) { const ix = rcv.findIndex((m) => m.pos === up); if (ix >= 0) rw[ix] *= C.level && this.starter(C) ? 0.2 : 0.6; }
-    const catches = Math.max(0, B.comp - (played ? mine.rec || 0 : 0)), rc = this.split(catches, rw), ry = this.yards(Math.max(0, B.passYds - (played ? mine.recYds || 0 : 0)), rc, 11.5);
-    const rtd = this.split(Math.max(0, B.passTD - (played ? mine.recTD || 0 : 0)), ry.map((y, i) => rc[i] ? y + 1 : 0));
+    const catches = Math.max(0, B.comp - (played ? mine.rec || 0 : 0) - (named.rec || 0)), rc = this.split(catches, rw), ry = this.yards(Math.max(0, B.passYds - (played ? mine.recYds || 0 : 0) - (named.recYds || 0)), rc, 11.5);
+    const rtd = this.split(Math.max(0, B.passTD - (played ? mine.recTD || 0 : 0) - (named.recTD || 0)), ry.map((y, i) => rc[i] ? y + 1 : 0));
     rcv.forEach((m, i) => { if (!rc[i] && !rtd[i]) return; m.st.rec = (m.st.rec || 0) + rc[i]; m.st.targets = (m.st.targets || 0) + rc[i] + this.r(rc[i] * 0.5, 0.8); m.st.recYds = (m.st.recYds || 0) + ry[i]; if (rtd[i]) m.st.recTD = (m.st.recTD || 0) + rtd[i]; });
     // 5) rushing (minus yours)
     const rb = [...group('HB'), qbs[0]].filter(Boolean), bw = rb.map((m) => m.pos === 'QB' ? (up === 'QB' && played ? 0 : 5) : [58, 24, 8][group('HB').indexOf(m)] || 3);
     if (played && up === 'HB') bw[0] *= this.starter(C) ? 0.15 : 0.6;
-    const car = this.split(Math.max(0, B.rushAtt - (played ? mine.rushAtt || 0 : 0)), bw), cy = this.yards(Math.max(0, B.rushYds - (played ? mine.rushYds || 0 : 0)), car, 4.4);
-    const ctd = this.split(Math.max(0, B.rushTD - (played ? mine.rushTD || 0 : 0)), car.map((c) => c ? c + 0.2 : 0));
+    const car = this.split(Math.max(0, B.rushAtt - (played ? mine.rushAtt || 0 : 0) - (named.rushAtt || 0)), bw), cy = this.yards(Math.max(0, B.rushYds - (played ? mine.rushYds || 0 : 0) - (named.rushYds || 0)), car, 4.4);
+    const ctd = this.split(Math.max(0, B.rushTD - (played ? mine.rushTD || 0 : 0) - (named.rushTD || 0)), car.map((c) => c ? c + 0.2 : 0));
     rb.forEach((m, i) => { if (!car[i] && !ctd[i]) return; m.st.rushAtt = (m.st.rushAtt || 0) + car[i]; m.st.rushYds = (m.st.rushYds || 0) + cy[i]; if (ctd[i]) m.st.rushTD = (m.st.rushTD || 0) + ctd[i]; });
     // 6) defense (minus yours)
     const dfs = [...group('LB'), ...group('S'), ...group('CB'), ...group('DE'), ...group('DT')];
     const W = { LB: [26, 22, 12, 4], S: [17, 14, 4], CB: [11, 9, 4], DE: [9, 8, 3], DT: [7, 6, 2] }, dw = dfs.map((m) => W[m.pos][group(m.pos).indexOf(m)] || 2);
     const myD = ['DE', 'LB', 'CB'].includes(up) && played;
     if (myD) { const ix = dfs.findIndex((m) => m.pos === up); if (ix >= 0) dw[ix] *= this.starter(C) ? 0.25 : 0.7; }
-    const sub = (k) => Math.max(0, D[k] - (myD ? mine[k] || 0 : 0));
+    const sub = (k) => Math.max(0, D[k] - (myD ? mine[k] || 0 : 0) - (named[k] || 0));
     const tk = this.split(sub('tackles'), dw), sk = this.split(sub('sacks'), dfs.map((m, i) => ({ DE: 6, DT: 3, LB: 2, S: 0.4, CB: 0.2 }[m.pos]) * (dw[i] > 3 ? 1 : 0.4)));
     const tf = this.split(Math.max(0, sub('tfl') - sk.reduce((a, b) => a + b, 0)), dfs.map((m, i) => ({ DE: 4, DT: 3, LB: 3, S: 1, CB: 0.5 }[m.pos]) * (dw[i] > 3 ? 1 : 0.4)));
     const it = this.split(sub('ints'), dfs.map((m) => ({ CB: 4, S: 4, LB: 1.2, DE: 0.1, DT: 0.1 }[m.pos]))), pd = this.split(sub('pd'), dfs.map((m) => ({ CB: 5, S: 3, LB: 1.2, DE: 0.3, DT: 0.3 }[m.pos]))), ff = this.split(sub('ff'), dw);
@@ -125,6 +170,7 @@ const TEAMSTATS = {
       ${table('RUSHING', [['CAR', (s) => f(s.rushAtt)], ['YDS', (s) => f(s.rushYds)], ['AVG', (s) => avg(f(s.rushYds), f(s.rushAtt))], ['TD', (s) => f(s.rushTD)]], had('rushAtt'), 'rushYds')}
       ${table('RECEIVING', [['REC', (s) => f(s.rec)], ['YDS', (s) => f(s.recYds)], ['AVG', (s) => avg(f(s.recYds), f(s.rec))], ['TD', (s) => f(s.recTD)]], had('rec'), 'recYds')}
       ${table('DEFENSE', [['TKL', (s) => f(s.tackles)], ['TFL', (s) => f(s.tfl)], ['SACK', (s) => f(s.sacks)], ['INT', (s) => f(s.ints)], ['PD', (s) => f(s.pd)], ['FF', (s) => f(s.ff)]], had('tackles', 'ints', 'sacks'), 'tackles')}
+      ${C.player.pos === 'OL' ? table('BLOCKING (YOU)', [['SNAPS', (s) => f(s.snaps)], ['PANCAKES', (s) => f(s.pancakes)], ['KEY BLK', (s) => f(s.keyBlocks)], ['SACKS ALW', (s) => f(s.sacksAllowed)], ['PRESS ALW', (s) => f(s.pressAllowed)]], (p) => p.me, 'pancakes') : ''}
       ${table('KICKING', [['FG', (s) => f(s.fgMade) + '/' + f(s.fgAtt)], ['LONG', (s) => f(s.fgLong)], ['XP', (s) => f(s.xpMade) + '/' + f(s.xpAtt)]], had('fgAtt', 'xpAtt'), 'fgMade')}
       </div>`;
   },

@@ -230,29 +230,36 @@ const MATCH = {
       r.endX = endX;
     }
     // ----- user credit -----
-    const st = r.stats;
+    const st = r.stats, sh = typeof DEPTH !== 'undefined' ? DEPTH.share(this.C) : 1; // WR3 sees fewer targets than WR1
     if (userUnit) {
       if (pos === 'QB') {
         if (pass) { if (sack) st.sacked = 1; else { st.passAtt = 1; if (comp) { st.comp = 1; st.passYds = r.yards; if (r.td) st.passTD = 1; } if (int) st.int = 1; } }
         else if (U.chance(0.15)) { st.rushAtt = 1; st.rushYds = r.yards; if (r.td) st.rushTD = 1; }
       } else if (pos === 'HB') {
-        if (!pass && U.chance(0.68)) { st.rushAtt = 1; st.rushYds = r.yards; if (r.td) st.rushTD = 1; if (fum) st.fumbles = 1; }
-        if (pass && (comp || inc) && U.chance(0.13)) { st.targets = 1; if (comp) { st.rec = 1; st.recYds = r.yards; if (r.td) st.recTD = 1; } }
+        if (!pass && U.chance(0.68 * sh)) { st.rushAtt = 1; st.rushYds = r.yards; if (r.td) st.rushTD = 1; if (fum) st.fumbles = 1; }
+        if (pass && (comp || inc) && U.chance(0.13 * sh)) { st.targets = 1; if (comp) { st.rec = 1; st.recYds = r.yards; if (r.td) st.recTD = 1; } }
       } else if (pos === 'WR') {
-        if (pass && (comp || inc || int) && U.chance(0.26)) { st.targets = 1; if (comp) { st.rec = 1; st.recYds = r.yards; if (r.td) st.recTD = 1; } }
+        if (pass && (comp || inc || int) && U.chance(0.3 * sh)) { st.targets = 1; if (comp) { st.rec = 1; st.recYds = r.yards; if (r.td) st.recTD = 1; } }
+      } else if (pos === 'OL') {
+        const R2 = this.C.player.ratings; st.snaps = 1;
+        if (sack && U.chance(0.22 * (1.25 - nrr(R2.PBK)))) st.sacksAllowed = 1;
+        else if (pass && U.chance(0.05 * (1.2 - nrr(R2.PBK)))) st.pressAllowed = 1;
+        if (!pass && r.yards >= 4 && U.chance(0.08 + 0.16 * nrr(R2.RBK))) st.pancakes = 1;
+        if (!sack && U.chance(0.1 + 0.1 * nrr(R2.PBK + R2.RBK - 60))) st.keyBlocks = 1;
       } else if (pos === 'DE') {
-        if (sack && U.chance(0.4)) { st.sacks = 1; st.tackles = 1; }
+        if (sack && U.chance(0.4 * sh)) { st.sacks = 1; st.tackles = 1; }
         else if (!inc && !int && !r.td && U.chance(0.1)) { st.tackles = 1; if (r.yards < 0) st.tfl = 1; }
       } else if (pos === 'LB') {
         if (int && U.chance(0.18)) st.ints = 1;
         else if (inc && U.chance(0.1)) st.pd = 1;
-        else if (!inc && !int && !r.td && U.chance(0.18)) { st.tackles = 1; if (r.yards < 0) st.tfl = 1; if (sack && U.chance(0.3)) st.sacks = 1; }
+        else if (!inc && !int && !r.td && U.chance(0.18 * sh)) { st.tackles = 1; if (r.yards < 0) st.tfl = 1; if (sack && U.chance(0.3)) st.sacks = 1; }
       } else if (pos === 'CB') {
         if (int && U.chance(0.35)) st.ints = 1;
         else if (inc && U.chance(0.12)) st.pd = 1;
         else if (!inc && !int && !r.td && U.chance(0.08)) st.tackles = 1;
       }
     }
+    r.box = { pass: pass && !sack || sack, comp, sack, int, td: !!r.td, yds: r.yards, fum: fum && !!r.turnover };
     return r;
   },
 
@@ -262,6 +269,7 @@ const MATCH = {
     M.mom = (M.mom || 0) * 0.85;
     if (R.td || R.turnover) this.bumpMomentum(R.td ? team : opp); if (R.defTD) this.bumpMomentum(opp);
     if (R.stats) this.addStats(R.stats);
+    if (R.box) (M.box = M.box || []).push(Object.assign({ o: M.poss === 'us', u: R.stats ? Object.assign({}, R.stats) : {} }, R.box));
     if (R.sim) M.clockRunning = !(R.type === 'inc' || R.turnover || R.td || R.safety);
     if (R.grade != null && !R.sim) M.grades.push(R.grade);
     const before = M.ballOn;
@@ -314,6 +322,7 @@ const MATCH = {
     this._call = null; this._def = null; this._press = false; this._uslot = null;
     if (pos === 'CB') this._uslot = U.chance(0.5) ? 'CB1' : 'CB2';
     if (pos === 'DE') this._uslot = U.chance(0.5) ? 'DE1' : 'DE2';
+    if (pos === 'OL') this._uslot = this.C.player.olSlot || 'LT';
     if (pos === 'QB') {
       title = 'CALL YOUR PLAY'; sub = '';
       this._rec = CALLER.recommend(M, 10).filter((p) => !PLAYLOCK.reason(M, p)).slice(0, 4).map((p) => p.id);

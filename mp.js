@@ -20,14 +20,24 @@ const MP_NFL = { // [overall, offense lean]
 const MPT = {
   hash(s) { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 1000; return h; },
   list(level) {
+    if (level === 'mixed') { // college and NFL teams in one list; keys carry the league so HOU/MIA/CIN stay distinct
+      const L = [...this.list('nfl').map((t) => Object.assign({}, t, { lg: 'nfl', key: 'N:' + t.abbr })), ...this.list('college').map((t) => Object.assign({}, t, { lg: 'college', key: 'C:' + t.abbr }))];
+      L.sort((a, b) => b.ovr - a.ovr || b.off - a.off); L.forEach((t, i) => { t.rank = i + 1; }); return L;
+    }
     let L;
     if (level === 'nfl') L = NFL_TEAMS.map((t) => { const [o, lean] = MP_NFL[t.abbr] || [80, 0]; return { abbr: t.abbr, name: t.city, mascot: t.name, c1: t.c1, c2: t.c2, off: o + lean, def: o - lean, st: o - 2 + (this.hash(t.abbr) % 5) }; });
     else L = COLLEGES.filter((c) => c.conf !== 'FCS').map((c) => { const o = Math.round(63 + c.p * 4.3), lean = (this.hash(c.abbr) % 7) - 3; return { abbr: c.abbr, name: c.name, mascot: c.mascot, c1: c.c1, c2: c.c2, off: o + lean, def: o - lean, st: o - 3 + (this.hash(c.abbr + 'k') % 6) }; });
-    L.forEach((t) => { t.ovr = Math.round(0.45 * t.off + 0.45 * t.def + 0.1 * t.st); });
+    L.forEach((t) => { t.ovr = Math.round(0.45 * t.off + 0.45 * t.def + 0.1 * t.st); t.lg = level; t.key = t.abbr; });
     L.sort((a, b) => b.ovr - a.ovr || b.off - a.off); L.forEach((t, i) => { t.rank = i + 1; });
     return L;
   },
-  get(level, abbr) { return this.list(level).find((t) => t.abbr === abbr); },
+  get(level, key) { return this.list(level).find((t) => t.key === key) || this.list(level).find((t) => t.abbr === key); },
+  // mixed games: how college teams stack up against pros
+  balance(T, bal, hcap) {
+    const t = Object.assign({}, T); if (bal === 'standard' && t.lg === 'college') { t.off -= 7; t.def -= 7; t.st -= 5; }
+    if (bal === 'custom' && hcap) { t.off += hcap; t.def += hcap; t.st += Math.round(hcap / 2); }
+    t.ovr = Math.round(0.45 * t.off + 0.45 * t.def + 0.1 * t.st); return t;
+  },
 };
 
 // ---------------- transports ----------------
@@ -150,7 +160,8 @@ const MP = {
     UI.render(`<div class="title-screen live mp-lobby">
       <div class="t-logo"><div class="t-kicker">HEAD TO HEAD</div><h1>1V1</h1></div>
       <div class="t-menu">
-        <div class="mp-seg" id="mpLevel"><button data-l="college" class="on">COLLEGE</button><button data-l="nfl">NFL</button></div>
+        <div class="mp-seg" id="mpLevel"><button data-l="college" class="on">COLLEGE</button><button data-l="nfl">NFL</button><button data-l="mixed">COLLEGE + NFL</button></div>
+        <div class="mp-seg" id="mpBal" style="display:none"><button data-b="standard" class="on" title="Pros keep their edge">STANDARD RATINGS</button><button data-b="balanced" title="Same rating scale for both leagues">COMPETITIVE BALANCE</button><button data-b="custom" title="Set a handicap for each side in the lobby">CUSTOM</button></div>
         <div class="mp-seg" id="mpLen"><button data-q="180">3 MIN</button><button data-q="300" class="on">5 MIN</button><button data-q="480">8 MIN</button></div>
         <button class="t-btn hot" id="mpHost"><i>▶</i><span>HOST ONLINE<small>Get a code for your friend</small></span></button>
         <div class="mp-join"><input id="mpCode" maxlength="5" placeholder="CODE" autocomplete="off"><button class="t-btn" id="mpJoin"><i>⇢</i><span>JOIN</span></button></div>
@@ -160,7 +171,9 @@ const MP = {
       </div></div>`);
     if (typeof ATTRACT !== 'undefined') ATTRACT.start();
     const $ = (id) => document.getElementById(id), msg = (t) => { $('mpMsg').innerHTML = t; };
-    $('mpLevel').onclick = (e) => { const b = e.target.closest('[data-l]'); if (!b) return; this.level = b.dataset.l; $('mpLevel').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); };
+    $('mpLevel').onclick = (e) => { const b = e.target.closest('[data-l]'); if (!b) return; this.level = b.dataset.l; $('mpLevel').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); $('mpBal').style.display = this.level === 'mixed' ? '' : 'none'; };
+    this.bal = this.bal || 'standard'; this.hcap = { A: 0, B: 0 };
+    $('mpBal').onclick = (e) => { const b = e.target.closest('[data-b]'); if (!b) return; this.bal = b.dataset.b; $('mpBal').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); };
     $('mpLen').onclick = (e) => { const b = e.target.closest('[data-q]'); if (!b) return; this.qlen = +b.dataset.q; $('mpLen').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); };
     $('mpBack').onclick = () => CAREER.title();
     $('mpHost').onclick = async () => {
@@ -211,13 +224,13 @@ const MP = {
     if (!m || !m.t) return;
     if (m.t === 'bye') { if (!this.ended) { UI.toast('Opponent left the game'); this.leave(true); } return; }
     if (this.role === 'host') {
-      if (m.t === 'hello') { this.send({ t: 'welcome', level: this.level, qlen: this.qlen }); if (!this.pickShown) this.teamPick(); return; }
+      if (m.t === 'hello') { this.send({ t: 'welcome', level: this.level, qlen: this.qlen, bal: this.bal }); if (!this.pickShown) this.teamPick(); return; }
       if (m.t === 'pick') { this.picks.B = m.abbr; this.sendLobby(); this.maybeStart(); return; }
       if (m.t === 'in') { this.vin.feed(m); return; }
       if (m.t === 'choice') { this.choice('B', m.c); return; }
       if (m.t === 'rematch') { this.rematch(); return; }
     } else {
-      if (m.t === 'welcome') { this.welcomed = true; this.level = m.level; this.qlen = m.qlen; if (!this.pickShown) this.teamPick(); return; }
+      if (m.t === 'welcome') { this.welcomed = true; this.level = m.level; this.qlen = m.qlen; this.bal = m.bal || 'standard'; if (!this.pickShown) this.teamPick(); return; }
       if (m.t === 'lobby') { this.picks = m.picks; this.paintPicks(); return; }
       if (m.t === 'state') { this.G = m.G; if (!this.inGame) this.enterGame(); this.onState(); return; }
       if (m.t === 'start') { this.G = m.G; if (!this.inGame) this.enterGame(); this.guestStart(m.setup, m.G); return; }
@@ -231,9 +244,10 @@ const MP = {
   // ------------------------------------------------------------------ team select
   teamPick() {
     this.pickShown = true; const L = MPT.list(this.level), me = this.role === 'host' ? 'A' : 'B';
-    UI.render(`<div class="page mp-pick"><div class="mp-head"><div class="kicker">${this.level === 'nfl' ? 'NFL' : 'COLLEGE'} · ${this.qlen / 60}-MIN QUARTERS</div><h1>PICK YOUR TEAM</h1>
+    UI.render(`<div class="page mp-pick"><div class="mp-head"><div class="kicker">${this.level === 'nfl' ? 'NFL' : this.level === 'mixed' ? 'COLLEGE + NFL · ' + { standard: 'STANDARD RATINGS', balanced: 'COMPETITIVE BALANCE', custom: 'CUSTOM HANDICAP' }[this.bal || 'standard'] : 'COLLEGE'} · ${this.qlen / 60}-MIN QUARTERS</div><h1>PICK YOUR TEAM</h1>
+      ${this.level === 'mixed' ? `<div class="mp-seg" id="mpLg"><button data-f="all" class="on">ALL</button><button data-f="nfl">NFL</button><button data-f="college">COLLEGE</button></div>${this.bal === 'custom' && this.role === 'host' ? `<div class="mp-hcap">Handicap · Team A <input type="number" id="hcA" min="-12" max="12" value="0"> · Team B <input type="number" id="hcB" min="-12" max="12" value="0"></div>` : ''}` : ''}
       <div class="mp-vs" id="mpVs"></div></div>
-      <div class="mp-teams">${L.map((t) => `<button class="mp-team" data-t="${t.abbr}" style="--c1:${t.c1};--c2:${t.c2}"><i>#${t.rank}</i><b>${U.esc(t.abbr)}</b><span>${U.esc(t.name)}</span><div class="mp-r"><em>${t.ovr}</em><small>OFF ${t.off} · DEF ${t.def}</small></div></button>`).join('')}</div>
+      <div class="mp-teams">${L.map((t) => `<button class="mp-team" data-t="${t.key}" data-lg="${t.lg}" style="--c1:${t.c1};--c2:${t.c2}"><i>#${t.rank}${this.level === 'mixed' ? ' · ' + (t.lg === 'nfl' ? 'NFL' : 'CFB') : ''}</i>${BRANDING.logo(t, 42, { k: 'p' })}<b>${U.esc(t.abbr)}</b><span>${U.esc(t.name)}</span><div class="mp-r"><em>${t.ovr}</em><small>OFF ${t.off} · DEF ${t.def}</small></div></button>`).join('')}</div>
       <div class="mp-go"><button class="btn gold big" id="mpReady" disabled>READY</button><button class="btn ghost" id="mpQuit">Leave</button></div></div>`);
     UI.show('app');
     document.querySelector('.mp-teams').onclick = (e) => {
@@ -246,12 +260,13 @@ const MP = {
       if (this.role === 'host') { this.picks.A = this.myPick; this.sendLobby(); this.maybeStart(); } else this.send({ t: 'pick', abbr: this.myPick });
     };
     document.getElementById('mpQuit').onclick = () => this.leave();
+    const lg = document.getElementById('mpLg'); if (lg) lg.onclick = (e) => { const b = e.target.closest('[data-f]'); if (!b) return; lg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); document.querySelectorAll('.mp-team').forEach((x) => { x.style.display = b.dataset.f === 'all' || x.dataset.lg === b.dataset.f ? '' : 'none'; }); };
     this.paintPicks();
   },
   sendLobby() { this.send({ t: 'lobby', picks: this.picks }); this.paintPicks(); },
   paintPicks() {
     const el = document.getElementById('mpVs'); if (!el) return;
-    const t = (k) => { const a = this.picks[k], T = a && MPT.get(this.level, a); return T ? `<div class="mp-side" style="--c1:${T.c1}"><b>${T.abbr}</b><small>${T.ovr} OVR</small></div>` : `<div class="mp-side empty"><b>?</b><small>${k === (this.role === 'host' ? 'A' : 'B') ? 'YOU' : 'OPPONENT'}</small></div>`; };
+    const t = (k) => { const a = this.picks[k], T = a && MPT.get(this.level, a); return T ? `<div class="mp-side" style="--c1:${T.c1}">${BRANDING.logo(T, 54, { k: 'v' + k })}<b>${T.abbr}</b><small>${T.ovr} OVR</small></div>` : `<div class="mp-side empty"><b>?</b><small>${k === (this.role === 'host' ? 'A' : 'B') ? 'YOU' : 'OPPONENT'}</small></div>`; };
     el.innerHTML = `${t('A')}<span>VS</span>${t('B')}`;
     document.querySelectorAll('.mp-team').forEach((x) => { const taken = Object.values(this.picks).includes(x.dataset.t) && x.dataset.t !== this.myPick; x.classList.toggle('taken', taken); });
   },
@@ -260,7 +275,10 @@ const MP = {
   // ------------------------------------------------------------------ host: game state
   other(s) { return s === 'A' ? 'B' : 'A'; },
   hostStart() {
-    const lv = this.level, TA = MPT.get(lv, this.picks.A), TB = MPT.get(lv, this.picks.B);
+    const mixed = this.level === 'mixed', hc = (id) => { const el = document.getElementById(id); return el ? U.clamp(+el.value || 0, -12, 12) : 0; };
+    const TA = MPT.balance(MPT.get(this.level, this.picks.A), mixed ? this.bal : null, hc('hcA')), TB = MPT.balance(MPT.get(this.level, this.picks.B), mixed ? this.bal : null, hc('hcB'));
+    // rules: mixed games use NFL rules unless both teams are college
+    const lv = mixed ? (TA.lg === 'college' && TB.lg === 'college' ? 'college' : 'nfl') : this.level;
     const recv = U.chance(0.5) ? 'A' : 'B';
     this.G = {
       level: lv, qlen: this.qlen, teams: { A: TA, B: TB }, score: { A: 0, B: 0 }, q: 1, clock: this.qlen, poss: recv, ballOn: 25, down: 1, toGo: 10, mark: 35, hashY: 0,
@@ -327,7 +345,7 @@ const MP = {
   },
   kRatings(T) { const R = aiRatings(T.st, 'K'); R.KPW = U.clamp(T.st + 6, 50, 99); R.KAC = U.clamp(T.st + 4, 50, 99); return R; },
   uni(T, home) { return MATCH.uniFor([T.c1, T.c2], home, T.abbr); },
-  rost(T) { return this.G.level === 'nfl' && typeof ROSTERS !== 'undefined' ? ROSTERS.slots('nfl', T.abbr, false) : null; },
+  rost(T) { if (typeof ROSTERS === 'undefined') return null; const lg = T.lg || this.G.level; return lg === 'nfl' ? ROSTERS.slots('nfl', T.abbr, false) : ROSTERS.slots('college', T.abbr, false); },
   injMod(side, unit) { return this.G.inj.filter((x) => x.side === side && x.out > 0 && x.unit === unit).length * 1.5; },
   mkSetup(kind, play, defCall, defSlot, two) {
     const G = this.G, off = kind === 'kickoff' ? G.kicking : G.poss, def = this.other(off), TO = G.teams[off], TD = G.teams[def];

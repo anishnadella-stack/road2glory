@@ -97,7 +97,8 @@ const CAREER = {
       <div class="t-logo"><div class="t-kicker">HS · COLLEGE · NFL</div><h1>ROAD TO<br>GLORY</h1></div>
       <div class="t-menu">
         ${latest ? `<button class="t-btn hot" id="tContinue"><i>▶</i><span>CONTINUE<small>${U.esc(latest.data._meta.name)} · ${latest.data._meta.pos}</small></span></button>` : ''}
-        <button class="t-btn" id="tNew"><i>＋</i><span>NEW CAREER</span></button>
+        <button class="t-btn" id="tNew"><i>＋</i><span>NEW CAREER<small>Create a player · HS, college or NFL start</small></span></button>
+        <button class="t-btn" id="tReal"><i>★</i><span>PLAY AS A REAL PLAYER<small>Search the database and reprise his role</small></span></button>
         <button class="t-btn" id="tFR"><i>🏆</i><span>FRANCHISE<small>Dynasty · NFL · Connected Universe</small></span></button>
         <button class="t-btn" id="tMP"><i>⚔</i><span>1V1<small>Play a friend</small></span></button>
         <button class="t-btn" id="tLoad"><i>☰</i><span>SAVES</span></button>
@@ -110,6 +111,7 @@ const CAREER = {
     const $ = (id) => document.getElementById(id);
     if (latest) $('tContinue').onclick = () => this.load(latest.data);
     $('tNew').onclick = () => this.create();
+    $('tReal').onclick = () => PLAYERDB.screen();
     $('tLoad').onclick = () => this.loadScreen();
     $('tMP').onclick = () => MP.menu();
     $('tFR').onclick = () => FRUI.entry();
@@ -168,7 +170,7 @@ const CAREER = {
         UI.app().onclick = (e) => { const b = e.target.closest('[data-s]'); if (b) { st.stars = +b.dataset.s; st.step = 1; step(); } };
       } else if (st.step === 1) {
         UI.render(`<div class="page"><div class="page-head"><div><div class="kicker">ROAD TO GLORY SETUP · 2 / 4</div><h2>CHOOSE YOUR POSITION</h2></div><button class="btn ghost" id="back">Back</button></div>
-          <div class="cards">${Object.entries(POSITIONS).map(([k, p]) => `<button class="ccard pos" data-p="${k}"><div class="cc-pos">${k}</div><b>${p.name}</b><span>${{ QB: 'Throwing: read the defense, place the ball.', HB: 'Running: jukes, spins, stiff arms, trucks.', WR: 'Receiving: win routes, choose your catch.', DE: 'Pass rush: get off the ball, win with moves.', LB: 'Run fits, coverage and interceptions.', CB: 'Man & zone coverage, play the ball, pick it off.', K: 'Kick meter physics: power, accuracy, wind.' }[k]}</span></button>`).join('')}</div></div>`);
+          <div class="cards">${Object.entries(POSITIONS).map(([k, p]) => `<button class="ccard pos" data-p="${k}"><div class="cc-pos">${k}</div><b>${p.name}</b><span>${{ QB: 'Throwing: read the defense, place the ball.', HB: 'Running: jukes, spins, stiff arms, trucks.', WR: 'Receiving: win routes, choose your catch.', DE: 'Pass rush: get off the ball, win with moves.', LB: 'Run fits, coverage and interceptions.', CB: 'Man & zone coverage, play the ball, pick it off.', K: 'Kick meter physics: power, accuracy, wind.', OL: 'Block your man: anchor, punch, drive and pancake.' }[k]}</span></button>`).join('')}</div></div>`);
         document.getElementById('back').onclick = () => { st.step = 0; step(); };
         UI.app().onclick = (e) => { const b = e.target.closest('[data-p]'); if (b) { st.pos = b.dataset.p; st.step = 2; step(); } };
       } else if (st.step === 2) {
@@ -187,6 +189,7 @@ const CAREER = {
             <label>Height<select id="fHt">${["5'8\"", "5'9\"", "5'10\"", "5'11\"", "6'0\"", "6'1\"", "6'2\"", "6'3\"", "6'4\"", "6'5\"", "6'6\""].map((h) => `<option ${h === P.ht ? 'selected' : ''}>${h}</option>`).join('')}</select></label>
             <label>Weight (lb)<input id="fWt" type="number" min="150" max="300" value="${P.wt}"></label>
             <label>Hometown<input id="fHome" value="St. Louis, MO" maxlength="30"></label>
+            ${st.pos === 'OL' ? `<label>Line spot<select id="fOL">${OLINE.SLOTS.map((s) => `<option value="${s}">${OLINE.NAMES[s]} (${s})</option>`).join('')}</select></label>` : ''}
             <label class="wide">Start your career<select id="fStart"><option value="hs">High school — CBC senior season, recruiting, signing day</option><option value="college">College — true freshman at a school you pick</option><option value="nfl">NFL — combine and draft after 3 college seasons</option></select></label>
             <label class="wide" id="wSchool" style="display:none">${'College'}<select id="fSchool">${COLLEGES.slice().sort((a, b) => b.p - a.p || a.name.localeCompare(b.name)).map((t) => `<option value="${t.abbr}" ${t.abbr === 'MIZ' ? 'selected' : ''}>${U.esc(t.name)} · ${CONF_NAMES[t.conf]} · ${'★'.repeat(t.p)}</option>`).join('')}</select></label>
             <label id="wWalk" style="display:none">Roster spot<select id="fWalk"><option value="0">Scholarship</option><option value="1">Preferred walk-on</option></select></label>
@@ -214,6 +217,7 @@ const CAREER = {
           if (taken && taken.data.kind === 'franchise') return UI.toast('Slot ' + v('fSlot') + ' holds a Franchise save — pick another slot');
           this.C = this.newCareer({ stars: st.stars, pos: st.pos, arch: st.arch, first: v('fFirst') || 'Player', last: v('fLast') || 'One', num: U.clamp(+v('fNum') || 0, 0, 99),
             height: v('fHt'), weight: U.clamp(+v('fWt') || P.wt, 150, 300), hometown: v('fHome'), difficulty: v('fDiff'), style: v('fStyle'), season: v('fSeason'), slot: v('fSlot') });
+          if (this.C.player.pos === 'OL' && document.getElementById('fOL')) this.C.player.olSlot = v('fOL');
           const start = v('fStart');
           if (start === 'college') return this.startCollege(this.C, v('fSchool'), v('fWalk') === '1');
           if (start === 'nfl') return this.startNFL(this.C, v('fSchool'));
@@ -312,7 +316,7 @@ const CAREER = {
     UI.render(`<div class="hub">
       <header class="hub-head" style="--tc:${CBC.c1};--tc2:${CBC.c2}">
         <div class="pc-port">${APPEAR.portrait(P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)), { c1: CBC.c1, c2: CBC.c2, num: P.num, w: P.weight, size: 92 })}</div>
-        <div class="pc-main"><div class="pc-name">${U.esc(P.first)} <b>${U.esc(P.last)}</b></div>
+        <div class="pc-main"><div class="pc-name"><span class="hub-logo">${BRANDING.logo({ abbr: 'CBC', c1: CBC.c1, c2: CBC.c2, lg: 'hs' }, 40)}</span>${U.esc(P.first)} <b>${U.esc(P.last)}</b></div>
           <div class="pc-sub">${P.pos} · ${arch.name} · ${P.height} ${P.weight} lb · CBC Cadets · Class of 2027</div></div>
         <div class="pc-stats"><div><small>OVR</small><b>${ovr}</b></div><div><small>STARS</small><b class="gold">${U.stars(P.stars)}</b></div><div><small>TAPE</small><b>${Math.round(C.tape)}</b></div><div><small>POS RANK</small><b>#${this.rank(C)}</b></div><div><small>RECORD</small><b>${C.season.w}-${C.season.l}</b></div></div>
       </header>
@@ -325,6 +329,8 @@ const CAREER = {
     const b = e.target.closest('button,[data-act]'); if (!b) return; const C = this.C, d = b.dataset;
     if (d.tab) return this.hub(d.tab);
     if (d.mv) { TEAMSTATS.view = d.mv; return this.hub('mates'); }
+    if (d.staffHire) { STAFF.hire(C, d.staffHire); return this.hub('staff'); }
+    if (d.staffFire) { STAFF.fire(C, d.staffFire); return this.hub('staff'); }
     if (d.act === 'comp') return BATTLE.compete(C, () => this.hub());
     if (d.abil) { const a = this.abilList(C).find((x) => x.name === d.abil), cost = this.abilCost(C); if (a && !C.player.abilities.includes(a.name) && C.player.sp >= cost && this.ovr(C) >= this.abilReq(C)) { C.player.sp -= cost; C.player.abilities.push(a.name); this.news('ABILITY UNLOCKED: ' + a.name); UI.toast('Ability unlocked: ' + a.name); SAVE.autosave(C); } return this.hub('player'); }
     if (d.act === 'drill') { if (C.week.drill) return UI.toast('You already did extra reps this week'); C.week.drill = true; return ARCADE.practice(C, () => this.hub()); }

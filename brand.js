@@ -53,3 +53,34 @@ const BRANDING = {
     if (home && B.pants) u.pants = B.pants; return u;
   },
 };
+// ---------------- team logos ----------------
+// Original badge-style marks built from each team's real colors and abbreviation (no copied trademarks).
+// One function for every mode: franchise, career, multiplayer, quick game, team pickers and scoreboards.
+BRANDING.SHAPES = {
+  shield: 'M50 4 L90 18 L86 62 Q78 86 50 97 Q22 86 14 62 L10 18Z',
+  round: 'M50 4 A46 46 0 1 1 49.9 4Z',
+  hex: 'M50 3 L91 26 L91 74 L50 97 L9 74 L9 26Z',
+  badge: 'M14 8 H86 V60 Q86 84 50 97 Q14 84 14 60Z',
+  oct: 'M31 4 H69 L96 31 V69 L69 96 H31 L4 69 V31Z',
+};
+BRANDING.hash = function (s) { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+BRANDING.logo = function (t, sz = 44, opt = {}) {
+  if (!t) return '';
+  const abbr = String(t.abbr || '?'), id = 'lg' + (t.id || abbr) + sz + (opt.k || ''), B = BRAND[abbr] || {}, h = this.hash(abbr + (t.lg || (t.id && t.id[0]) || ''));
+  const nfl = t.lg === 'nfl' || (t.id && t.id[0] === 'N') || (!t.lg && !t.id && typeof NFL_BY !== 'undefined' && NFL_BY[abbr] && !(typeof COLLEGE_BY !== 'undefined' && COLLEGE_BY[abbr]));
+  const shape = this.SHAPES[(nfl ? ['round', 'shield', 'oct', 'hex'] : ['shield', 'badge', 'hex', 'round'])[h % 4]];
+  const c1 = t.c1 || B.helmet || '#334', c2 = t.c2 || '#ddd', light = typeof RN !== 'undefined' && RN.isLight ? RN.isLight(c1) : false;
+  const sh = (c, a) => typeof RN !== 'undefined' && RN.shade ? RN.shade(c, a) : c;
+  const f = abbr.length >= 4 ? 22 : abbr.length === 3 ? 29 : 36, ink = c2 === c1 ? (light ? '#111' : '#fff') : c2;
+  const stripe = (B.stripes && B.stripes.length) ? B.stripes : [c2];
+  const band = h % 3 === 0 ? `<rect x="0" y="22" width="100" height="7" fill="${stripe[0]}" opacity=".9" clip-path="url(#k${id})"/>` : h % 3 === 1 ? stripe.map((c, i) => `<rect x="${46 - stripe.length * 3 + i * 6}" y="0" width="5" height="100" fill="${c}" opacity=".85" clip-path="url(#k${id})"/>`).join('') : `<path d="M0 78 L100 58 L100 70 L0 90Z" fill="${c2}" opacity=".8" clip-path="url(#k${id})"/>`;
+  return `<svg class="crest logo" width="${sz}" height="${sz}" viewBox="0 0 100 100" aria-label="${abbr} logo"><defs><linearGradient id="g${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sh(c1, 30)}"/><stop offset="1" stop-color="${sh(c1, -30)}"/></linearGradient><clipPath id="k${id}"><path d="${shape}"/></clipPath></defs>
+    <path d="${shape}" fill="url(#g${id})"/>${band}<path d="${shape}" fill="none" stroke="${c2}" stroke-width="6"/><path d="${shape}" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="1.5"/>
+    <text x="50" y="${54 + f * 0.36}" text-anchor="middle" font-family="Oswald,Impact,sans-serif" font-weight="900" font-size="${f}" ${abbr.length >= 4 ? 'textLength="56" lengthAdjust="spacingAndGlyphs"' : ''} fill="${ink}" stroke="rgba(0,0,0,.45)" stroke-width="1.2" paint-order="stroke">${abbr.replace(/[<&>"]/g, '')}</text></svg>`;
+};
+// look a team up by abbreviation (and league when ambiguous) for any mode
+BRANDING.team = function (abbr, lg) {
+  const n = typeof NFL_BY !== 'undefined' && NFL_BY[abbr], c = typeof COLLEGE_BY !== 'undefined' && COLLEGE_BY[abbr];
+  const t = lg === 'nfl' ? n : lg === 'college' ? c : (c || n); if (!t) return { abbr, c1: '#333', c2: '#ccc' };
+  return { abbr, c1: t.c1, c2: t.c2, lg: t === n ? 'nfl' : 'college', name: t.city ? t.city + ' ' + t.name : t.name };
+};

@@ -447,6 +447,7 @@ function userControl(S, p, dt, inp) {
   if (S.kind === 'scrimmage' && S.play.type === 'run' && S.play.carrier === 'RB' && !S.handT) {
     if (p.slot === 'QB' || (p.slot === 'RB' && p.handoff)) return aiOffense(S, p, dt); // auto mesh / handoff
   }
+  if (p.role === 'OL' && p.team === 'O' && S.kind !== 'kickoff') return userLineman(S, p, dt, inp, dx, dy, sprint);
   if (S.carrier === p) return userCarrier(S, p, dx, dy, sprint, inp);
   // B: call for the ball (receivers before the throw) or signal you're the trailer for a lateral
   if (inp.p('KeyB') && p.team === 'O' && S.kind === 'scrimmage' && S.phase === 'live') {
@@ -476,6 +477,30 @@ function userControl(S, p, dt, inp) {
   return [dx, dy, sprint, p.route ? 0.4 * nr(p.R.RTE) + (hasAb(p, 'cuts') ? 0.2 : 0) : 0];
 }
 
+// ---------------- user offensive lineman ----------------
+// Move to your man and you lock on automatically. Hold toward him to anchor (pass pro) or drive him (run),
+// Space = punch (a strong strike that buys time and can stun him). Your assignment has a red ring at the snap.
+const OL_SLOTS = ['LT', 'LG', 'C', 'RG', 'RT'];
+function olTarget(S, p) {
+  const pass = S.play && S.play.type === 'pass'; let best = null, bd = 1e9;
+  for (const d of S.P) {
+    if (d.team !== 'D' || d.down) continue; const dx = d.x - p.x; if (dx < -1 || dx > (pass ? 6 : 9)) continue;
+    if (d.eng && d.eng.b !== p) continue;
+    const sc = Math.abs(d.y - p.y) * (pass ? 1.6 : 1.3) + Math.max(0, dx) * (pass ? 0.5 : 0.8) + (d.role === 'DL' ? 0 : pass ? 1.2 : 0.4);
+    if (sc < bd) { bd = sc; best = d; }
+  }
+  return best;
+}
+function userLineman(S, p, dt, inp, dx, dy, sprint) {
+  p.punch = Math.max(0, (p.punch || 0) - dt); p.punchCD = Math.max(0, (p.punchCD || 0) - dt);
+  if (S.phase !== 'live') { S.olT = olTarget(S, p); return [0, 0, false]; }
+  if (!S.olT || S.olT.down || (S.olT.eng && S.olT.eng.b !== p)) S.olT = olTarget(S, p);
+  if (inp.p('Space') && p.punchCD <= 0) { p.punch = 0.4; p.punchCD = 1.1; S.msgs.push('PUNCH'); if (p.eng) { p.eng.r.stun = Math.max(p.eng.r.stun || 0, 0.25 + 0.2 * nr(p.R.STR)); p.eng.punches = (p.eng.punches || 0) + 1; } }
+  if (!p.eng && p.stun <= 0) for (const d of S.P) if (d.team === 'D' && !d.down && d !== S.carrier && U.dist(d, p) < p.rad + d.rad + 0.4) { tryEngage(S, p, d); if (p.eng) { p.eng.x0 = d.x; break; } }
+  if (p.eng) return [0, 0, false]; // the block itself moves you (see updateBlocks)
+  if (!dx && !dy && S.olT) { const [tx, ty] = toward(p, S.olT.x - 0.5, S.olT.y, 0.6); return [tx * 0.35, ty * 0.35, false]; } // light assist so you square up
+  return [dx, dy, sprint];
+}
 function userCarrier(S, p, dx, dy, sprint, inp) {
   // QB passing (before crossing LOS)
   const canThrow = p.slot === 'QB' && !S.thrown && p.x < S.los + 0.2 && S.kind === 'scrimmage' && S.play.type === 'pass';
@@ -938,7 +963,7 @@ function shed(S, e, burst) {
     if (close && U.chance(0.07 + 0.1 * (1 - nr(b.R.PBK)) + (S.diff.ai < 0 ? 0 : 0.02))) flag(S, 'hold', { by: 'O', num: b.num });
   } b.eng = null; r.eng = null; S.engs = S.engs.filter((x) => x !== e);
   sfx(S, 'pop', { x: r.x, v: 0.45 });
-  r.shedCD = 0.9; b.stun = Math.max(b.stun, 0.45);
+  r.shedCD = 0.9; b.stun = Math.max(b.stun, 0.45); if (b.isUser && b.team === 'O') S.ev.olBeat = (S.ev.olBeat || 0) + 1;
   const tgt = S.carrier || qbOf(S);
   if (tgt) { const [ux, uy] = U.unit(tgt.x - r.x, tgt.y - r.y); r.vx = ux * 3.5 * burst; r.vy = uy * 3.5 * burst; r.burst = 0.5; }
   if (r.isUser) S.ev.shed = true;
@@ -973,6 +998,13 @@ function updateBlocks(S, dt) {
     let lam = 0.16 * Math.exp(2.8 * (rs - bs)) * (run ? 1.3 : 1);
     if (!['OL', 'TE'].includes(b.role) || Math.abs(r.x - S.los) > 4) lam *= 3.5; // stalk blocks in space don't stick
     if (r.isUser) lam *= r.role === 'DE' ? 0.75 : 0.3;
+    if (b.isUser) { // your block: anchor by holding toward him, punch with Space
+      const [ix, iy] = S._inp ? inputDir(S, S._inp) : [0, 0], [tx, ty] = U.unit(r.x - b.x, r.y - b.y), into = ix * tx + iy * ty;
+      const anchor = into > 0.3, lose = into < -0.3; b.blkT = (b.blkT || 0) + dt;
+      lam *= (anchor ? 0.65 : lose ? 2 : 1.25) * (b.punch > 0 ? 0.25 : 1);
+      if (anchor || b.punch > 0) { const push = (run ? 1.6 : 0.8) * dt * (0.5 + nr(run ? b.R.RBK : b.R.PBK)) * (b.punch > 0 ? 2 : 1); r.x += push; b.x += push; }
+      if (run && e.x0 != null && r.x - e.x0 > 2.2 && !S.ev.pancake) { S.ev.pancake = true; r.stun = Math.max(r.stun, 1.2); S.msgs.push('PANCAKE!'); sfx(S, 'pop', { x: r.x, v: 1 }); }
+    }
     lam *= 1 + hold * 2.2;
     if (e.t > 0.25 && U.chance(lam * dt)) shed(S, e, 0.8);
     else if (e.t > (hold ? 2.2 : 6)) shed(S, e, 0.5);
@@ -1519,6 +1551,11 @@ function endPlay(S, type, endX) {
       else if (S.pass && S.pass.target === u) g = S.drop === u && S.dropContest < 0.4 ? 28 : (S.intBy ? 40 : 50);
       else { const sep = sepOf(S, u); g = 56 + U.clamp(sep - 1.5, 0, 4) * 3; }
       if (S.ev.fumbleBy === u) { st.fumbles = 1; g = 10; }
+    } else if (OL_SLOTS.includes(uslot) && u && u.team === 'O') {
+      const beat = S.ev.olBeat || 0, mine = R.sack && S.olT && (S.ev.tackler === S.olT || S.ev.assists.includes(S.olT));
+      st.snaps = 1; if (S.ev.pancake) st.pancakes = 1; if (mine) st.sacksAllowed = 1; else if (beat && !S.thrown) st.pressAllowed = 1;
+      if (!beat && !mine && (u.blkT || 0) > 1.2) st.keyBlocks = 1;
+      g = 62 + Math.min(4, u.blkT || 0) * 5 + (S.ev.pancake ? 18 : 0) - beat * 16 - (mine ? 30 : 0) + (!S.thrown && R.yards > 4 ? 6 : 0) + (S.thrown && !R.sack ? 4 : 0);
     } else if (u && u.team === 'D') {
       const tk = S.ev.tackler === u || S.ev.assists.includes(u);
       if (tk) { st.tackles = 1; g = 72; if (R.sack) { st.sacks = 1; g = 96; } else if (R.yards < 0) { st.tfl = 1; g = 86; } else if (R.yards < 4) g = 78; }
@@ -1557,6 +1594,13 @@ function endPlay(S, type, endX) {
     else if (type === 'td') { R.retSpot = 0; R.retTD = true; R.desc = 'KICK RETURNED FOR A TOUCHDOWN'; R.grade = 20; }
     else { R.retSpot = U.clamp(endX, 1, 99); R.desc = 'RETURNED TO THE ' + yardName(100 - R.retSpot);
       if (U.chance(0.035)) { R.retSpot = Math.min(95, R.retSpot + 10); R.desc = 'RETURNED TO THE ' + yardName(100 - R.retSpot) + ' · 🚩 ILLEGAL BLOCK IN THE BACK, 10 YARDS'; } R.grade = U.clamp(Math.round(60 + (R.retSpot - 70) * 1.2), 20, 90); if (S.ev.tackler === S.user) { R.stats.tackles = 1; R.grade = 95; R.desc += ' · KICKER MAKES THE STOP!'; } }
+  }
+  // play-by-play record for team box scores (who caught, carried, tackled — by jersey number and slot)
+  if (S.kind === 'scrimmage' && R.type !== 'penalty') {
+    const n = (p) => p ? [p.slot, p.num] : null, off = (p) => p && p.team === 'O';
+    R.box = { pass: !!S.thrown || !!R.sack, comp: !!(S.caught && S.caught.team === 'O'), sack: !!R.sack, int: !!S.intBy, td: !!R.td, yds: R.yards, fum: type === 'fumble' && !!R.turnover,
+      rcv: S.caught && S.caught.team === 'O' ? n(S.caught) : null, car: !S.thrown && !R.sack && off(c) ? n(c) : null, tk: S.ev.tackler && S.ev.tackler.team === 'D' ? n(S.ev.tackler) : null,
+      intBy: S.intBy ? n(S.intBy) : null, pd: S.pd ? n(S.pd) : null, ff: S.ev.forcedBy ? n(S.ev.forcedBy) : null, sacker: R.sack && S.ev.tackler ? n(S.ev.tackler) : null };
   }
   S.result = R;
 }

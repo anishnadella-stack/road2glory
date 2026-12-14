@@ -142,7 +142,7 @@ const FRNFL = {
   startDraft() {
     const U_ = FR.U, y = U_.year + 1, pool = Object.values(U_.players).filter((p) => p.declared).sort((a, b) => FRREC.draftGrade(b) - FRREC.draftGrade(a));
     for (const p of pool) { p.comb = p.comb || this.combine(p); p.pg = Math.round(FRREC.draftGrade(p) * 10) / 10; }
-    U_.draft = { y, order: this.draftOrder(), pool: pool.map((p) => p.id), i: 0, picks: [], board: U_.draft && U_.draft.board || [], int: (U_.draft && U_.draft.int) || {} };
+    U_.draft = { y, order: this.draftOrder(), pool: pool.map((p) => p.id), i: 0, picks: [], board: (U_.draft && U_.draft.board) || (U_.user.fboard || []).filter((id) => pool.some((p) => p.id === id)), int: (U_.draft && U_.draft.int) || {} };
     return U_.draft;
   },
   combine(p) {
@@ -181,6 +181,30 @@ const FRNFL = {
     // grade every class
     const g = {}; for (const pk of D.picks) { g[pk.t] = g[pk.t] || []; g[pk.t].push(pk.g - (60 - pk.pk / 4)); }
     D.grades = {}; for (const id in g) { const v = g[id].reduce((a, b) => a + b, 0) / g[id].length; D.grades[id] = v > 22 ? 'A' : v > 17 ? 'B+' : v > 12 ? 'B' : v > 7 ? 'C+' : v > 2 ? 'C' : 'D'; }
+  },
+  // ---------------- the 2027 draft from real rosters ----------------
+  // The real rosters are the 2026 season. Before the universe's first (2027) season, 2026 seniors and
+  // the juniors good enough to leave go through a 2027 draft (order: weakest NFL roster first), and every
+  // returning real player moves up a class. So the next drafts (2028, 2029, 2030) are built from the
+  // real 2026 juniors, sophomores and freshmen as they develop.
+  realDraft(y) {
+    const U_ = FR.U, real = Object.values(U_.players).filter((p) => p.real && p.team && p.team[0] === 'C');
+    for (const p of real) { const g = FRREC.draftGrade(p); if (p.yr >= 4 || (p.yr === 3 && Math.random() < (g >= 84 ? 0.85 : g >= 79 ? 0.4 : g >= 75 ? 0.1 : 0))) p.declared = y; }
+    const pool = real.filter((p) => p.declared).sort((a, b) => FRREC.draftGrade(b) - FRREC.draftGrade(a));
+    for (const p of pool) { p.comb = this.combine(p); p.pg = Math.round(FRREC.draftGrade(p) * 10) / 10; p.ovr = Math.max(p.ovr - 6, 45); p.pot = Math.max(p.pot, p.ovr + 4); } // college → NFL rating scale
+    const order = this.teams().slice().sort((a, b) => FR.unitR(a).ovr - FR.unitR(b).ovr), out = [];
+    for (let r = 1; r <= 7; r++) order.forEach((t, i) => out.push({ pk: (r - 1) * 32 + i + 1, r, team: t.id, orig: t.abbr }));
+    const keep = U_.draft; U_.draft = { y, order: out, pool: pool.map((p) => p.id), i: 0, picks: [], board: [], int: {} };
+    while (U_.draft.i < out.length && U_.draft.pool.length) { const slot = out[U_.draft.i], p = this.aiPick(FR.T(slot.team), U_.draft); if (!p) break; this.makePick(p.id); }
+    const D = U_.draft; U_.hist.drafts.push({ y, picks: D.picks, real: true });
+    for (const id of D.pool) { const p = FR.P(id); if (!p) continue; const col = FR.T(p.team); if (col) { col.ros = col.ros.filter((x) => x !== p.id); FR.dropDepth(col, p.id); } p.col = col ? col.abbr : p.col; p.team = 'FA'; p.yr = 0; p.exp = 0; delete p.declared; p.dr = { y, und: 1, col: p.col }; }
+    U_.draft = keep;
+    for (const t of this.teams()) t.picks = t.picks.filter((k) => k.y !== y);
+    // returning real players move up a class; real programs refill the spots seniors left
+    for (const p of real) if (p.team && p.team[0] === 'C') { p.yr++; p.age++; }
+    for (const t of Object.values(U_.teams)) if (t.id[0] === 'C' && t.real) FR.topup(t, FR.realBase(t));
+    this.cutdown();
+    FR.news(`${y} NFL Draft: ${D.picks[0] ? D.picks[0].n + ' goes No. 1 to ' + FR.T(D.picks[0].t).name : ''}`, `This draft class comes from real 2026 college seniors and early entrants on the programs with real rosters, with ratings estimated by the game. ${D.picks.length} players were drafted.`, { k: 'draft' });
   },
   // preseason cut-down to 53 (practice squad keeps a few young guys)
   cutdown() {

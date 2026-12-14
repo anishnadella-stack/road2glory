@@ -13,6 +13,7 @@ const NFL = {
   get C() { return CAREER.C; },
   tab: 'home',
   team(C) { return NFL_BY[(C || this.C).pro.team]; },
+  colName(C) { const c = C.col && C.col.abbr && COLLEGE_BY[C.col.abbr]; return c ? c.name : 'college'; },
   tname(a) { const t = NFL_BY[a]; return t ? t.city + ' ' + t.name : a; },
   money: NFLM.fmt,
 
@@ -27,7 +28,8 @@ const NFL = {
     C.life.coachTrust = 50; C.life.energy = 90; C.plan = { train: 8, film: 5, rest: 6, brand: 3, team: 3, family: 2 };
     C.story.queue = []; C.news = C.news.filter((n) => /carried into/.test(n.t || ''));
     this.newLeague(C);
-    CAREER.release(`${C.player.first} ${C.player.last} invited to the NFL Scouting Combine`, `The former ${COLLEGE_BY[C.col.abbr].name} ${C.player.pos} will run, lift, jump and interview in front of all 32 teams ahead of the ${dy} NFL Draft.`, null, 'team');
+    if (this.beginQuiet) return;
+    CAREER.release(`${C.player.first} ${C.player.last} invited to the NFL Scouting Combine`, `The former ${NFL.colName(C)} ${C.player.pos} will run, lift, jump and interview in front of all 32 teams ahead of the ${dy} NFL Draft.`, null, 'team');
     SAVE.autosave(C); this.route();
   },
   newLeague(C) {
@@ -77,7 +79,7 @@ const NFL = {
   combine() {
     const C = this.C, cb = C.pro.combine, P = C.player;
     const left = this.DRILLS.filter((d) => cb[d.id] == null).length;
-    UI.render(`<div class="page post"><div class="kicker">NFL SCOUTING COMBINE · ${C.calYear}</div><h2>${U.esc(P.first)} ${U.esc(P.last)} · ${P.pos} · ${COLLEGE_BY[C.col.abbr].name}</h2>
+    UI.render(`<div class="page post"><div class="kicker">NFL SCOUTING COMBINE · ${C.calYear}</div><h2>${U.esc(P.first)} ${U.esc(P.last)} · ${P.pos} · ${NFL.colName(C)}</h2>
       <p class="lead">Every team is here. Run the drills (each is a quick skill game — your ratings set the baseline, your execution moves the number), or skip a drill and let your tape speak.</p>
       <div class="grid2"><div class="card"><h4>WORKOUTS</h4><div class="sched">${this.DRILLS.map((d) => `<div class="sg"><span>${d.name}</span><b>${cb[d.id] != null ? this.fmtCombine(d.id, cb[d.id]) : '—'}${cb[d.id + 'S'] != null ? ' · drill ' + cb[d.id + 'S'] : ''}</b><span>${cb[d.id] == null ? `<button class="btn sm" data-drill="${d.id}">Run it</button> <button class="btn sm ghost" data-skip="${d.id}">Skip</button>` : '✓'}</span></div>`).join('')}</div></div>
       <div class="card"><h4>DRAFT STOCK</h4>${COLLEGE.draftCard(C, false)}<p>Combine adjustment: <b>${C.pro.draftAdj >= 0 ? '+' : ''}${C.pro.draftAdj.toFixed(1)}</b> to your draft grade</p>
@@ -99,7 +101,7 @@ const NFL = {
       if (id === 'forty' && ['WR', 'CB', 'HB'].includes(C.player.pos)) adj += U.clamp((4.5 - v) * 4, -1.2, 1.2);
       if (id === 'forty' && C.player.pos === 'DE') adj += U.clamp((4.75 - v) * 3, -1, 1);
       C.pro.draftAdj += adj;
-      if (id === 'forty' && v <= 4.35) CAREER.release(`${C.player.last} blazes a ${v.toFixed(2)} 40 at the Combine`, `The ${C.player.pos} from ${COLLEGE_BY[C.col.abbr].name} turned heads with one of the fastest times of the day.`, null, 'team');
+      if (id === 'forty' && v <= 4.35) CAREER.release(`${C.player.last} blazes a ${v.toFixed(2)} 40 at the Combine`, `The ${C.player.pos} from ${NFL.colName(C)} turned heads with one of the fastest times of the day.`, null, 'team');
       SAVE.autosave(C); this.combine();
     });
   },
@@ -196,8 +198,8 @@ const NFL = {
     CUTSCENE.show({ kind: 'home', kicker: 'DRAFT NIGHT · THE CALL', title: 'THE PHONE IS RINGING', team: { c1: T.c1, c2: T.c2, abbr: T.abbr, name: T.city, mascot: T.name }, lines, choices: [{ t: '"Yes sir. Let\'s go."', fx: () => { } }] }, () => {
       const ann = `With the ${ord} pick in the ${D.year} NFL Draft, the ${T.city} ${T.name} select…`;
       CUTSCENE.show({ kind: 'draft', kicker: 'ROUND ' + D.round + ' · PICK ' + D.pick, title: 'THE ANNOUNCEMENT', team: { c1: T.c1, c2: T.c2, abbr: T.abbr, name: T.city, mascot: T.name },
-        lines: [{ who: 'At the podium', text: ann }, { who: 'At the podium', text: `${P.first} ${P.last}. ${POSITIONS[P.pos].name}. ${COLLEGE_BY[C.col.abbr].name}.` }],
-        choices: [{ t: 'Pull on the hat', fx: () => { AUDIO.pop && AUDIO.pop(1.2); AUDIO.say && AUDIO.say(`${P.first} ${P.last}, ${POSITIONS[P.pos].name}, ${COLLEGE_BY[C.col.abbr].name}`); } }] }, () => this.signRookie());
+        lines: [{ who: 'At the podium', text: ann }, { who: 'At the podium', text: `${P.first} ${P.last}. ${POSITIONS[P.pos].name}. ${NFL.colName(C)}.` }],
+        choices: [{ t: 'Pull on the hat', fx: () => { AUDIO.pop && AUDIO.pop(1.2); AUDIO.say && AUDIO.say(`${P.first} ${P.last}, ${POSITIONS[P.pos].name}, ${NFL.colName(C)}`); } }] }, () => this.signRookie());
       setTimeout(() => AUDIO.say && AUDIO.say(ann.replace('…', '')), 400);
     });
   },
@@ -206,7 +208,7 @@ const NFL = {
     C.pro.team = D.team; C.pro.round = D.round;
     this.setContract(C, { team: D.team, years: 4, apy: deal.total / 4, total: deal.total, bonus: deal.bonus, guar: deal.guar, rookie: true, option: deal.option, start: D.year });
     C.pro.awards.push(`${D.year} NFL Draft: Round ${D.round}, Pick ${D.pick} (${T.city} ${T.name})`);
-    CAREER.release(`${T.city} ${T.name} select ${C.player.first} ${C.player.last} with the No. ${D.pick} pick`, `The ${T.name} drafted the ${COLLEGE_BY[C.col.abbr].name} ${C.player.pos} in round ${D.round}. His rookie contract is worth an estimated ${this.money(deal.total)} over four years${deal.option ? ', with a fifth-year team option' : ''}.`, `"I've been dreaming about this since I was a kid at CBC," ${C.player.last} said.`);
+    CAREER.release(`${T.city} ${T.name} select ${C.player.first} ${C.player.last} with the No. ${D.pick} pick`, `The ${T.name} drafted the ${NFL.colName(C)} ${C.player.pos} in round ${D.round}. His rookie contract is worth an estimated ${this.money(deal.total)} over four years${deal.option ? ', with a fifth-year team option' : ''}.`, `"I've been dreaming about this since I was a kid at CBC," ${C.player.last} said.`);
     this.contractScreen('ROOKIE CONTRACT SIGNED', () => { C.phase = 'nfl-camp'; SAVE.autosave(C); this.camp(); });
   },
   udfa() {
@@ -220,7 +222,7 @@ const NFL = {
       const base = NFLM.minSalary(y, 0) + NFLM.minSalary(y + 1, 1) + NFLM.minSalary(y + 2, 2);
       this.setContract(C, { team: a, years: 3, apy: base / 3, total: base + bonus, bonus, guar: 0.05, rookie: true, option: false, start: y });
       C.pro.awards.push(`${y}: Signed as an undrafted free agent (${this.tname(a)})`);
-      CAREER.release(`${this.tname(a)} sign undrafted ${C.player.pos} ${C.player.first} ${C.player.last}`, `The former ${COLLEGE_BY[C.col.abbr].name} player agreed to a three-year deal with a ${this.money(bonus)} signing bonus.`, null, 'team');
+      CAREER.release(`${this.tname(a)} sign undrafted ${C.player.pos} ${C.player.first} ${C.player.last}`, `The former ${NFL.colName(C)} player agreed to a three-year deal with a ${this.money(bonus)} signing bonus.`, null, 'team');
       this.contractScreen('UDFA CONTRACT SIGNED', () => { C.phase = 'nfl-camp'; SAVE.autosave(C); this.camp(); });
     };
   },
@@ -240,13 +242,14 @@ const NFL = {
 
   // ================= TRAINING CAMP / PRESEASON =================
   // rookies have to out-play a veteran by a clear margin; late picks and undrafted players even more so
-  rookieTax(C) { const pr = C.pro; if (pr.exp > 1) return 0; const rd = pr.round || 8, t = rd === 1 ? -1.5 : rd <= 3 ? 1 : rd <= 5 ? 2.5 : rd <= 7 ? 3.5 : 5; return pr.exp === 1 ? t * 0.4 : t; },
+  rookieTax(C) { const pr = C.pro; if (C.reprise && C.reprise.lg === 'nfl' && C.reprise.keep && C.reprise.team === pr.team) return -6; if (pr.exp > 1) return 0; const rd = pr.round || 8, t = rd === 1 ? -1.5 : rd <= 3 ? 1 : rd <= 5 ? 2.5 : rd <= 7 ? 3.5 : 5; return pr.exp === 1 ? t * 0.4 : t; },
   incumbent(C) { const T = C.nfl.teams[C.pro.team]; return Math.round(70 + (T.r - 72) * 0.45 + (C.pro.incRoll || 0)); },
   depthEval(C, quiet) {
     if (C.pro.incRoll == null) C.pro.incRoll = U.rand(-3, 3);
     const eff = CAREER.ovr(C) + (C.life.coachTrust - 50) * 0.1 + (C.pro.team && C.pro.chem ? (C.pro.chem - 50) * 0.03 : 0) - this.rookieTax(C);
     const gap = Math.round((eff - this.incumbent(C)) * 10) / 10, old = C.pro.depth;
-    C.pro.depth = BATTLE.depth(C, gap) || (gap >= 1.5 ? 'Starter' : gap >= -6 || C.pro.exp > 0 || C.pro.round ? 'Backup' : 'Practice Squad');
+    const bd = BATTLE.depth(C, gap); C.pro.rank = DEPTH.rank(C, gap, bd);
+    C.pro.depth = DEPTH.depthOf(C, C.pro.rank); if (C.pro.depth === '3rd String' && !(gap >= -9 || C.pro.exp > 0 || C.pro.round)) C.pro.depth = 'Practice Squad';
     C.pro.gap = gap;
     if (!quiet && old !== C.pro.depth) CAREER.release(C.pro.depth === 'Starter' ? `${C.player.first} ${C.player.last} named the ${this.team(C).name}' starting ${C.player.pos}` : `${this.team(C).name} shuffle depth chart at ${C.player.pos}`, `${C.player.last} is listed as ${C.pro.depth.toLowerCase()} on this week's depth chart.`, null, 'team');
     return gap;
@@ -272,7 +275,7 @@ const NFL = {
       if (U.chance(0.18)) C.story.queue.push({ pool: 'n_hardknocks', X: {} });
     }
     UI.render(`<div class="page post"><div class="kicker">${C.pro.year} TRAINING CAMP · ${T.city.toUpperCase()} ${T.name.toUpperCase()}</div><h2>${cut ? 'ROSTER CUTDOWN: PRACTICE SQUAD' : 'CUTDOWN DAY: YOU MADE THE 53'}</h2>
-      <div class="grid2">${BATTLE.card(C)}<div class="card"><h4>DEPTH CHART · ${C.player.pos}</h4><p><b>${C.pro.depth}</b> · grade gap ${C.pro.gap >= 0 ? '+' : ''}${C.pro.gap}</p><p class="dim">${cut ? 'You were waived at cutdown and signed to the practice squad. You practice every day and can be promoted to the active roster when your grade passes the backup bar.' : 'Rosters were cut to 53. Starters are set by OVR, coach trust and team chemistry.'}</p>${CAREER.meters()}</div>
+      <div class="grid2">${BATTLE.card(C)}<div class="card"><h4>DEPTH CHART · ${C.player.pos}</h4><p><b>${C.pro.depth === 'Practice Squad' ? '' : DEPTH.label(C, C.pro.rank || 1) + ' · '}${C.pro.depth}</b> · grade gap ${C.pro.gap >= 0 ? '+' : ''}${C.pro.gap}</p><p class="dim">${cut ? 'You were waived at cutdown and signed to the practice squad. You practice every day and can be promoted to the active roster when your grade passes the backup bar.' : 'Rosters were cut to 53. Starters are set by OVR, coach trust and team chemistry.'}</p>${CAREER.meters()}</div>
       <div class="card"><h4>${C.pro.year} SCHEDULE</h4><div class="sched">${C.season.schedule.slice(0, 18).map((g) => `<div class="sg"><span>${g.label}</span><b>${g.o ? (g.home ? 'vs ' : '@ ') + this.tname(g.o) : 'BYE'}</b><span>${g.prime || ''}</span></div>`).join('')}</div></div></div>
       <div class="row end"><button class="btn big" id="sgo">START THE SEASON</button></div></div>`);
     document.getElementById('sgo').onclick = () => { C.phase = 'nfl-season'; SAVE.autosave(C); this.tab = 'home'; this.hub('home'); };
@@ -367,13 +370,13 @@ const NFL = {
     if (C.phase !== 'nfl-season') return this.route();
     if (!C.season.styleSet && C.season.gi === 0 && !C.currentMatch) return CAREER.seasonStyle(C, () => this.hub(tab));
     const P = C.player, T = this.team(C), ovr = CAREER.ovr(C), s = C.season;
-    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['team', 'STANDINGS'], ['plan', 'PLAN'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['mates', 'TEAM STATS'], ['money', 'MONEY'], ['shop', 'SHOP'], ['legacy', 'LEGACY'], ['save', 'SETTINGS']];
+    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['team', 'STANDINGS'], ['plan', 'PLAN'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['mates', 'TEAM STATS'], ['money', 'MONEY'], ['staff', 'YOUR TEAM'], ['shop', 'SHOP'], ['legacy', 'LEGACY'], ['save', 'SETTINGS']];
     UI.render(`<div class="hub">
       <header class="hub-head" style="--tc:${T.c1};--tc2:${T.c2}">
         <div class="pc-port">${APPEAR.portrait(P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)), { c1: T.c1, c2: T.c2, num: P.num, w: P.weight, size: 92 })}</div>
-        <div class="pc-main"><div class="pc-name">${U.esc(P.first)} <b>${U.esc(P.last)}</b></div>
+        <div class="pc-main"><div class="pc-name"><span class="hub-logo">${BRANDING.logo(Object.assign({ lg: 'nfl' }, T), 40)}</span>${U.esc(P.first)} <b>${U.esc(P.last)}</b></div>
           <div class="pc-sub">${P.pos} · ${CAREER.arch(C).name} · Age ${C.pro.age} · ${C.pro.exp ? 'Year ' + (C.pro.exp + 1) : 'Rookie'} · ${T.city} ${T.name} · ${T.conf} ${T.div} · ${s.year} season</div></div>
-        <div class="pc-stats"><div><small>OVR</small><b>${ovr}</b></div><div><small>DEPTH</small><b>${C.pro.depth === 'Starter' ? P.pos + '1' : C.pro.depth === 'Backup' ? P.pos + '2' : 'PS'}</b></div><div><small>TRUST</small><b>${Math.round(C.life.coachTrust)}</b></div><div><small>RECORD</small><b>${s.w}-${s.l}</b></div><div><small>CASH</small><b>${this.money(C.pro.cash)}</b></div></div>
+        <div class="pc-stats"><div><small>OVR</small><b>${ovr}</b></div><div><small>DEPTH</small><b>${C.pro.depth === 'Practice Squad' ? 'PS' : DEPTH.label(C, C.pro.rank || (C.pro.depth === 'Starter' ? 1 : 2))}</b></div><div><small>TRUST</small><b>${Math.round(C.life.coachTrust)}</b></div><div><small>RECORD</small><b>${s.w}-${s.l}</b></div><div><small>CASH</small><b>${this.money(C.pro.cash)}</b></div></div>
       </header>
       <nav class="tabs">${tabs.map(([k, n]) => `<button class="${this.tab === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</nav>
       <main id="hubBody">${(this['tab_' + this.tab] || CAREER['tab_' + this.tab]).call(this['tab_' + this.tab] ? this : CAREER)}</main></div>`);
@@ -447,6 +450,7 @@ const NFL = {
         <p class="hint">${y} salary cap ${this.money(cap)}${NFLM.capProjected(y) ? ' (projected — the published 2026 cap is $301.2M; later years assume +5.5%/yr)' : ' (published)'}. Take-home is estimated at ~${Math.round(TAKE_HOME * 100)}% of gross after taxes and agent fees.</p>
         <div class="row"><button class="btn" data-tab="shop">Go to the Shop</button></div></div></div>`;
   },
+  tab_staff() { return STAFF.tab(this.C); },
   tab_shop() {
     const C = this.C, own = C.pro.owned || {};
     const row = (it) => { const pr = CAREER.priceOf(C, it), owned = it.once && own[it.id], can = C.pro.cash >= pr && !owned; return `<div class="shop-i ${it.kind}"><div><b>${it.name}</b><small>${it.d}</small></div><span>${this.money(pr)}</span>${owned ? '<em class="offer">OWNED</em>' : `<button class="btn sm ${can ? 'gold' : 'ghost'}" data-buy="${it.id}" ${can ? '' : 'disabled'}>Buy</button>`}</div>`; };
@@ -469,7 +473,7 @@ const NFL = {
     return `<div class="grid2"><div class="card"><h4>HONORS</h4><div class="dvg"><div><small>PRO BOWLS</small><b>${C.pro.probowls}</b></div><div><small>ALL-PRO</small><b>${C.pro.allpro1}</b><span>+${C.pro.allpro2} 2nd team</span></div><div><small>RINGS</small><b>${C.pro.rings}</b><span>${C.pro.mvps} MVP</span></div></div>
         <div class="news">${C.pro.awards.map((a) => `<div>🏆 ${U.esc(a)}</div>`).join('') || '<div class="dim">None yet.</div>'}</div></div>
       <div class="card"><h4>HALL OF FAME METER</h4><div class="meter"><span>Legacy</span><div class="bar"><div style="width:${Math.min(100, h)}%"></div></div><b>${Math.round(h)}</b></div><p class="dim">${h >= 80 ? 'First-ballot Hall of Fame pace.' : h >= 55 ? 'On a Hall of Fame track.' : h >= 30 ? 'Building a strong career.' : 'Just getting started.'} Players become eligible for Canton five years after retiring.</p>
-        <h4>BEFORE THE NFL</h4><p class="dim">${COLLEGE_BY[(C.col || {}).abbr] ? COLLEGE_BY[C.col.abbr].name + ' · ' + CAREER.statLine(C.player.pos, C.colStats || {}) : ''}<br>${(C.colAwards || []).slice(0, 6).map(U.esc).join(' · ')}</p></div></div>`;
+        <h4>BEFORE THE NFL</h4><p class="dim">${COLLEGE_BY[(C.col || {}).abbr] ? NFL.colName(C) + ' · ' + CAREER.statLine(C.player.pos, C.colStats || {}) : ''}<br>${(C.colAwards || []).slice(0, 6).map(U.esc).join(' · ')}</p></div></div>`;
   },
   hofScore(C) { const p = C.pro; return p.allpro1 * 9 + p.allpro2 * 4 + p.probowls * 3.5 + p.mvps * 15 + p.rings * 5 + p.seasons * 1.2 + p.awards.filter((a) => /Player of the Year/.test(a)).length * 8; },
 
@@ -510,14 +514,16 @@ const NFL = {
     const sp = Math.round(p.train * 0.28 + p.film * 0.08) + (pr.perks.gym ? 1 : 0) + (pr.perks.analytics ? 1 : 0); C.player.sp += sp;
     if (pr.perks.jet) L.energy += 5;
     L.energy += -p.train * 1.1 - 9 + p.rest * 3.5 + p.family * 2.5 + (bye ? 14 : 8);
-    L.brand += p.brand * 0.6 - 1.4; pr.chem = U.clamp((pr.chem || 50) + (p.team - 3) * 1.1, 0, 100);
+    L.brand += Math.max(p.brand * 0.6 - 1.4, STAFF.fx(C, 'brandFloor') ? -1 : -99); pr.chem = U.clamp((pr.chem || 50) + (p.team - 3) * 1.1, 0, 100);
     L.coachTrust += p.team * 0.22 + (grade != null ? (grade - 66) / 6 : 0.6);
     C.week.filmBoost = Math.round(p.film * 0.8);
     if (p.film === 0) { L.coachTrust -= 6; lines.push('<b>Film:</b> you skipped the film room all week. Your position coach noticed. Coach Trust −6'); } else if (p.film <= 2) { L.coachTrust -= 2; lines.push('Your coaches want more film hours from you. Coach Trust −2'); }
     // pay: game checks across the 18-week regular season + endorsements
-    const k = pr.contract; if (k && k.left > 0 && !C.season.po) { const pay = (k.total - k.bonus) / k.years / 18; pr.cash += pay * TAKE_HOME; pr.earned += pay; }
-    const endorse = L.brand >= 30 ? Math.pow(L.brand - 25, 1.6) * 0.0004 * (1 + pr.probowls * 0.1) : 0;
-    if (endorse) { pr.cash += endorse * TAKE_HOME; pr.endorse = (pr.endorse || 0) + endorse; pr.earned += endorse; }
+    const take = TAKE_HOME + STAFF.fx(C, 'take'), H = STAFF.hired(C), agentFee = H.agent ? 0.03 : 0;
+    const k = pr.contract; if (k && k.left > 0 && !C.season.po) { const pay = (k.total - k.bonus) / k.years / 18; pr.cash += pay * (take - agentFee); pr.earned += pay; }
+    const endorse = (L.brand >= 30 ? Math.pow(L.brand - 25, 1.6) * 0.0004 * (1 + pr.probowls * 0.1) : 0) * (1 + STAFF.fx(C, 'endorse'));
+    if (endorse) { pr.cash += endorse * (take - (H.marketing ? 0.1 : 0)); pr.endorse = (pr.endorse || 0) + endorse; pr.earned += endorse; }
+    STAFF.week(C);
     if (L.energy < 35) lines.push('You are running on fumes. Add recovery hours.');
     CAREER.clampLife(); for (const l of lines) CAREER.news(l);
     return { lines, sp, endorse };
@@ -726,8 +732,8 @@ const NFL = {
   },
   negotiate(team, back) {
     const C = this.C, P = C.player, pr = C.pro, ovr = CAREER.ovr(C), y = C.season.year + 1, mk = NFLM.marketAPY(P.pos, ovr, pr.age + 1, y), T = NFL_BY[team];
-    const offer = mk * U.rand(0.82, 0.95), top = NFLM.cap(y) * NFLM.TOP_SHARE[P.pos] * 1.02, yrs = pr.age + 1 <= 27 ? 5 : pr.age + 1 <= 30 ? 4 : pr.age + 1 <= 32 ? 2 : 1;
-    const opt = [{ id: 'take', t: `Accept their offer: ${this.money(offer)}/yr × ${yrs}`, apy: offer, p: 1 }, { id: 'market', t: `Ask for market value: ${this.money(mk)}/yr × ${yrs}`, apy: mk, p: ovr >= 85 ? 0.8 : ovr >= 78 ? 0.6 : 0.4 }, { id: 'top', t: `Demand top-of-market: ${this.money(top)}/yr × ${yrs}`, apy: top, p: ovr >= 92 ? 0.55 : ovr >= 88 ? 0.3 : 0.08 }];
+    const offer = mk * U.rand(0.82, 0.95) * (1 + STAFF.fx(C, 'offer')), top = NFLM.cap(y) * NFLM.TOP_SHARE[P.pos] * 1.02, yrs = pr.age + 1 <= 27 ? 5 : pr.age + 1 <= 30 ? 4 : pr.age + 1 <= 32 ? 2 : 1;
+    const opt = [{ id: 'take', t: `Accept their offer: ${this.money(offer)}/yr × ${yrs}`, apy: offer, p: 1 }, { id: 'market', t: `Ask for market value: ${this.money(mk)}/yr × ${yrs}`, apy: mk, p: Math.min(0.97, (ovr >= 85 ? 0.8 : ovr >= 78 ? 0.6 : 0.4) + STAFF.fx(C, 'neg')) }, { id: 'top', t: `Demand top-of-market: ${this.money(top)}/yr × ${yrs}`, apy: top, p: Math.min(0.9, (ovr >= 92 ? 0.55 : ovr >= 88 ? 0.3 : 0.08) + STAFF.fx(C, 'neg')) }];
     CUTSCENE.show({ kind: 'office', kicker: 'CONTRACT TALKS', title: 'YOUR AGENT ON THE PHONE', team: { c1: T.c1, c2: T.c2, abbr: T.abbr, name: T.city, mascot: T.name },
       lines: [{ who: 'Your agent', text: `The ${T.name} put a number on the table: ${this.money(offer)} a year for ${yrs} years. The market for a ${ovr}-rated ${P.pos} your age is about ${this.money(mk)}.` }, { who: 'Your agent', text: `We can take it, push them to market, or swing for the fences. Push too hard and they might walk away.` }],
       choices: opt.map((o) => ({ t: o.t, fx: () => { pr._neg = U.chance(o.p) ? o : null; } })) }, () => {
@@ -774,6 +780,7 @@ const NFL = {
     };
   },
   nextSeason() {
+    STAFF.season(this.C);
     const C = this.C, pr = C.pro;
     if (!pr.contract || pr.contract.left <= 0) return this.offseason(); // must be under contract to report to camp
     pr.age++; pr.exp++; pr.year = C.season.year + 1; C.calYear = pr.year; pr.off = null; pr.endorse = 0; pr.incRoll = null; pr.injury = 0;
@@ -791,7 +798,7 @@ const NFL = {
         <div class="dvg"><div><small>PRO BOWLS</small><b>${pr.probowls}</b></div><div><small>ALL-PRO</small><b>${pr.allpro1}</b></div><div><small>RINGS</small><b>${pr.rings}</b></div></div>
         <p>Career earnings ${this.money(pr.earned)} · teams: ${[...new Set(pr.history.map((x) => x.team))].map((a) => this.tname(a)).join(', ') || '—'}</p></div>
       <div class="card"><h4>LEGACY</h4><div class="grade-big">${Math.round(h)}<small>${verdict.toUpperCase()} · eligible for Canton 5 years after retirement</small></div>
-        <p class="dim">CBC Cadets → ${C.col && COLLEGE_BY[C.col.abbr] ? COLLEGE_BY[C.col.abbr].name : ''} → NFL</p><div class="news">${pr.awards.map((a) => `<div>🏆 ${U.esc(a)}</div>`).join('')}</div>
+        <p class="dim">CBC Cadets → ${C.col && COLLEGE_BY[C.col.abbr] ? NFL.colName(C) : ''} → NFL</p><div class="news">${pr.awards.map((a) => `<div>🏆 ${U.esc(a)}</div>`).join('')}</div>
         <div class="row"><button class="btn ghost" data-act="export">Export save file</button><button class="btn ghost" data-act="title">Title screen</button></div></div></div></div>`);
     UI.app().onclick = (e) => CAREER.hubClick(e);
   },

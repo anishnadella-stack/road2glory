@@ -6,12 +6,7 @@
 const FRUI = {
   tab: 'home', sub: null,
   $(id) { return document.getElementById(id); },
-  crest(t, sz = 44) {
-    const abbr = U.esc(t.abbr), f = t.abbr.length >= 4 ? 22 : t.abbr.length === 3 ? 29 : 36, fs = f * sz / 100;
-    return `<svg class="crest" width="${sz}" height="${sz}" viewBox="0 0 100 100"><defs><linearGradient id="cg${t.id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${RN.shade(t.c1, 30)}"/><stop offset="1" stop-color="${RN.shade(t.c1, -30)}"/></linearGradient></defs>
-      <path d="M50 4 L90 18 L86 62 Q78 86 50 97 Q22 86 14 62 L10 18Z" fill="url(#cg${t.id})" stroke="${t.c2}" stroke-width="5"/><path d="M50 14 L80 25 L77 60 Q70 79 50 88 Q30 79 23 60 L20 25Z" fill="none" stroke="${t.c2}" stroke-width="1.5" opacity=".55"/>
-      <text x="50" y="${54 + f * 0.36}" text-anchor="middle" font-family="Oswald,Impact,sans-serif" font-weight="900" font-size="${f}" ${t.abbr.length >= 4 ? 'textLength="56" lengthAdjust="spacingAndGlyphs"' : ''} fill="${t.c2 === t.c1 ? '#fff' : t.c2}" stroke="rgba(0,0,0,.35)" stroke-width="1">${abbr}</text></svg>`;
-  },
+  crest(t, sz = 44) { return t ? BRANDING.logo(t, sz) : ''; },
   face(p, sz = 44, helmet) { const t = FR.T(p.team); return `<span class="pface" style="width:${sz}px;height:${sz * 1.2}px">${APPEAR.portrait(p.ap, { c1: t ? t.c1 : '#3a3f4a', c2: t ? t.c2 : '#ddd', num: p.num, w: p.wt, size: sz, helmet })}</span>`; },
   stars(n) { return '<span class="stars">' + '★'.repeat(n) + '<i>' + '★'.repeat(Math.max(0, 5 - n)) + '</i></span>'; },
   ovrC(o) { return o >= 90 ? 'o90' : o >= 80 ? 'o80' : o >= 70 ? 'o70' : o >= 60 ? 'o60' : 'o50'; },
@@ -157,6 +152,8 @@ const FRUI = {
       <div class="hg-side"><div class="card"><h4>TEAM LEADERS</h4>${lead}</div>
       <div class="card"><h4>${nfl ? 'DIVISION' : 'CONFERENCE'}</h4>${this.miniStand(t)}</div>
       <div class="card"><h4>INJURY REPORT</h4>${inj.length ? inj.map((p) => `<div class="li" data-p="${p.id}"><span>${p.pos}</span><b>${U.esc(FR.short(p))}</b><em>${U.esc(p.inj.t)} · ${p.inj.w} wk</em></div>`).join('') : '<p class="dim">Healthy.</p>'}</div>
+      ${nfl ? (() => { const y = U_.year, sp = FRCAP.space(t, y), picks = t.picks.filter((k) => k.y === y + 1), mor = FR.roster(t.id).reduce((a, p) => a + (p.mor || 60), 0) / Math.max(1, FR.roster(t.id).length), inj = FR.roster(t.id).filter((p) => p.inj).length; return `<div class="card"><h4>FRONT OFFICE</h4>
+        <div class="fo-grid"><div><small>CAP SPACE ${y}</small><b class="${sp < 0 ? 'dn' : ''}">$${sp.toFixed(1)}M</b></div><div><small>${y + 1} PICKS</small><b>${picks.length}</b><em>${picks.map((k) => 'R' + k.r + (k.from !== t.abbr ? ' (' + k.from + ')' : '')).join(' ')}</em></div><div><small>ROSTER</small><b>${FR.roster(t.id).length}/53</b></div><div><small>TEAM MORALE</small><b>${Math.round(mor)}</b></div><div><small>INJURED</small><b>${inj}</b></div><div><small>CHEMISTRY</small><b>${Math.round(t.chem || 50)}</b></div></div></div>`; })() : ''}
       <div class="card"><h4>${nfl ? 'OWNER' : 'ATHLETIC DIRECTOR'}</h4>${(() => { const b = FRPEOPLE.boss(); return `<div class="li"><b>${U.esc(b.n)}</b><em>${U.esc(b.goal || '')}</em></div>${this.meter('Relationship', b.rel)}${this.meter('Fan approval', t.fan || 60)}${this.meter('Media reputation', U_.media.rep)}`; })()}</div></div></div>`;
   },
   meter(l, v) { return `<div class="meter"><span>${l}</span><div><i style="width:${U.clamp(v, 0, 100)}%;background:${v >= 66 ? '#3ddc84' : v >= 40 ? '#ffd23f' : '#ff4d6d'}"></i></div><b>${Math.round(v)}</b></div>`; },

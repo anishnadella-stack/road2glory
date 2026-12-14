@@ -403,3 +403,24 @@ em.up{color:var(--ok);font-style:normal}em.dn{color:var(--bad);font-style:normal
 .comp-res{font:800 44px Oswald,Impact,sans-serif;text-align:center}.comp-res.ok{color:#3ddc84}.comp-res.no{color:#ff4d6d}
 .comp-bar{font:700 13px Oswald,Impact,sans-serif;letter-spacing:.08em;color:#ffd23f;text-align:center}
 .card.hero.comp{border:2px solid #ffd23f}
+/* logos in multiplayer */
+.mp-team svg.logo{display:block;margin:2px auto 4px}
+.mp-side svg.logo{display:block;margin:0 auto 4px}
+.mp-hcap{margin:8px 0;font:600 13px Oswald,Impact,sans-serif;letter-spacing:.06em}
+.mp-hcap input{width:56px;background:#0c1426;color:#fff;border:1px solid #2a3a5c;border-radius:6px;padding:3px 6px;margin:0 6px}
+#mpLg{margin-top:8px}
+.tag{display:inline-block;font:700 10px Oswald,Impact,sans-serif;letter-spacing:.08em;background:#1e3b2a;color:#7ff0b1;border-radius:4px;padding:1px 5px;margin-left:4px}
+.hub-logo{vertical-align:middle;margin-right:6px}
+/* player database */
+.pdb-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:8px}
+.pdb-row{display:grid;grid-template-columns:40px 1.4fr .7fr 1.2fr .8fr;align-items:center;gap:10px;text-align:left;background:#101a30;border:1px solid #22314f;border-radius:10px;padding:8px 10px;color:#e8eefc;cursor:pointer;font:500 13px Inter,system-ui,sans-serif}
+.pdb-row:hover{border-color:#ffd23f}.pdb-row.off{opacity:.4;cursor:not-allowed}
+.pdb-row b{font:700 15px Oswald,Impact,sans-serif;letter-spacing:.02em}
+.pdb input,.pdb select{background:#0c1426;color:#fff;border:1px solid #2a3a5c;border-radius:8px;padding:8px 10px}
+/* career staff */
+.staff-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.staff-slot{background:#0f1830;border:1px solid #22314f;border-radius:12px;padding:12px}
+.staff-slot>b{font:700 16px Oswald,Impact,sans-serif;color:#ffd23f}
+.staff-opt{display:grid;grid-template-columns:1fr auto;gap:2px 10px;border-top:1px solid #1d2a47;padding-top:8px;margin-top:8px}
+.staff-opt small{grid-column:1;color:#9fb0cf}.staff-opt em{grid-column:1;font-style:normal;color:#7ff0b1;font-size:12px}.staff-opt button{grid-column:2;grid-row:1/4;align-self:center}
+.fo-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.fo-grid small{display:block;color:#8fa0bf;font:600 11px Oswald,Impact,sans-serif;letter-spacing:.06em}.fo-grid b{font:700 22px Oswald,Impact,sans-serif}.fo-grid b.dn{color:#ff4d6d}.fo-grid em{display:block;font-style:normal;font-size:11px;color:#9fb0cf}

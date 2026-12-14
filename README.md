@@ -1,8 +1,19 @@
-# Road to Glory: Gridiron — v15
+# Road to Glory: Gridiron — v16
 
 A College Football 26–style Road to Glory career game that runs locally in your browser.
 Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → recruiting → Early Signing Day → graduation → freshman move-in.
 Stage 2: college career — depth chart & coach trust, 12-game schedule, conference title game, 12-team CFP or bowls, AP poll, Heisman watch, awards, NIL, redshirt, transfer portal, and declaring for the NFL Draft (Stage 3 loads that save).
+
+## What's new in v16
+See **DEVELOPMENT_HANDOFF.md** for the full feature list, the partly done items, the test results and the next steps. Highlights:
+- **Play as a real player** (title screen): search the CBC roster, real college rosters and NFL starters, then start his career at his level and on his team.
+- **Offensive line** is now a playable career position (LT/LG/C/RG/RT). You block your assignment live: anchor, punch, pancake.
+- **College + NFL multiplayer**: put any college team against any NFL team, with balancing options.
+- **Team logos** in every mode: original marks in each team's real colors.
+- **Depth charts** with WR1–WR5, RB1–RB3 and so on; your usage follows your spot.
+- **Franchise:** a real 2027 draft at the start, a big board for the next three drafts, in-season scouting and a front-office card.
+- **Teammate stats** come from the actual play-by-play of each game.
+- **Your Team**: hire agents, managers, advisors, marketing and PR (NFL), or an NIL agent, tutor, trainer and media coach (college).
 
 ## What's new in v15
 - **Start anywhere.** New careers can begin:

@@ -388,7 +388,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       if (typeof ANIM !== 'undefined') { this.downBody(p, S, s, k, U_, skin, bw, H, glove, lw, ANIM.bodyAt(p.pose || 'side', gu)); return; }
       g.fillStyle = U_.jersey; g.beginPath(); g.ellipse(s.x, s.y - 0.22 * k, 0.5 * H * k, 0.26 * k, 0, 0, 6.283); g.fill(); return;
     }
-    const sp = Math.hypot(p.vx, p.vy), run = Math.min(1, sp / 5.5), ph = p.anim;
+    const pv = S.phase === 'pre' && p.preV ? p.preV : null, sp = pv ? Math.hypot(pv[0], pv[1]) : Math.hypot(p.vx, p.vy), run = Math.min(1, sp / 5.5), ph = p.anim;
     const facing = p.face[0] * this.cam.dir; // >0: running away from camera (we see his back)
     const away = facing > -0.15;
     // backpedal: moving opposite to the way he faces (DBs/LBs in coverage)

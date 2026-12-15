@@ -1,7 +1,8 @@
-# Road to Glory: Gridiron — v21
+# Road to Glory: Gridiron — v22
 
 A College Football 26–style Road to Glory career game that runs locally in your browser.
 Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → recruiting → Early Signing Day → graduation → freshman move-in.
+**v22:** the play-call sheet, banner and pause menu now sit above the 3D players; pre-snap WASD shading animates (shuffle/walk instead of sliding); weight room has 9 lifts on 5 minigame types — new: power clean and tire flip (hold-and-release), deadlift and farmer's carry (balance), box jumps and battle ropes (rhythm) — with jumping/acceleration and stamina training; fixed a bug that could switch 3D off for the session after leaving the title screen.
 **v21:** 3D models no longer leak onto the career hub (each canvas owns its own 3D scene, layers bound to their canvas, released when it leaves the screen); new skeletal animation (planted feet, speed-driven stride, backpedal/shuffle, stances, hand-fighting blocks, double teams, swim/rip/spin/bull, wrap-up and gang tackles, stiff arms, catches, timed falls); faster frames (cached field lettering, rigs reused across plays, frustum culling, one shared WebGL context, no texture/material leaks). Report: `data_src/V21_ANIMATION_RENDER_PERF.md`.
 **v20:** player models rebuilt in Blender: anatomically modelled athlete (MakeHuman CC0 base mesh), real shoulder pads under a fitted jersey, clean sleeves and collar, helmet with facemasks, position body types, shared by every player.
 **v19:** real 3D players (procedural meshes, 20-bone rig, position physiques, faces, hair, full equipment; Settings → Player models), a League Statistics Center and live award races (NFL + college) built on one shared season database, and league-specific celebrations (the Heisman pose is college/HS only).

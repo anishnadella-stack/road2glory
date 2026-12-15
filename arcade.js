@@ -102,7 +102,7 @@ const ARCADE = {
       g.fillStyle = '#20283a'; g.fillRect(0, 178, W, 52); g.fillStyle = '#555c6b'; g.fillRect(250, 40, 8, 140); g.fillRect(462, 40, 8, 140); // squat rack
       const rep = since < 1.0 && st.hitOK ? Math.sin(since / 1.0 * Math.PI) : since < 1.6 && !st.hitOK ? 0.85 + Math.sin(since * 30) * 0.04 : 0, d = st.t < 0 ? 0 : rep;
       const legs = 36 * 1.5, hy = 178 - legs * (1 - 0.42 * d);
-      const f = this.fig(g, 360, hy, 1.5, { lean: 0.15 + 0.45 * d, hipL: -1.3 * d, kneeL: 2.3 * d, hipR: -1.25 * d, kneeR: 2.2 * d, shL: -2.5, elL: -1.2, shR: -2.4, elR: -1.2 }, col);
+      const f = this.fig(g, 360, hy, 1.5, { lean: 0.15 + 0.5 * d, hipL: 1.35 * d, kneeL: -2.1 * d, hipR: 1.3 * d, kneeR: -2.05 * d, shL: -2.5, elL: -1.2, shR: -2.4, elR: -1.2 }, col);
       g.fillStyle = '#c9ced8'; g.fillRect(f.sh[0] - 150, f.sh[1] - 4, 300, 5); g.fillStyle = '#d23b3b'; for (const sx of [-1, 1]) { g.fillRect(f.sh[0] + sx * 118 - 6, f.sh[1] - 28, 12, 54); g.fillRect(f.sh[0] + sx * 134 - 5, f.sh[1] - 22, 10, 42); }
       g.fillStyle = '#fff'; g.font = '800 34px Oswald, Impact'; g.textAlign = 'right'; g.fillText((st.reps || 0) + (st.reps === 1 ? ' REP' : ' REPS'), W - 24, 70);
       if (since < 0.6) { g.fillStyle = st.hitOK ? '#3ddc84' : '#ff4d6d'; g.font = '800 22px Oswald'; g.textAlign = 'center'; g.fillText(st.hitOK ? (st.hitQ > 0.85 ? 'EXPLODE!' : 'DRIVE!') : 'STUCK…', 360, 46); }
@@ -132,6 +132,55 @@ const ARCADE = {
         this.fig(g, px, 178 - 50 + (st.reps && !air ? 18 : 0) + py, 1.5, pose, col);
         if (st.reps && !air) { g.fillStyle = '#ffd23f'; g.fillRect(px - 2, 176, 4, 12); g.fillStyle = '#fff'; g.font = '800 30px Oswald, Impact'; g.textAlign = 'right'; const inch = Math.round(98 + q * 44); g.fillText(Math.floor(inch / 12) + "' " + (inch % 12) + '"', W - 24, 70); }
       }
+    } else if (kind === 'clean' || kind === 'tire') {
+      g.fillStyle = kind === 'tire' ? '#2f6b3a' : '#20283a'; g.fillRect(0, 178, W, 52);
+      // h: 0 floor -> 1 caught at the shoulders (clean) / tire stood up and over (tire). Drives from the drill's own charge state.
+      const ch = st.charge || 0, flip = since < 0.9 && st.reps ? (st.hitOK ? U.clamp(since / 0.6, 0, 1) : Math.max(0, 0.5 - since)) : 0, h = st.hitOK && since < 0.9 && st.reps ? flip : ch * 0.45;
+      if (kind === 'clean') {
+        const legs = 54, dip = h < 0.5 ? 0.55 - h * 0.6 : 0.25 + (h - 0.5) * 0.3, hy = 178 - legs * (1 - 0.42 * dip);
+        const q = h < 0.6 ? 1 - h / 0.6 : 0, pose = h < 0.6 ? { lean: 0.95 * q + 0.1, hipL: 1.0 * q, kneeL: -1.25 * q, hipR: 0.95 * q, kneeR: -1.2 * q, shL: 0.12 * q, elL: 0, shR: 0.08 * q, elR: 0 }   // floor -> triple extension
+          : { lean: 0.08, hipL: 1.5 * dip, kneeL: -2.3 * dip, hipR: 1.45 * dip, kneeR: -2.2 * dip, shL: 1.55, elL: 2.0, shR: 1.5, elR: 2.0 };           // front-rack catch
+        const f = this.fig(g, 360, hy, 1.5, pose, col);
+        const barY = h < 0.6 ? Math.min(170, f.hip[1] + 50 - h * 90) : f.sh[1] + 2, barX = h < 0.6 ? 360 + 22 : f.sh[0] + 6;
+        g.fillStyle = '#c9ced8'; g.fillRect(barX - 150, barY - 2, 300, 5); g.fillStyle = '#d23b3b'; for (const sx of [-1, 1]) { g.fillRect(barX + sx * 118 - 6, barY - 26, 12, 52); }
+      } else {
+        const ang = U.clamp(h, 0, 1) * Math.PI * 0.92, tx = 400;   // tire pivots on its far edge
+        g.save(); g.translate(tx + 90, 176); g.rotate(-ang); g.fillStyle = '#16181c'; g.beginPath(); g.ellipse(-90, -14, 92, 18, 0, 0, 6.283); g.fill(); g.strokeStyle = '#33373f'; g.lineWidth = 5; g.beginPath(); g.ellipse(-90, -14, 54, 9, 0, 0, 6.283); g.stroke(); g.restore();
+        const q = h < 0.5 ? 1 - h * 2 : 0, p = h < 0.5 ? { lean: 1.2 * q + 0.45, hipL: 1.4 * q + 0.1, kneeL: -2.0 * q, hipR: 1.3 * q + 0.1, kneeR: -1.9 * q, shL: 0.5 + 0.9 * (1 - q), elL: -0.2, shR: 0.45 + 0.9 * (1 - q), elR: -0.2 } : { lean: 0.45, hipL: 0.6, kneeL: -0.5, hipR: -0.35, kneeR: -0.3, shL: 1.55, elL: 0, shR: 1.5, elR: 0 };
+        this.fig(g, 300 + h * 40, 178 - 52 + (h < 0.5 ? (1 - h * 2) * 22 : 0), 1.5, p, col);
+      }
+      g.fillStyle = '#fff'; g.font = '800 34px Oswald, Impact'; g.textAlign = 'right'; g.fillText((st.reps || 0) + (st.reps === 1 ? ' REP' : ' REPS'), W - 24, 70);
+      if (since < 0.6 && st.reps) { g.fillStyle = st.hitOK ? '#3ddc84' : '#ff4d6d'; g.font = '800 22px Oswald'; g.textAlign = 'center'; g.fillText(st.hitOK ? (st.hitQ > 0.85 ? 'EXPLOSIVE!' : 'CAUGHT IT!') : 'MISSED THE CATCH', 360, 46); }
+    } else if (kind === 'deadlift' || kind === 'carry') {
+      g.fillStyle = '#20283a'; g.fillRect(0, 178, W, 52);
+      const tilt = st.tilt || 0, prog = U.clamp(st.prog || 0, 0, 1), wob = Math.sin(t * 9) * Math.abs(tilt) * 0.05;
+      if (kind === 'deadlift') {
+        const h = st.t < 0 ? 0 : prog, legs = 54, hy = 178 - legs * (1 - 0.3 * (1 - h));
+        const f = this.fig(g, 360, hy, 1.5, { lean: 1.0 * (1 - h) + 0.05, hipL: 0.85 * (1 - h), kneeL: -1.0 * (1 - h), hipR: 0.8 * (1 - h), kneeR: -0.95 * (1 - h), shL: 0.05 - 0.1 * (1 - h), elL: 0, shR: 0, elR: 0 }, col);
+        const barY = Math.min(170, f.sh[1] + 54), bx = f.sh[0] + 4;
+        g.save(); g.translate(bx, barY); g.rotate(tilt * 0.18 + wob); g.fillStyle = '#c9ced8'; g.fillRect(-150, -2, 300, 5); g.fillStyle = '#d23b3b'; for (const sx of [-1, 1]) { g.fillRect(sx * 118 - 6, -26, 12, 52); g.fillRect(sx * 134 - 5, -20, 10, 40); } g.restore();
+      } else {
+        turf(178); const x = 80 + prog * 520, ph = (st.tt || 0) * 7, p = this.runPose(ph, 0.04); p.hipL *= 0.4; p.hipR *= 0.4; p.kneeL *= 0.5; p.kneeR *= 0.5; p.shL = 0.05 + tilt * 0.15; p.shR = 0.05 - tilt * 0.15; p.elL = p.elR = 0;
+        const f = this.fig(g, x, 178 - 54, 1.5, Object.assign(p, { lean: 0.02 + tilt * 0.12 }), col);
+        for (const sx of [-1, 1]) { g.fillStyle = '#3b3f4a'; g.fillRect(f.sh[0] + sx * 6 - 7, f.sh[1] + 36 + sx * tilt * 6, 14, 20); }
+        g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.moveTo(620, 178); g.lineTo(608, 230); g.stroke();
+      }
+      // balance gauge
+      g.fillStyle = '#1c2740'; g.fillRect(260, 196, 200, 10); g.fillStyle = Math.abs(tilt) < 0.35 ? '#3ddc84' : Math.abs(tilt) < 0.7 ? '#ffd23f' : '#ff4d6d'; g.fillRect(360 + tilt * 100 - 4, 192, 8, 18);
+    } else if (kind === 'boxjump') {
+      g.fillStyle = '#20283a'; g.fillRect(0, 178, W, 52);
+      const bx = 400, bh = 30 + (st.lvl || 0) * 6; g.fillStyle = '#7a5532'; g.fillRect(bx, 178 - bh, 110, bh); g.fillStyle = '#5c3f24'; g.fillRect(bx, 178 - bh, 110, 6);
+      const air = since < 0.55 && st.reps, f = U.clamp(since / 0.55, 0, 1), up = air ? (st.hitOK ? f : f * 0.6) : 0;
+      const x = air ? 320 + up * 130 : st.reps && st.hitOK && since < 0.9 ? 450 : 320, y = air ? 178 - 52 - Math.sin(Math.PI * Math.min(1, f * 1.1)) * (bh + 26) - (st.hitOK ? up * bh : 0) * (f > 0.7 ? 1 : 0) : st.reps && st.hitOK && since < 0.9 ? 178 - bh - 52 + 10 : 178 - 52 + 8 * (0.5 + 0.5 * Math.sin(t * 6));
+      const tuck = air ? Math.sin(Math.PI * f) : 0.35;
+      this.fig(g, x, y, 1.5, { lean: 0.25 + tuck * 0.35, hipL: 1.4 * tuck, kneeL: -2.1 * tuck, hipR: 1.35 * tuck, kneeR: -2.0 * tuck, shL: air ? 2.3 : -0.7, elL: air ? 0.2 : -0.2, shR: air ? 2.2 : -0.75, elR: air ? 0.2 : -0.2 }, col);
+      if (since < 0.6 && st.reps && !st.hitOK) { g.fillStyle = '#ff4d6d'; g.font = '800 22px Oswald'; g.textAlign = 'center'; g.fillText('CLIPPED THE BOX', 450, 46); }
+      g.fillStyle = '#fff'; g.font = '800 30px Oswald, Impact'; g.textAlign = 'right'; g.fillText(bh + '"', W - 24, 70);
+    } else if (kind === 'ropes') {
+      g.fillStyle = '#20283a'; g.fillRect(0, 178, W, 52); g.fillStyle = '#555c6b'; g.fillRect(640, 150, 20, 30);
+      const amp = st.reps && since < 0.5 ? (st.hitOK ? 1 : 0.35) : 0.15, lastUp = st.dir === 'ArrowUp';
+      const f = this.fig(g, 220, 178 - 46, 1.5, { lean: 0.35, hipL: 0.75, kneeL: -1.1, hipR: 0.7, kneeR: -1.05, shL: lastUp ? 0.9 + 0.8 * amp : 0.7, elL: -0.4, shR: lastUp ? 0.7 : 0.9 + 0.8 * amp, elR: -0.4 }, col);
+      for (const [o, c] of [[0, '#c9a46a'], [8, '#a8874f']]) { g.strokeStyle = c; g.lineWidth = 5; g.beginPath(); for (let i = 0; i <= 40; i++) { const xx = f.sh[0] + 30 + i * 10.5, k = i / 40, yy = 150 + o + Math.sin(t * 14 - i * 0.5 + (o ? Math.PI : 0)) * 28 * amp * (1 - k * 0.7); i ? g.lineTo(xx, yy) : g.moveTo(xx, yy); } g.stroke(); }
     } else if (kind === 'cone') {
       // top-down: the L-shaped 3-cone path
       g.fillStyle = '#2f6b3a'; g.fillRect(0, 50, W, H - 50);
@@ -245,6 +294,89 @@ const ARCADE = {
         if (done >= n) st.over = true;
       },
       score: () => hits / n * 85 + perfect / n * 15,
+      raw: () => hits,
+    };
+  },
+
+  // hold SPACE to build the pull, release inside the catch window (power clean, tire flip)
+  t_hold(def, st) {
+    const rounds = def.rounds || 5; let r = 0, held = false, c = 0, zone = null, hits = [], flashT = 0, flashTxt = '';
+    const newZone = () => { const w = U.clamp(0.2 - r * 0.015, 0.11, 0.22); zone = { a: U.rand(0.5, 0.94 - w), w }; };
+    newZone();
+    let phys = false, armed = true;   // physical key state: holding SPACE through the countdown still starts the pull
+    const down = (e) => { if (e.code === 'Space') phys = true; }, up = (e) => { if (e.code === 'Space') { phys = false; if (held && c > 0.02) st.rel = true; held = false; armed = true; } };
+    addEventListener('keydown', down); addEventListener('keyup', up);
+    return {
+      hud: () => `${Math.min(r + 1, rounds)}/${rounds}`,
+      step(dt, g, foot) {
+        foot.textContent = 'HOLD SPACE to pull — RELEASE in the green to ' + (def.label || 'catch');
+        const rate = (def.speed || 0.75) * (1 + r * 0.12); if (phys && armed && !st.rel && !st.over) { held = true; armed = false; }
+        if (held) { c += dt * rate * (0.6 + c); if (c >= 1.02) { held = false; st.rel = 'over'; } } else if (!st.rel) c = Math.max(0, c - dt * 1.5);
+        st.charge = c; if (typeof window !== 'undefined' && window.__arcTest) { window.__arcSt = st; window.__arcZ = zone.a + zone.w / 2; }
+        const X0 = 60, W = 600, Y = 120; g.fillStyle = '#1c2740'; g.fillRect(X0, Y, W, 34);
+        g.fillStyle = '#3ddc84'; g.fillRect(X0 + zone.a * W, Y, zone.w * W, 34); g.fillStyle = '#ffd23f'; g.fillRect(X0 + (zone.a + zone.w * 0.4) * W, Y, zone.w * 0.2 * W, 34);
+        g.fillStyle = '#ff9a28'; g.fillRect(X0, Y + 8, Math.min(1, c) * W, 18);
+        if (flashT > 0) { flashT -= dt; g.fillStyle = '#fff'; g.font = '800 34px Oswald, Impact'; g.textAlign = 'center'; g.fillText(flashTxt, 360, 90); }
+        for (let i = 0; i < rounds; i++) { g.fillStyle = i < hits.length ? (hits[i] > 0.75 ? '#ffd23f' : hits[i] > 0.3 ? '#3ddc84' : '#ff4d6d') : '#2b3b62'; g.beginPath(); g.arc(360 - (rounds - 1) * 14 + i * 28, 230, 9, 0, 6.283); g.fill(); }
+        if (st.rel) {
+          const at = st.rel === 'over' ? 2 : c, mid = zone.a + zone.w / 2, d = Math.abs(at - mid) / (zone.w / 2), q = d <= 1 ? 1 - d * 0.75 : Math.max(0, 0.12 - (d - 1) * 0.3);
+          hits.push(q); st.hitT = st.t; st.hitQ = q; st.hitOK = q > 0.3; st.reps = hits.length; flashT = 0.7; flashTxt = st.rel === 'over' ? 'TOO LONG' : q > 0.85 ? 'PERFECT' : q > 0.5 ? 'GOOD' : q > 0.3 ? 'OK' : at < zone.a ? 'TOO EARLY' : 'TOO LATE';
+          st.rel = false; c = 0; r++; if (r >= rounds) { st.over = true; removeEventListener('keydown', down); removeEventListener('keyup', up); } else newZone();
+        }
+      },
+      score: () => hits.reduce((a, b) => a + b, 0) / rounds * 100,
+      raw: () => hits.filter((h) => h > 0.3).length,
+    };
+  },
+  // keep the load balanced with A / D while it drifts (deadlift lockout, farmer's carry)
+  t_balance(def, st) {
+    const dur = def.dur || 8; let t = 0, tilt = 0, v = 0, good = 0, drops = 0, kick = 0, L = false, R = false;
+    const down = (e) => { if (e.code === 'KeyA') L = true; if (e.code === 'KeyD') R = true; }, up = (e) => { if (e.code === 'KeyA') L = false; if (e.code === 'KeyD') R = false; };
+    addEventListener('keydown', down); addEventListener('keyup', up);
+    return {
+      hud: () => Math.max(0, dur - t).toFixed(1) + 's',
+      step(dt, g, foot) {
+        t += dt; foot.textContent = 'Hold A / D to keep the load level — stay in the green';
+        kick -= dt; if (kick <= 0) { kick = U.rand(0.5, 1.1); v += U.rand(-1, 1) * (0.9 + t / dur * 1.2); }
+        v += tilt * 1.6 * dt + ((L ? -1 : 0) + (R ? 1 : 0)) * 3.2 * dt; v *= Math.pow(0.35, dt); tilt += v * dt;
+        if (Math.abs(tilt) > 1) { drops++; tilt = 0; v = 0; st.hitT = st.t; st.hitOK = false; }
+        if (Math.abs(tilt) < 0.35) good += dt; st.tilt = tilt; st.prog = t / dur; st.tt = t;
+        const X0 = 160, W = 400, Y = 120; g.fillStyle = '#1c2740'; g.fillRect(X0, Y, W, 30); g.fillStyle = '#3ddc84'; g.fillRect(X0 + W * 0.325, Y, W * 0.35, 30);
+        g.fillStyle = '#fff'; g.fillRect(X0 + W / 2 + tilt * W / 2 - 4, Y - 10, 8, 50);
+        g.fillStyle = '#fff'; g.font = '700 20px Oswald, Impact'; g.textAlign = 'left'; g.fillText('In control ' + Math.round(good / Math.max(0.1, t) * 100) + '%', 60, 60);
+        if (st.t - st.hitT < 0.6 && !st.hitOK) { g.fillStyle = '#ff4d6d'; g.font = '800 30px Oswald, Impact'; g.textAlign = 'center'; g.fillText('LOST IT — RESET', 360, 100); }
+        if (t >= dur) { st.over = true; removeEventListener('keydown', down); removeEventListener('keyup', up); }
+      },
+      score: () => U.clamp(good / dur * 110 - drops * 12, 0, 100),
+      raw: () => good / dur,
+    };
+  },
+  // press on the beat as markers reach the line (box jumps: SPACE; battle ropes: alternate ↑ / ↓)
+  t_rhythm(def, st) {
+    const n = def.n || 16, keys = def.keys || ['Space'], gap = def.gap || 0.6, notes = []; let hits = 0, perfect = 0, done = 0, flashT = 0, flashTxt = '';
+    for (let i = 0; i < n; i++) notes.push({ at: 0.8 + i * gap * (1 - i / n * 0.25), k: def.alt ? keys[i % keys.length] : keys[0], res: null });
+    return {
+      hud: () => `${Math.min(done + 1, n)}/${n}`,
+      step(dt, g, foot) {
+        foot.textContent = 'Press ' + keys.map((k) => ARCADE.KEYNAME[k]).join(' / ') + ' as each marker hits the line';
+        const LX = 160, sp = 260, now = st.t;
+        g.fillStyle = '#ffd23f'; g.fillRect(LX - 3, 70, 6, 140);
+        for (const nt of notes) {
+          const x = LX + (nt.at - now) * sp; if (!nt.res && now - nt.at > 0.22) { nt.res = 'miss'; done++; st.hitT = st.t; st.hitOK = false; st.reps = done; flashT = 0.4; flashTxt = 'LATE'; }
+          if (nt.res || x > 740) continue;
+          g.fillStyle = nt.k === 'ArrowDown' ? '#1fb6ff' : '#ff9a28'; g.beginPath(); g.arc(x, 140, 20, 0, 6.283); g.fill();
+          g.fillStyle = '#081020'; g.font = '800 18px Oswald, Impact'; g.textAlign = 'center'; g.fillText(ARCADE.KEYNAME[nt.k] === 'SPACE' ? '␣' : ARCADE.KEYNAME[nt.k], x, 147);
+        }
+        const k = st.keys.find((x) => keys.includes(x));
+        if (k) {
+          const nt = notes.filter((q) => !q.res).sort((a, b) => Math.abs(a.at - now) - Math.abs(b.at - now))[0];
+          if (nt && Math.abs(nt.at - now) < 0.3) { const e = Math.abs(nt.at - now), ok = nt.k === k && e < 0.16; nt.res = ok ? 'hit' : 'miss'; done++; if (ok) { hits++; if (e < 0.06) perfect++; } st.hitT = st.t; st.hitOK = ok; st.hitQ = ok ? 1 - e / 0.16 : 0; st.reps = done; st.dir = k; st.lvl = hits; flashT = 0.4; flashTxt = !ok ? (nt.k !== k ? 'WRONG KEY' : 'OFF BEAT') : e < 0.06 ? 'PERFECT' : 'GOOD'; }
+          else { st.hitT = st.t; st.hitOK = false; flashT = 0.3; flashTxt = 'EARLY'; }
+        }
+        if (flashT > 0) { flashT -= dt; g.fillStyle = '#fff'; g.font = '800 30px Oswald, Impact'; g.textAlign = 'center'; g.fillText(flashTxt, 460, 60); }
+        if (done >= n) st.over = true;
+      },
+      score: () => hits / n * 82 + perfect / n * 18,
       raw: () => hits,
     };
   },

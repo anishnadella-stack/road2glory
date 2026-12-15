@@ -69,7 +69,8 @@ const P3D = {
     // painted right after it in DOM order; an in-flow canvas gets absolutely positioned layers in the same parent
     const cs = getComputedStyle(cv), fixed = cs.position === 'fixed', z0 = parseInt(cs.zIndex, 10), filt = cs.filter && cs.filter !== 'none' ? cs.filter : '';
     const style = (z) => `position:${fixed ? 'fixed' : 'absolute'};pointer-events:none;z-index:${z}` + (filt ? `;filter:${filt}` : '');
-    const ov = document.createElement('canvas'); ov.className = 'p3d-layer'; ov.style.cssText = style(fixed && !isNaN(z0) ? z0 : 2); cv.parentNode.insertBefore(ov, cv.nextSibling);
+    const ov = document.createElement('canvas'); ov.className = 'p3d-layer'; ov.style.cssText = style(fixed && !isNaN(z0) ? z0 : 'auto'); cv.parentNode.insertBefore(ov, cv.nextSibling);
+    // in-flow canvas (match field): layers sit at the field's own stacking level (no z-index), so every later UI panel (play call, banner, pause, HUD) covers them
     const R = this.renderer(), scene = new THREE.Scene(), world = new THREE.Group();
     world.matrixAutoUpdate = false; world.matrix.set(1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1); // game (x, y, z-up) -> three (x, z, y); three flips the winding for the mirrored world
     scene.add(world); scene.environment = this.env;
@@ -77,7 +78,7 @@ const P3D = {
     const sun = new THREE.DirectionalLight(0xfff3e0, 1.8); sun.position.set(-30, 60, 25); scene.add(sun);
     const rim = new THREE.DirectionalLight(0xbfd8ff, 0.7); rim.position.set(40, 25, -30); scene.add(rim);
     const cam = new THREE.PerspectiveCamera(40, 1, 0.3, 400);
-    h = { cv, gl: R.domElement, glStyle: style(fixed && !isNaN(z0) ? z0 : 1), ov, og: ov.getContext('2d'), R, scene, world, cam, sun, w: 0, h: 0, fixed, chars: new Map(), ball: null, shown: false, off: 0 };
+    h = { cv, gl: R.domElement, glStyle: style(fixed && !isNaN(z0) ? z0 : 'auto'), ov, og: ov.getContext('2d'), R, scene, world, cam, sun, w: 0, h: 0, fixed, chars: new Map(), ball: null, shown: false, off: 0 };
     this.hosts.set(cv, h); this.ok = true; this.watch(); if (!this.owner) this.attach(h); return h;
   },
   // hand the shared WebGL canvas to host h: placed right under h's overlay, in the same parent and stacking level
@@ -142,6 +143,7 @@ const P3D = {
     h.ov.remove();
   },
   render(S, M) {
+    if (!RN.cv || !RN.cv.isConnected || !RN.cv.parentNode) return null;   // a canvas that has left the page (title play's last tick) has nothing to draw into
     const t0 = performance.now(), h = this.host(RN.cv); this.cur = h; this.attach(h); h.dt = h.lastT ? U.clamp((t0 - h.lastT) / 1000, 0.001, 0.1) : 0.016; h.lastT = t0; this.show(h, true); h.off = 0; this.fit(h); this.camera(h);
     const c = RN.cam, seen = new Set(); let tris = 0, n = 0;
     // triangle budget: full detail only for the NEAR closest players (inside 34 yd); everyone else uses the lighter mesh

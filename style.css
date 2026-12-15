@@ -486,3 +486,4 @@ em.up{color:var(--ok);font-style:normal}em.dn{color:var(--bad);font-style:normal
 @media (max-width:760px){.ls-spot{grid-template-columns:1fr}.rc-grid{grid-template-columns:1fr}}
 .rc-card *{opacity:1}.rc-who b{color:#fff}.rc-who span{display:block;line-height:1.35;letter-spacing:0}.rc-who small{letter-spacing:.02em}
 .rc-row{grid-template-rows:auto 6px;row-gap:4px}.rc-logo{display:flex;align-items:center;justify-content:center}
+.card.weight .ss-row.three{margin-bottom:8px}.card.weight .ss-tile{padding:12px 6px;gap:4px;font-size:14px}.card.weight .ss-tile i{font-size:26px}.card.weight .ss-tile small{font-size:11px;letter-spacing:.04em;color:var(--dim)}

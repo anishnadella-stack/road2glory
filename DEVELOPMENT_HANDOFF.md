@@ -201,6 +201,12 @@ See `data_src/GAMEPLAY_PENALTIES_CELEBRATIONS.md` for the full report (bugs, sta
 - `index.html`
 - `css/style.css`
 
+## v22
+- **Stacking:** layers for an in-flow canvas (match `#field`) have no z-index and come right after the canvas, so later UI siblings (`#presnap`, `#banner`, `#pause`, HUD) paint over them. Never give the 3D layers a z-index above UI panels.
+- **Pre-snap:** `preSnapUser` sets the render-only `u.preV`. A3 and `RN.player` use it in the pre phase, and the gameplay velocity at the snap is unchanged.
+- **P3D.render** returns null for a detached canvas, because the title play can tick once after leaving the page and a throw there used to disable 3D for the session.
+- **Weight room:** `CAREER.LIFTS` holds the 9 lifts. New `ARCADE` types are `t_hold` (charge and release), `t_balance` (A/D tilt control) and `t_rhythm` (beat markers, `alt` for alternating keys); the scenes are clean, tire, deadlift, carry, boxjump and ropes. A lift with `trains: [attr, attr2]` raises that attribute instead of Strength, and `sec` limits the secondary pool. Stick-figure angles: the figure faces right, thighs are positive (forward) and knees negative. Tests: `tests/lift2.py`, `lift3.py` (rewards, optimal hold), `lift4.py` (scene shots).
+
 ## v21 — rendering lifecycle, animation, performance (see data_src/V21_ANIMATION_RENDER_PERF.md)
 - **Scene ownership:** `P3D.host(cv)` gives each 2D canvas (title `#attract`, match `#field`) its own scene, camera, character map, ball and overlay. One shared `THREE.WebGLRenderer` is attached to the drawing host (`P3D.attach`). Do not create renderers per screen: three.js keeps dispose listeners on shared materials and geometry, which retains dead renderers.
 - **Watchdog:** a canvas hidden or detached hides its host at once; after 3 s off-screen (or when detached) `P3D.release(cv)` frees its characters. `ATTRACT.stop()` releases its host.

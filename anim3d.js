@@ -75,7 +75,7 @@ const A3 = {
     const fresh = !ch.sm || ch.smP !== p; if (fresh) { ch.smP = p; ch.sm = { gait: 0, sL: 0, sR: 0, sp: 0, acc: 0, yaw: X.yaw, yr: 0, ph: ((p.num || 0) * 0.137) % 1, crouch: 0, block: 0, catchW: 0, tuck: 0, ov: 0, lieA: 0, lieH: 1, fall: 0, wrap: 0, lean: 0, lat: 0, ovU: [0, 0, 0, 0, 0, 0], ovF: [0, 0, 0, 0, 0, 0], yawOff: 0 }; }
     const sm = ch.sm;
     // ---- motion in the character frame ----
-    const vx = p.vx || 0, vy = p.vy || 0, sp = Math.hypot(vx, vy), vf = vx * X.c + vy * X.s, vl = -vx * X.s + vy * X.c;
+    const pv = S.phase === 'pre' && p.preV ? p.preV : null, vx = pv ? pv[0] : p.vx || 0, vy = pv ? pv[1] : p.vy || 0, sp = Math.hypot(vx, vy), vf = vx * X.c + vy * X.s, vl = -vx * X.s + vy * X.c;
     const acc = (sp - sm.sp) / dt; sm.sp = sp; sm.acc += (U.clamp(acc, -30, 30) - sm.acc) * (1 - Math.exp(-6 * dt));
     let dy = X.yaw - sm.yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI; sm.yaw = X.yaw;
     sm.yr += (U.clamp(dy / dt, -8, 8) - sm.yr) * (1 - Math.exp(-8 * dt));
@@ -86,7 +86,7 @@ const A3 = {
     // ---- state targets ----
     let crouchT = 0.1 + (big ? 0.06 : 0), blockT = 0, catchT = 0, tuckT = 0, leanX = 0;
     if (pre) crouchT = big || p.role === 'DE' ? 0.5 : p.role === 'QB' ? 0.12 : p.role === 'K' || p.role === 'P' ? 0.02 : p.team === 'D' ? 0.42 : 0.34;
-    const threePt = pre && (big || p.role === 'DE');
+    const threePt = pre && (big || p.role === 'DE') && sp < 0.3;   // shuffling pre-snap: up out of the three-point into a two-point base
     if (back) crouchT = Math.max(crouchT, p.role === 'QB' ? 0.12 : 0.34);
     if (lateral && live) crouchT = Math.max(crouchT, big ? 0.38 : 0.28);
     // live snap: everyone in an athletic base; linemen play with their hands up and their pads low

@@ -350,6 +350,8 @@ function preSnapUser(S, dt, u, inp) {
     const lr = (inp.d('KeyD') ? 1 : 0) - (inp.d('KeyA') ? 1 : 0);
     const fb = (inp.d('KeyW') ? 1 : 0) - (inp.d('KeyS') ? 1 : 0);
     const cd = u.camDir || S.camDir; u.y += lr * cd * 2.5 * dt; u.x += fb * cd * 2.0 * dt;
+    // render-only: the pre-snap shuffle drives the walk/shuffle animation (gameplay velocity at the snap is unchanged)
+    u.preV = lr || fb ? [fb * cd * 2.0, lr * cd * 2.5] : null; if (u.preV) u.anim = (u.anim || 0) + Math.hypot(u.preV[0], u.preV[1]) * dt * 2.3;
     u.y = U.clamp(u.y, -PHY.HALFW + 1, PHY.HALFW - 1);
     if (u.x < S.los + 0.35) { S.ev.offside = true; S.preFoul = flag(S, 'nzi', u); S.phase = 'live'; endPlay(S, 'penalty', S.los); return; }
   }

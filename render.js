@@ -114,7 +114,8 @@ const RN = {
     this.last = [S, M];
     const PU = S.setup.pulse; this.pulse = PU ? PU.v : 0;
     this.shake = PU && PU.vsUser && RN.meOf(S) && RN.meOf(S).slot === 'QB' && PU.v > 0.25 ? (PU.v - 0.25) / 0.75 : 0;
-    const g = this.g, W = this.W, H = this.H, c = this.cam;
+    if (this._g0) { this.g = this._g0; this._g0 = null; }
+    let g = this.g; const W = this.W, H = this.H, c = this.cam;
     // sky / stadium
 WEATHER.sky(g, W, H, c.hz, M && M.weather);
     // stands band
@@ -191,7 +192,13 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     ents.push({ k: 'b', o: S.ball, d: (S.ball.x - c.x) * c.dir - 0.05 });
     ents.sort((a, b) => b.d - a.d);
     for (const e of ents) if (e.k === 'p') this.shadow(e.o); else if (e.k === 'b') this.ballShadow(S.ball);
-    for (const e of ents) e.k === 'p' ? this.player(e.o, S) : e.k === 'a' ? this.agent(e.o) : this.drawBall(S.ball, S);
+    // players and the ball: real 3D characters on the WebGL layer (2D figures only for anyone whose meshes are still being built)
+    const use3 = typeof P3D !== 'undefined' && P3D.active();
+    if (use3) {
+      let h = null; try { h = P3D.render(S, M); } catch (err) { P3D.on = false; console.warn('3D players disabled:', err); }
+      for (const e of ents) e.k === 'a' ? this.agent(e.o) : e.k === 'p' && (!h || !P3D.drawn(e.o, S)) ? this.player(e.o, S) : e.k === 'b' && !h ? this.drawBall(S.ball, S) : 0;
+      if (h) { this._g0 = this.g; this.g = g = h.og; P3D.labels(S, h); } // everything after this (icons, weather, HUD) goes on the overlay above the players
+    } else { if (typeof P3D !== 'undefined') P3D.hide(this.cv); for (const e of ents) e.k === 'p' ? this.player(e.o, S) : e.k === 'a' ? this.agent(e.o) : this.drawBall(S.ball, S); }
     // QB receiver icons
     if (RN.meOf(S) && RN.meOf(S).slot === 'QB' && S.kind === 'scrimmage' && !S.thrown && S.play.type === 'pass') {
       QB_KEYS.forEach((slot, i) => {
@@ -207,6 +214,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     }
     WEATHER.grade(g, W, H, c.hz, M && M.weather); WEATHER.precip(g, W, H, M && M.weather, this.lastDt || 0.016, S.wind, c.dir);
     if (!S.replaying) this.hud(S);
+    if (this._g0) { this.g = this._g0; this._g0 = null; }
   },
   drawRoute(p, col) {
     let px = p.x, py = p.y; const g = this.g; g.setLineDash([6, 5]);

@@ -366,11 +366,12 @@ const NFL = {
 
   // ================= HUB =================
   hub(tab) {
+    if (typeof LEAGUE !== 'undefined' && this.C && !LEAGUE.ready(this.C)) LEAGUE.load(this.C).catch(() => { });
     const C = this.C; this.tab = tab || this.tab || 'home';
     if (C.phase !== 'nfl-season') return this.route();
     if (!C.season.styleSet && C.season.gi === 0 && !C.currentMatch) return CAREER.seasonStyle(C, () => this.hub(tab));
     const P = C.player, T = this.team(C), ovr = CAREER.ovr(C), s = C.season;
-    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['team', 'STANDINGS'], ['plan', 'PLAN'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['mates', 'TEAM STATS'], ['money', 'MONEY'], ['staff', 'YOUR TEAM'], ['shop', 'SHOP'], ['legacy', 'LEGACY'], ['save', 'SETTINGS']];
+    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['team', 'STANDINGS'], ['plan', 'PLAN'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['mates', 'TEAM STATS'], ['league', 'LEAGUE STATS'], ['races', 'AWARD RACES'], ['money', 'MONEY'], ['staff', 'YOUR TEAM'], ['shop', 'SHOP'], ['legacy', 'LEGACY'], ['save', 'SETTINGS']];
     UI.render(`<div class="hub">
       <header class="hub-head" style="--tc:${T.c1};--tc2:${T.c2}">
         <div class="pc-port">${APPEAR.portrait(P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)), { c1: T.c1, c2: T.c2, num: P.num, w: P.weight, size: 92 })}</div>
@@ -384,7 +385,8 @@ const NFL = {
     CAREER.showStory(() => { });
   },
   click(e) {
-    const b = e.target.closest('button,[data-act]'); if (!b) return; const C = this.C, d = b.dataset;
+    const b = e.target.closest('button,[data-act],th[data-ls]'); if (!b) return; const C = this.C, d = b.dataset;
+    if (d.ls) return LSTATS.click(b);
     if (d.tab) return this.hub(d.tab);
     if ((d.act === 'nplay' || d.act === 'nsim') && BATTLE.pending(C)) return BATTLE.compete(C, () => d.act === 'nplay' ? this.play(false) : this.sim());
     if (d.act === 'nplay') return this.play(false);
@@ -506,8 +508,11 @@ const NFL = {
     for (const g of C.nfl.weeks[w]) {
       if (g.hs != null) continue;
       if (mine && (g.h === C.pro.team || g.a === C.pro.team)) { g.hs = mine.h; g.as = mine.a; this.bookGame(C, g.h, g.a, g.hs, g.as); continue; }
-      const [hs, as] = this.scoreLine(C.nfl.teams[g.h].r, C.nfl.teams[g.a].r, true); g.hs = hs; g.as = as; this.bookGame(C, g.h, g.a, hs, as);
+      // every other game is simulated play by play into the shared league database (falls back to a score line if it is not loaded yet)
+      const r = typeof LEAGUE !== 'undefined' && LEAGUE.ready(C) ? LEAGUE.sim('N' + g.h, 'N' + g.a) : null;
+      const [hs, as] = r || this.scoreLine(C.nfl.teams[g.h].r, C.nfl.teams[g.a].r, true); g.hs = hs; g.as = as; this.bookGame(C, g.h, g.a, hs, as);
     }
+    if (typeof LEAGUE !== 'undefined') LEAGUE.week(C);
   },
   processWeek(grade, bye) {
     const C = this.C, p = C.plan, L = C.life, lines = [], pr = C.pro;
@@ -554,6 +559,7 @@ const NFL = {
     const sp = played ? Math.round(grade / 26) + (win && grade >= 75 ? 1 : 0) : 0; C.player.sp += sp;
     const oldDepth = pr.depth;
     let note = '';
+    if (typeof LEAGUE !== 'undefined') { LEAGUE.recordUser(C, M, g.o, !!(g.home || g.neutral), g.t === 'po'); if (g.t !== 'reg') LEAGUE.week(C); }
     if (g.t === 'reg') { const h = g.home || g.neutral ? me.abbr : g.o; const mine = g.home || g.neutral ? { h: M.score.us, a: M.score.them } : { h: M.score.them, a: M.score.us }; this.simWeek(C, g.week - 1, mine); }
     const wk = this.processWeek(grade, false);
     BATTLE.week(C, played ? grade : null, C.week.drill);
@@ -654,14 +660,17 @@ const NFL = {
       // Jefferson 1,809 rec yds (2022), Kupp 1,947 (2021), Smith-Njigba WR (2025); DPOY Garrett 23 sacks (2025);
       // MVP Stafford 4,707 yds / 46 TD (2025); OROY McMillan WR (2025), rookie record 1,486 rec yds (Nacua 2023).
       const sc = this.awardScore(C, st, gs), rook = pr.exp === 0, g = (avg - 80) * 0.006, noise = () => U.rand(0.94, 1.06);
+      // the major awards come from the league database's final award races (same numbers as the leaderboards)
+      const LW = typeof LEAGUE !== 'undefined' && LEAGUE.ready(C) ? LEAGUE.finalize(C) : null;
+      if (LW) for (const w of LW) if (w.me && ['mvp', 'opoy', 'dpoy', 'oroy', 'droy', 'cpoy'].includes(w.id)) { A.push(`${y} AP ${w.award.replace('NFL Most Valuable Player', 'Most Valuable Player')}`); if (w.id === 'mvp') pr.mvps++; }
       if (sc.v * noise() + g >= 0.62 || (sc.v >= 0.55 && C.life.brand >= 65)) { A.push(`${y} Pro Bowl`); pr.probowls++; }
       if (sc.v * noise() + g >= 0.86) { A.push(`${y} First-Team All-Pro`); pr.allpro1++; } else if (sc.v * noise() + g >= 0.74) { A.push(`${y} Second-Team All-Pro`); pr.allpro2++; }
-      const mvp = pos === 'QB' ? sc.v + (s.w - 11) * 0.03 >= 1.0 * noise() : sc.v >= 1.3 && s.w >= 12 && U.chance(0.35);
+      const mvp = LW ? false : pos === 'QB' ? sc.v + (s.w - 11) * 0.03 >= 1.0 * noise() : sc.v >= 1.3 && s.w >= 12 && U.chance(0.35);
       if (mvp) { A.push(`${y} AP Most Valuable Player`); pr.mvps++; }
-      if (!defense && sc.v * noise() + g >= 0.97 && !(mvp && pos === 'QB' && U.chance(0.5))) A.push(`${y} AP Offensive Player of the Year`);
-      if (defense && sc.v * noise() + g >= 0.97) A.push(`${y} AP Defensive Player of the Year`);
+      if (!LW && !defense && sc.v * noise() + g >= 0.97 && !(mvp && pos === 'QB' && U.chance(0.5))) A.push(`${y} AP Offensive Player of the Year`);
+      if (!LW && defense && sc.v * noise() + g >= 0.97) A.push(`${y} AP Defensive Player of the Year`);
       // the rookie bar is lower: ~1,100 yds receiving/rushing or ~3,500 & 25 TD passing usually wins it
-      if (rook && sc.v * noise() + g >= 0.6) A.push(`${y} AP ${defense ? 'Defensive' : 'Offensive'} Rookie of the Year`);
+      if (!LW && rook && sc.v * noise() + g >= 0.6) A.push(`${y} AP ${defense ? 'Defensive' : 'Offensive'} Rookie of the Year`);
     }
     if (pr.perks.found && C.life.brand >= 55) { A.push(`${y} Walter Payton Man of the Year nominee (${this.team(C).name})`); if (U.chance(0.12)) A.push(`${y} Walter Payton NFL Man of the Year`); }
     pr.awards.push(...A); s.newAwards = A;

@@ -4,7 +4,7 @@
 //  Replays re-draw the actual recorded player/ball states — not a re-simulation.
 // =====================================================================
 const PREFS = {
-  d: { autoReplay: true, announcer: true, camera: 'standard', hud: 'full', vol: 0.7 },
+  d: { autoReplay: true, announcer: true, camera: 'standard', hud: 'full', vol: 0.7, models: 'auto' },
   load() { try { Object.assign(this.d, JSON.parse(localStorage.getItem('rtg_prefs') || '{}')); } catch (e) { } },
   set(k, v) { this.d[k] = v; try { localStorage.setItem('rtg_prefs', JSON.stringify(this.d)); } catch (e) { } },
 };

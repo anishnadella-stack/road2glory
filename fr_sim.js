@@ -41,11 +41,11 @@ const FRSIM = {
     const ts = O.ts, dts = Dd.ts;
     if (ev.type === 'pass') {
       A(ev.qb, 'att', 1); if (ev.tgt) A(ev.tgt, 'tgt', 1);
-      if (ev.cmp) { A(ev.qb, 'cmp', 1); A(ev.qb, 'pyd', ev.yds); A(ev.tgt, 'rec', 1); A(ev.tgt, 'recyd', ev.yds); M(ev.tgt, 'recLng', ev.yds); if (ev.td) { A(ev.qb, 'ptd', 1); A(ev.tgt, 'rectd', 1); } ts.pyds += ev.yds; ts.yds += ev.yds; }
+      if (ev.cmp) { A(ev.qb, 'cmp', 1); A(ev.qb, 'pyd', ev.yds); A(ev.tgt, 'rec', 1); A(ev.tgt, 'recyd', ev.yds); M(ev.tgt, 'recLng', ev.yds); if (ev.yac) A(ev.tgt, 'yac', ev.yac); if (ev.yds >= 20) A(ev.tgt, 'big', 1); if (ev.td) { A(ev.qb, 'ptd', 1); A(ev.tgt, 'rectd', 1); } ts.pyds += ev.yds; ts.yds += ev.yds; }
       if (ev.int) { A(ev.qb, 'int', 1); A(ev.intBy, 'dint', 1); if (ev.intTD) A(ev.intBy, 'dtd', 1); ts.to++; }
       if (ev.pd) A(ev.pd, 'pd', 1);
     } else if (ev.type === 'sack') {
-      A(ev.qb, 'sacked', 1); A(ev.sackBy, 'sck', 1); A(ev.sackBy, 'tkl', 1); A(ev.sackBy, 'tfl', 1); ts.yds += ev.yds; dts.sacks++;
+      A(ev.qb, 'sacked', 1); A(ev.sackBy, 'sck', 1); A(ev.sackBy, 'prs', 1); A(ev.sackBy, 'tkl', 1); A(ev.sackBy, 'tfl', 1); ts.yds += ev.yds; dts.sacks++;
     } else if (ev.type === 'run') {
       A(ev.rusher, 'car', 1); A(ev.rusher, 'ryd', ev.yds); M(ev.rusher, 'rLng', ev.yds); if (ev.td) A(ev.rusher, 'rtd', 1); ts.ryds += ev.yds; ts.yds += ev.yds;
       if (ev.yds < 0 && ev.tkl) A(ev.tkl, 'tfl', 1);
@@ -59,7 +59,8 @@ const FRSIM = {
   kickoff(G, K) {
     const R = this.other(G, K), nfl = G.nfl; G.poss = R; G.kickoffBy = K;
     const kr = this.pick(R, 'WR', [0, 0, 0, 1]) || this.pick(R, 'HB', [0, 1]);
-    if (Math.random() < (nfl ? 0.62 : 0.55)) { this.setBall(G, nfl ? 35 : 25); this.say(G, `${K.t.abbr} kickoff · touchback`); return; }
+    const kk = this.pick(K, 'K'); FR.addStat(kk, 'ko', 1, G.post);
+    if (Math.random() < (nfl ? 0.62 : 0.55)) { FR.addStat(kk, 'ktb', 1, G.post); this.setBall(G, nfl ? 35 : 25); this.say(G, `${K.t.abbr} kickoff · touchback`); return; }
     let y = Math.round(U.clamp(22 + FR.gauss() * 6, 8, 45)); let td = false;
     if (Math.random() < 0.006) { y = 100; td = true; } else if (Math.random() < 0.03) y += U.randi(15, 40);
     if (kr) { FR.addStat(kr, 'krt', 1, G.post); FR.addStat(kr, 'kryd', td ? 100 : y, G.post); R.used.add(kr.id); }
@@ -89,7 +90,9 @@ const FRSIM = {
   punt(G, S) {
     const p = this.pick(S, 'P'), pr = p ? p.ovr : 70, net = Math.round(U.clamp(40 + (pr - 75) * 0.25 + FR.gauss() * 6, 22, 62)), gross = net + U.randi(2, 9);
     FR.addStat(p, 'punts', 1, G.post); FR.addStat(p, 'puntyd', gross, G.post); G.clock -= 7;
-    let spot = G.ballOn + net; let tb = false; if (spot >= 100) { spot = 80; tb = true; }
+    let spot = G.ballOn + net; let tb = false; if (spot >= 100) { spot = 80; tb = true; FR.addStat(p, 'ptb', 1, G.post); }
+    FR.addStat(p, 'puntnet', tb ? Math.max(0, 80 - G.ballOn) : net, G.post);
+    if (!tb && gross - net > 1) { const R = this.other(G, S), pr2 = this.pick(R, 'WR', [0, 0, 1, 1]) || this.pick(R, 'CB', [0, 0, 1]); if (pr2) { FR.addStat(pr2, 'prt', 1, G.post); FR.addStat(pr2, 'pryd', gross - net, G.post); R.used.add(pr2.id); } }
     this.say(G, `${FR.short(p)} punts ${gross} yds${tb ? ' · touchback' : ''}`); this.endDrive(G, 'Punt');
     this.turnover(G, spot);
   },
@@ -153,6 +156,8 @@ const FRSIM = {
         return this.afterSnap(G, yds, false);
       }
       // target and depth
+      // pressure that did not become a sack: a hurry credited to a pass rusher
+      if (Math.random() < U.clamp(0.17 + (Du.dl - Ou.ol) * 0.004, 0.06, 0.32)) { const hr = this.pick(D, this.grp(D, { DE: 0.55, DT: 0.25, LB: 0.2 }), [1, 0.8, 0.3]); if (hr) { FR.addStat(hr, 'prs', 1, G.post); D.used.add(hr.id); } }
       const tpos = this.grp(S, { WR: 0.62 + (S.t.scheme[0] === 'Air Raid' ? 0.08 : 0), TE: 0.2, HB: 0.18 });
       const tgt = tpos === 'WR' ? this.pick(S, 'WR', [1.3, 1, 0.68, 0.18, 0.08]) : tpos === 'TE' ? this.pick(S, 'TE', [1, 0.25]) : this.pick(S, 'HB', [1, 0.35]);
       S.used.add(tgt && tgt.id);
@@ -176,7 +181,7 @@ const FRSIM = {
         const yac = Math.max(0, Math.round((G.nfl ? 0 : 0.8) + (depth === 'short' ? 3.6 : depth === 'mid' ? 3 : 4) + FR.gauss() * 3.2 + (tr - cov) * 0.05)) + (Math.random() < 0.03 ? U.randi(10, 50) : 0);
         let yds = Math.min(room, air + yac); const td = G.ballOn + yds >= 100;
         const tk = td ? null : this.defender(D, depth === 'short' ? 'short' : 'deep'), ast = !td && Math.random() < 0.22 ? this.defender(D, 'short') : null;
-        const ev = { type: 'pass', qb, tgt, cmp: true, yds, td, tkl: tk, ast: ast !== tk ? ast : null };
+        const ev = { type: 'pass', qb, tgt, cmp: true, yds, td, yac: Math.max(0, yds - air), tkl: tk, ast: ast !== tk ? ast : null };
         if (!td && Math.random() < 0.007) { ev.fum = true; ev.fumBy = tgt; ev.ffBy = tk; ev.lost = Math.random() < 0.55; ev.frBy = ev.lost ? this.defender(D, 'short') : null; }
         this.credit(G, S, D, ev); G.clock -= U.randi(18, 34) * (G.nfl ? 1 : 0.8);
         this.say(G, `${FR.short(qb)} to ${FR.short(tgt)} for ${yds}${td ? ' · TOUCHDOWN' : ''}${ev.fum ? ' · FUMBLE' + (ev.lost ? ' lost' : '') : ''}`, td || yds >= 30);

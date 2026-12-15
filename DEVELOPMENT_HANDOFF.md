@@ -2,6 +2,47 @@
 
 This file records the state of the master franchise/career redevelopment prompt: what works now, what is partly done, what is missing, and what the next session should build first. Every item marked **Done** was exercised by an automated browser or Node test (see "Testing").
 
+## v20 (Dec 14, 2026): Blender-built player models
+Full report, diagnosis, reference log: `data_src/V20_PLAYER_MODEL_BLENDER.md`.
+- **Players come from one Blender template.** Every player is the MakeHuman CC0 base mesh plus equipment, built and rigged in Blender (bpy 4.5 LTS) by `tools/blender/*.py`.
+  - Exported to `js/assets/player.glb`, `player_lod1.glb`, `player.json` and `eye.png`.
+  - Rebuild with `/opt/bl/bin/python tools/blender/export.py`. Install Blender's Python module with `python3.11 -m venv /opt/bl && /opt/bl/bin/pip install bpy==4.5.*`.
+  - The MakeHuman data comes from `git clone https://github.com/makehumancommunity/makehuman` (path in `tools/blender/mh.py`).
+- **Runtime:** `js/playermodel.js` (PM) instances the template per player (skeleton, morphs, colours, uniform textures). `js/vendor/GLTFLoader.js` loads it.
+  - `player3d.js` keeps the pose system and the governor.
+  - `js/char3d.js` and `js/meshworker.js` (the v19 SDF models) are removed.
+- **Jersey texture layout:**
+  - Torso u 0..1: front centre .25, back .75. v 0..0.68.
+  - Trim band v .684..0.712.
+  - Sleeves v .71..0.99 (left u .02..48, right .52..98).
+  - Canvas textures use `flipY = false` (glTF UVs).
+- **Template changes:** if you change the template in Blender, re-export. The game reads joints, joint offsets and morph names from `player.json`.
+- **GitHub Pages:** `player.glb` is uploaded as `player.glb.0` / `.1` parts (the loader joins them).
+- **Tests:** `tests/shots.py PORT PREFIX` (before/after camera set), `tests/live.py`, `tests/ol3d.py` (played match with 3D on).
+
+## v19 (Dec 14, 2026): league celebrations, League Statistics Center, award races, 3D players
+Full report: `data_src/V19_LEAGUE_STATS_AWARDS_PLAYER_MODELS.md`.
+- **New files:**
+  - `js/league.js`: the season database for career mode. Leaderboards, races and season-end awards all read it.
+  - `js/statsui.js`: LEAGUE STATS and AWARD RACES tabs (`LSTATS`).
+  - `js/char3d.js`: procedural signed-distance meshes, 20-bone rig, level of detail, worker and IndexedDB mesh cache.
+  - `js/meshworker.js`: builds meshes off the main thread.
+  - `js/player3d.js`: three.js renderer, materials, posing, quality governor.
+  - `js/vendor/three.min.js` (r149, MIT) and `THREE_LICENSE.txt`.
+- **Changed files:**
+  - `celebrate.js`: `CELEB.LIB` per league. The controller rejects celebrations outside the league's library.
+  - `match.js`: menu built from the library.
+  - `fr_sim.js`: added yards after catch, pressures, kickoffs, punt net and punt returns.
+  - `nfl.js` / `college.js`: new tabs, games recorded into the database, sims through `LEAGUE.sim`, awards from `LEAGUE.finalize`.
+  - `render.js`: 3D layer, with 2D figures as the fallback.
+  - `career.js` / `replay.js`: "Player models" setting.
+  - `css/style.css`: v19 block.
+- **Rule:** nothing may keep its own copy of season stats. Query `LEAGUE` (`players`, `teams`, `race`, `line`).
+- **Mesh cache:** bump `CHAR3D.VERSION` whenever a mesh field changes, or old IndexedDB meshes will be served.
+- **Tests:**
+  - New: `tests/celebtest.js` (55 checks), `lgtest.js`, `lsui.py`, `lsui_season.py`, `gov.py`, `lineup.py` (3D lineup and close-ups), `meas.py`.
+  - Regression: `run19.sh`.
+
 ## v18 (Dec 14, 2026): celebrations, animation states, rule-book penalties
 See `data_src/GAMEPLAY_PENALTIES_CELEBRATIONS.md` for the full report (bugs, states, catalog, rates, NFL/NCAA/NFHS rules, enforcement, AI, tests, limitations).
 

@@ -77,9 +77,38 @@ const ANIM = {
 // =====================================================================================
 const CELEB = {
   JOG: 7.2, // yd/s teammates sprint over to the scorer
+  // celebration libraries per league. cat: individual / signature / team / group. pen = flag chance at college level
+  // (scaled by league in match.celebrate). The Heisman pose exists only where the Heisman exists: college and high school.
+  LIB: {
+    college: [
+      { id: 'ref', n: 'Hand it to the ref', d: 'Act like you\'ve been there', cat: 'individual', pen: 0, fx: { coachTrust: 1 } },
+      { id: 'point', n: 'Point to the student section', d: 'Brand +1', cat: 'individual', pen: 0, fx: { brand: 1 } },
+      { id: 'team', n: 'Team celebration', d: 'Chemistry +2', cat: 'team', pen: 0, fx: { chem: 2 } },
+      { id: 'sign', n: 'Throw up the school sign', d: 'Brand +2', cat: 'signature', pen: 0.05, fx: { brand: 2 } },
+      { id: 'dance', n: 'Signature dance', d: 'Brand +2 · flag risk', cat: 'signature', pen: 0.2, fx: { brand: 2 } },
+      { id: 'pose', n: 'Heisman pose', d: 'Brand +3 · bigger flag risk', cat: 'signature', pen: 0.32, fx: { brand: 3 } },
+    ],
+    nfl: [
+      { id: 'ref', n: 'Hand it to the ref', d: 'Act like you\'ve been there', cat: 'individual', pen: 0, fx: { coachTrust: 1 } },
+      { id: 'spike', n: 'Spike it', d: 'Brand +1', cat: 'individual', pen: 0, fx: { brand: 1 } },
+      { id: 'flex', n: 'Flex for the cameras', d: 'Brand +2', cat: 'individual', pen: 0.02, fx: { brand: 2 } },
+      { id: 'salute', n: 'Salute the crowd', d: 'Brand +1', cat: 'individual', pen: 0, fx: { brand: 1 } },
+      { id: 'dance', n: 'Signature dance', d: 'Brand +2', cat: 'signature', pen: 0.06, fx: { brand: 2 } },
+      { id: 'bow', n: 'Take a bow', d: 'Brand +2', cat: 'signature', pen: 0.04, fx: { brand: 2 } },
+      { id: 'team', n: 'Team celebration', d: 'Chemistry +2', cat: 'team', pen: 0, fx: { chem: 2 } },
+      { id: 'group', n: 'Group celebration', d: 'Chemistry +3 · choreographed', cat: 'group', pen: 0, fx: { chem: 3 } },
+    ],
+  },
+  libFor(level) { return level === 'nfl' ? this.LIB.nfl : this.LIB.college; }, // high school uses the college library
+  allowed(level, id) { return this.libFor(level).some((c) => c.id === id); },
+  SOLO: { pose: [0.35, 1.25, 0.3], point: [0.25, 1.0, 0.25], sign: [0.25, 1.1, 0.25], flex: [0.3, 1.2, 0.3], salute: [0.3, 1.0, 0.3], bow: [0.4, 1.0, 0.35], spike: [0.2, 0.7, 0.25] },
   // start a celebration for scorer u; returns a controller whose step(dt) returns true when everything is complete
-  start(S, u, kind) {
-    const ctl = { S, u, kind, phase: 'settle', t: 0, mates: [], log: [], done: false, pending: kind };
+  start(S, u, kind, level) {
+    level = level || (S.setup && S.setup.level) || 'college';
+    const ctl = { S, u, kind, phase: 'settle', t: 0, mates: [], log: [], done: false, pending: kind, level };
+    if (!CELEB.allowed(level, kind)) { // not part of this league's library (e.g. the Heisman pose in the NFL): refused, not just hidden
+      ctl.rejected = kind; ctl.kind = ctl.pending = 'ref'; ctl.log.push('rejected ' + kind + ' (' + level + ')');
+    }
     ctl.log.push('play over · scorer state ' + ANIM.state(u) + (u.down ? ' (' + (u.pose || 'side') + ')' : ''));
     u.celeb = null; u.celebK = 0;
     if (u.down) { if (!ANIM.set(u, 'getup')) { u.ast = 'grounded'; ANIM.set(u, 'getup'); } u.gu = 0; ctl.phase = 'recover'; ctl.recT = ANIM.recT(u); }
@@ -151,7 +180,7 @@ const CELEB = {
       case 'stabilize': { // standing, feet set; the queued celebration may start now
         if (ANIM.state(u) === 'stand' && !u.down && u.z <= 0.01 && ctl.t >= 0.12) {
           const k = ctl.pending; ctl.pending = null; ctl.kind = k;
-          if (k === 'team') { ANIM.set(u, 'teamCeleb'); CELEB.beginTeam(ctl); ctl.phase = 'gather'; }
+          if (k === 'team' || k === 'group') { ANIM.set(u, 'teamCeleb'); CELEB.beginTeam(ctl); ctl.phase = 'gather'; }
           else { ANIM.set(u, 'celebrate'); ctl.phase = 'perform'; u.celeb = k === 'pose' ? 'heisman' : k; }
           ctl.t = 0; ctl.log.push('celebration ' + k + ' starts');
         }
@@ -159,9 +188,10 @@ const CELEB = {
       }
       case 'perform': { // Heisman pose / dance / hand the ball to the official
         const k = ctl.kind;
-        if (k === 'pose') { // blend in, hold the pose, blend out
-          const inT = 0.35, hold = 1.25, outT = 0.3; u.celebK = ctl.t < inT ? ctl.t / inT : ctl.t < inT + hold ? 1 : Math.max(0, 1 - (ctl.t - inT - hold) / outT);
-          const cd = (typeof RN !== 'undefined' && RN.cam && RN.cam.dir) || 1; u.face = [0, cd]; // side-on to the camera so the stiff arm reads
+        if (CELEB.SOLO[k]) { // posed celebrations: blend in, hold, blend out
+          const [inT, hold, outT] = CELEB.SOLO[k]; u.celebK = ctl.t < inT ? ctl.t / inT : ctl.t < inT + hold ? 1 : Math.max(0, 1 - (ctl.t - inT - hold) / outT);
+          if (k === 'pose') { const cd = (typeof RN !== 'undefined' && RN.cam && RN.cam.dir) || 1; u.face = [0, cd]; } // side-on to the camera so the stiff arm reads
+          if (k === 'spike' && ctl.t < inT) { const b = ctl.S.ball; b.st = 'dead'; b.holder = null; b.x = u.x + u.face[0] * 0.5; b.y = u.y + u.face[1] * 0.5; b.z = Math.max(0.1, 1.2 - ctl.t / inT * 1.1); }
           if (ctl.t >= inT + hold + outT) CELEB.finishSolo(ctl);
         } else if (k === 'dance') { u.z = Math.abs(Math.sin(ctl.t * 9)) * 0.32; u.face = [Math.cos(ctl.t * 6), Math.sin(ctl.t * 6)]; if (ctl.t >= 1.75 && u.z < 0.05) CELEB.finishSolo(ctl); }
         else { // ref: flip the ball to the official
@@ -176,16 +206,17 @@ const CELEB = {
         if (all || ctl.t >= ctl.gatherMax) {
           for (const m of ctl.mates) if (!m.arrived) { if (m.p.down) { m.p.down = false; m.p.gu = null; } m.st = 'wait'; m.p.vx = m.p.vy = 0; ANIM.set(m.p, 'stand'); }
           ctl.phase = 'party'; ctl.t = 0; ctl.log.push('gathered ' + ctl.mates.filter((m) => m.arrived).length + '/' + ctl.mates.length);
-          for (const m of ctl.mates) { ANIM.set(m.p, 'teamCeleb'); m.p.celeb = 'team'; }
-          u.celeb = 'team';
+          const g = ctl.kind === 'group'; // group: the choreographed NFL version (everyone takes a bow together, no jumping)
+          for (const m of ctl.mates) { ANIM.set(m.p, 'teamCeleb'); m.p.celeb = g ? 'bow' : 'team'; m.p.celebK = 0; }
+          u.celeb = g ? 'bow' : 'team'; u.celebK = 0;
         }
         break;
       }
       case 'party': { // everybody jumps; two bounce cycles
-        const ph = ctl.t * 8;
-        u.z = Math.max(0, Math.sin(ph)) * 0.42;
-        for (const m of ctl.mates) m.p.z = Math.max(0, Math.sin(ph + m.ph)) * 0.38;
-        if (ph >= Math.PI * 4) { // two full cycles, everyone lands
+        const ph = ctl.t * 8, g = ctl.kind === 'group';
+        if (g) { const k = U.clamp(Math.min(ctl.t / 0.4, (1.9 - ctl.t) / 0.35), 0, 1); u.celebK = k; for (const m of ctl.mates) m.p.celebK = U.clamp(k * 1.15 - m.ph * 0.02, 0, 1); }
+        else { u.z = Math.max(0, Math.sin(ph)) * 0.42; for (const m of ctl.mates) m.p.z = Math.max(0, Math.sin(ph + m.ph)) * 0.38; }
+        if (g ? ctl.t >= 1.9 : ph >= Math.PI * 4) { // two full cycles, everyone lands
           u.z = 0; for (const m of ctl.mates) m.p.z = 0;
           ctl.phase = 'return'; ctl.t = 0; u.celeb = null;
           const home = { x: U.clamp(u.x > 50 ? u.x - 12 : u.x + 12, 0, 100), y: u.y * 0.4 };

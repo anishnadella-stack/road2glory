@@ -450,6 +450,7 @@ const CAREER = {
       <p>Instant replays after big plays</p><div class="row">${pb('autoReplay', true, 'On')}${pb('autoReplay', false, 'Off')}</div>
       <p>PA announcer / referee mic (browser speech)</p><div class="row">${pb('announcer', true, 'On')}${pb('announcer', false, 'Off')}</div>
       <p>HUD</p><div class="row">${pb('hud', 'full', 'Full')}${pb('hud', 'minimal', 'Minimal')}</div>
+      <p>Player models${typeof P3D !== 'undefined' && P3D.supported() ? (P3D.soft ? ' · <span class="dim">software graphics detected (Auto uses 2D)</span>' : '') : ' · <span class="dim">3D needs WebGL (using 2D)</span>'}</p><div class="row">${pb('models', 'auto', 'Auto')}${pb('models', 'high', 'High (3D)')}${pb('models', 'performance', 'Performance (3D)')}${pb('models', '2d', 'Classic 2D')}</div>
       <p>Volume ${Math.round(AUDIO.vol * 100)}%${AUDIO.on ? '' : ' (muted — M)'}</p><div class="row"><button class="btn sm ghost" data-pref="vol:${Math.max(0, AUDIO.vol - 0.1).toFixed(2)}">−</button><button class="btn sm ghost" data-pref="vol:${Math.min(1, AUDIO.vol + 0.1).toFixed(2)}">+</button><button class="btn sm ghost" data-pref="mute:1">${AUDIO.on ? 'Mute' : 'Unmute'}</button></div></div></div>`;
   },
   statLine(pos, s) {

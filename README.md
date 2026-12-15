@@ -1,7 +1,9 @@
-# Road to Glory: Gridiron — v18
+# Road to Glory: Gridiron — v20
 
 A College Football 26–style Road to Glory career game that runs locally in your browser.
 Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → recruiting → Early Signing Day → graduation → freshman move-in.
+**v20:** player models rebuilt in Blender: anatomically modelled athlete (MakeHuman CC0 base mesh), real shoulder pads under a fitted jersey, clean sleeves and collar, helmet with facemasks, position body types, shared by every player.
+**v19:** real 3D players (procedural meshes, 20-bone rig, position physiques, faces, hair, full equipment; Settings → Player models), a League Statistics Center and live award races (NFL + college) built on one shared season database, and league-specific celebrations (the Heisman pose is college/HS only).
 Stage 2: college career — depth chart & coach trust, 12-game schedule, conference title game, 12-team CFP or bowls, AP poll, Heisman watch, awards, NIL, redshirt, transfer portal, and declaring for the NFL Draft (Stage 3 loads that save).
 
 ## What's new in v18

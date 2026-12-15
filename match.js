@@ -625,24 +625,20 @@ const MATCH = {
     this.raf = requestAnimationFrame(loop);
   },
   // ---------- touchdown celebrations ----------
-  CELEBS: [
-    { id: 'ref', key: '1', n: 'Hand it to the ref', d: 'Act like you\'ve been there', pen: 0 },
-    { id: 'team', key: '2', n: 'Team celebration', d: 'Chemistry +2', pen: 0 },
-    { id: 'dance', key: '3', n: 'Signature dance', d: 'Brand +2 · flag risk', pen: 0.2 },
-    { id: 'pose', key: '4', n: 'Heisman pose / bow', d: 'Brand +3 · bigger flag risk', pen: 0.32 },
-  ],
+  // the menu comes from the league's library (CELEB.LIB); keys 1..n in order
+  celebsFor(level) { return CELEB.libFor(level).map((c, i) => Object.assign({ key: String(i + 1) }, c)); },
   celebrate(done) {
-    const S = this.S, M = this.M, C = this.C, u = S.user, el = document.getElementById('presnap');
+    const S = this.S, M = this.M, C = this.C, u = S.user, el = document.getElementById('presnap'), LIBC = this.celebsFor(M.level);
     // stop any leftover celebration from the previous play before starting a new one
     if (this._celeb && !this._celeb.done) CELEB.reset(this._celeb);
-    el.innerHTML = `<div class="celeb"><b>CELEBRATE</b>${this.CELEBS.map((c) => `<button class="pcard" data-cel="${c.id}"><i>${c.key}</i><b>${c.n}</b><span>${c.d}</span></button>`).join('')}</div>`;
+    el.innerHTML = `<div class="celeb"><b>CELEBRATE</b>${LIBC.map((c) => `<button class="pcard" data-cel="${c.id}"><i>${c.key}</i><b>${c.n}</b><span>${c.cat} · ${c.d}</span></button>`).join('')}</div>`;
     el.classList.remove('hidden'); IN.flush(); let picked = null, ctl = null, wait = 0, last = performance.now();
     // the scorer's physical state is handled first (get up / slow down); the pick is queued until he is standing
-    const pick = (id) => { if (picked) return; picked = this.CELEBS.find((c) => c.id === id) || this.CELEBS[0]; el.classList.add('hidden'); el.onclick = null; ctl = this._celeb = CELEB.start(S, u, picked.id); };
+    const pick = (id) => { if (picked) return; picked = LIBC.find((c) => c.id === id) || LIBC[0]; el.classList.add('hidden'); el.onclick = null; ctl = this._celeb = CELEB.start(S, u, picked.id, M.level); };
     el.onclick = (e) => { const b = e.target.closest('[data-cel]'); if (b) pick(b.dataset.cel); };
     const finish = () => {
       const k = picked.id;
-      if (k === 'team') FX.chem(C, 2); if (k === 'dance') FX.life(C, 'brand', 2); if (k === 'pose') FX.life(C, 'brand', 3); if (k === 'ref') FX.life(C, 'coachTrust', 1);
+      const fx = picked.fx || {}; if (fx.chem) FX.chem(C, fx.chem); if (fx.brand) FX.life(C, 'brand', fx.brand); if (fx.coachTrust) FX.life(C, 'coachTrust', fx.coachTrust);
       // celebration fouls: NCAA/NFHS flag far more celebrations than the NFL
       const pen = picked.pen * (M.level === 'nfl' ? 0.5 : M.level === 'hs' ? 1.2 : 1);
       if (pen && U.chance(pen)) { M.koAdj = { team: 'us', yds: -15 }; FX.life(C, 'coachTrust', -3); this.log('🚩 Unsportsmanlike conduct (celebration) · 15 yards on the kickoff'); UI.toast('🚩 FLAG: excessive celebration — 15 yards on the kickoff'); }
@@ -650,7 +646,7 @@ const MATCH = {
     };
     const loop = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000); last = now; wait += dt;
-      for (const c of this.CELEBS) if (IN.p('Digit' + c.key)) pick(c.id);
+      for (const c of LIBC) if (IN.p('Digit' + c.key)) pick(c.id);
       IN.flush();
       if (!picked && wait > 6) pick('ref');
       if (ctl && CELEB.step(ctl, dt)) { this._celebLog = ctl.log; return finish(); }

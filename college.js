@@ -134,10 +134,13 @@ const COLLEGE = {
       left.sort(() => Math.random() - 0.5); while (left.length >= 2) pairs.push([left.pop(), left.pop(), false]);
     } else { const arr = ids.sort(() => Math.random() - 0.5); while (arr.length >= 2) pairs.push([arr.pop(), arr.pop(), false]); }
     for (const [a, b, cg] of pairs) {
-      const aw = U.chance(this.winP(L[a].r, L[b].r, U.chance(0.5)));
+      // played out play by play in the shared league database when it is loaded
+      const home = U.chance(0.5), r = typeof LEAGUE !== 'undefined' && LEAGUE.ready(C) ? LEAGUE.sim('C' + (home ? a : b), 'C' + (home ? b : a)) : null;
+      const aw = r ? (home ? r[0] > r[1] : r[1] > r[0]) : U.chance(this.winP(L[a].r, L[b].r, U.chance(0.5)));
       const W = aw ? L[a] : L[b], Lo = aw ? L[b] : L[a]; W.w++; Lo.l++;
       if (cg && COLLEGE_BY[a].conf === COLLEGE_BY[b].conf) { W.cw++; Lo.cl++; }
     }
+    if (typeof LEAGUE !== 'undefined') LEAGUE.week(C);
   },
 
   // ---------------- story scenes ----------------
@@ -162,12 +165,13 @@ const COLLEGE = {
   // ---------------- hub ----------------
   route() { const C = this.C; if (C.phase === 'col-offseason') return this.review(); if (C.phase === 'stage3-pending') return this.stage3(); this.hub(); },
   hub(tab) {
+    if (typeof LEAGUE !== 'undefined' && this.C && !LEAGUE.ready(this.C)) LEAGUE.load(this.C).catch(() => { });
     const C = this.C; this.tab = tab || this.tab || 'home'; NIL.ensure(C);
     if (C.phase === 'col-offseason') return this.review();
     if (C.phase === 'stage3-pending') return this.stage3();
     if (C.phase === 'col-season' && !C.season.styleSet && C.season.gi === 0 && !C.currentMatch) return CAREER.seasonStyle(C, () => this.hub(tab));
     const P = C.player, me = this.team(C), ovr = CAREER.ovr(C), rk = this.rank(C, me.abbr);
-    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['team', 'TEAM & POLL'], ['plan', 'PLAN'], ['nil', 'NIL & MONEY'], ['staff', 'YOUR TEAM'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['mates', 'TEAM STATS'], ['awards', 'AWARDS & DRAFT'], ['save', 'SETTINGS']];
+    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['team', 'TEAM & POLL'], ['plan', 'PLAN'], ['nil', 'NIL & MONEY'], ['staff', 'YOUR TEAM'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['mates', 'TEAM STATS'], ['league', 'LEAGUE STATS'], ['races', 'AWARD RACES'], ['awards', 'AWARDS & DRAFT'], ['save', 'SETTINGS']];
     UI.render(`<div class="hub">
       <header class="hub-head" style="--tc:${me.c1};--tc2:${me.c2}">
         <div class="pc-port">${APPEAR.portrait(P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)), { c1: me.c1, c2: me.c2, num: P.num, w: P.weight, size: 92 })}</div>
@@ -182,7 +186,8 @@ const COLLEGE = {
   },
   money(v) { v = v || 0; return v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : v >= 1000 ? '$' + Math.round(v / 1000) + 'K' : '$' + v; },
   click(e) {
-    const b = e.target.closest('button,[data-act]'); if (!b) return; const C = this.C, d = b.dataset;
+    const b = e.target.closest('button,[data-act],th[data-ls]'); if (!b) return; const C = this.C, d = b.dataset;
+    if (d.ls) return LSTATS.click(b);
     if (d.tab) return this.hub(d.tab);
     if ((d.act === 'cplay' || d.act === 'csim') && BATTLE.pending(C)) return BATTLE.compete(C, () => d.act === 'cplay' ? this.play(false) : this.sim());
     if (d.act === 'cplay') return this.play(false);
@@ -282,7 +287,8 @@ const COLLEGE = {
     if (C.col.injured > 0) C.col.injured--; if (C.col.inelig > 0 && M.role === 'out') C.col.inelig = 0;
     const oldDepth = C.col.depth, oldRank = this.rank(C, me.abbr);
     const wk = this.processWeek(grade);
-    if (g.t === 'reg') this.simLeagueWeek(C, [me.abbr, g.o], g.conf || s.gi >= 3);
+    if (typeof LEAGUE !== 'undefined') LEAGUE.recordUser(C, M, g.o, g.home !== false, g.t !== 'reg');
+    if (g.t === 'reg') this.simLeagueWeek(C, [me.abbr, g.o], g.conf || s.gi >= 3); else if (typeof LEAGUE !== 'undefined') LEAGUE.week(C);
     BATTLE.week(C, played ? grade : null, C.week.drill);
     this.depthEval(C);
     s.gi++;
@@ -359,6 +365,8 @@ const COLLEGE = {
 
   // ---------------- awards / season end ----------------
   heisman(C) {
+    // the live Heisman race from the league database (same numbers as the leaderboards)
+    if (typeof LEAGUE !== 'undefined' && LEAGUE.ready(C)) { const a = LEAGUE.AW_C[0]; return LEAGUE.race(a, 10).map((r) => ({ n: r.p.fn + ' ' + r.p.ln + ' (' + r.p.pos + ', ' + r.t.abbr + ')', me: !!r.p.me, sc: Math.round(r.sc), line: LEAGUE.line(r.p, r.s) })); }
     const s = C.season, me = this.team(C), gp = s.gi;
     const list = s.heis.map((h) => ({ n: h.n, sc: h.b + gp * 0.6 + Math.sin(gp + h.b) * 2 }));
     if (C.col.depth === 'Starter' && s.grades.length) {
@@ -381,7 +389,9 @@ const COLLEGE = {
         : P === 'HB' ? (q('rushYds') + q('recYds') * 0.8) / 1900 + q('rushTD') / 90 : P === 'WR' || P === 'TE' ? q('recYds') / 1650 + q('recTD') / 90
         : P === 'DE' ? q('sacks') / 14 + q('tfl') / 120 : P === 'LB' ? q('tackles') / 135 + q('sacks') / 40 + q('ints') / 15 : P === 'CB' ? q('ints') / 7 + q('pd') / 25 : (avg - 60) / 30;
       const sc = prod * 0.6 + (avg - 70) / 20 * 0.4;
-      if (sc >= 0.95 && U.chance(0.75)) A.push(`${yr} ${POS_AWARDS[C.player.pos]}`);
+      const LW = typeof LEAGUE !== 'undefined' && LEAGUE.ready(C) ? LEAGUE.finalize(C) : null;
+      if (LW) { for (const w of LW) if (w.me && w.id !== 'heisman') A.push(`${yr} ${w.award}`); }
+      else if (sc >= 0.95 && U.chance(0.75)) A.push(`${yr} ${POS_AWARDS[C.player.pos]}`);
       if (sc >= 0.88) A.push(`${yr} First-Team All-American`); else if (sc >= 0.76) A.push(`${yr} Second-Team All-American`);
       if (sc >= 0.62) A.push(`${yr} First-Team All-${CONF_NAMES[me.conf]}`); else if (sc >= 0.5) A.push(`${yr} Second-Team All-${CONF_NAMES[me.conf]}`);
       if (C.col.year === 1 && sc >= 0.6) A.push(`${yr} Freshman All-American`);

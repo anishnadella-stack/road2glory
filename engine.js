@@ -7,7 +7,7 @@
 const PHY = { G: 10.72, DRAG: 0.0021, HALFW: 26.67, HASH: 8.89, CATCH_Z: 1.3, DT: 1 / 120, POST_HALF: 3.89, BAR: 3.33 };
 const nr = U.nr;
 
-const USER_SLOT = { QB: 'QB', HB: 'RB', WR: 'X', DE: 'DE1', LB: 'LB2', CB: 'CB1', K: 'K' };
+const USER_SLOT = { QB: 'QB', HB: 'RB', WR: 'X', DE: 'DE1', LB: 'LB2', CB: 'CB1', K: 'K', P: 'P' };
 const QB_KEYS = ['X', 'SL', 'TE', 'Z', 'RB']; // keys 1..5
 
 // sound events: consumed by the match loop and sent to AUDIO
@@ -15,9 +15,10 @@ const hasAb = (p, a) => !!p.abil && (',' + p.abil + ',').includes(',' + a + ',')
 // put a player on the turf in a physical posture (back / stomach / side / sit / knee); ANIM drives the matching get-up
 function fall(p, pose, t, why) { if (typeof ANIM !== 'undefined') ANIM.fall(p, pose, t, why); else { p.down = true; p.downT = t; p.pose = pose; } }
 function sfx(S, t, o) { (S.sfx = S.sfx || []).push(Object.assign({ t }, o)); if (S.sfx.length > 60) S.sfx.shift(); }
-function aiRatings(base, role) {
-  const R = {};
-  for (const k of ATTRS) R[k] = base - 10 + U.randi(-4, 4);
+// seed: a roster player's identity, so the same man has the same ratings on every play (no per-play reroll)
+function aiRatings(base, role, seed) {
+  const R = {}, rr = seed != null && typeof APPEAR !== 'undefined' ? APPEAR.rng(seed >>> 0) : null, ri = (a, b) => rr ? a + Math.floor(rr() * (b - a + 1)) : U.randi(a, b);
+  for (const k of ATTRS) R[k] = base - 10 + ri(-4, 4);
   const off = ROLE_PROFILE[role] || {};
   for (const k in off) R[k] = U.clamp(R[k] + off[k], 25, 99);
   return R;
@@ -58,13 +59,13 @@ function createPlay(setup) {
     play: setup.play || { type: 'kick', routes: {} }, msgs: [], camDir: setup.userSide === 'O' ? 1 : -1, snapAt: 1.6 + Math.random() * 0.9, kick: null, qbCharge: null,
     userCatch: null, userDef: null, wind: setup.wind || { x: 0, y: 0 }, diff: setup.diff || { ai: 0, user: 0 },
   };
-  if (S.kind === 'scrimmage') buildScrimmage(S); else if (S.kind === 'kickoff') buildKickoff(S); else buildFG(S);
+  if (S.kind === 'scrimmage') buildScrimmage(S); else if (S.kind === 'kickoff') buildKickoff(S); else if (S.kind === 'punt') ST.build(S); else buildFG(S);
   S.user = S.P.find((p) => p.isUser) || null;
   S.deUser = !!(S.user && S.user.role === 'DE' && S.user.team === 'D' && S.kind === 'scrimmage');
   if (S.deUser) { S.user.maxSpd *= 1.08; S.user.acc *= 1.12; }
   if (setup.mp) { // head-to-head: one controller on each side of the ball
     if (S.user) { S.user.ctl = setup.mp.off; S.user.camDir = 1; }
-    const want = S.kind === 'scrimmage' ? setup.mp.defSlot : S.kind === 'kickoff' ? 'KR' : null;
+    const want = S.kind === 'scrimmage' ? setup.mp.defSlot : S.kind === 'kickoff' ? 'KR' : S.kind === 'punt' ? 'PR' : setup.mp.defSlot || 'R0';
     const d = want && (S.P.find((p) => p.team === 'D' && p.slot === want) || S.P.find((p) => p.team === 'D' && p.role === 'LB'));
     if (d) { d.isUser = true; d.ctl = setup.mp.def; d.camDir = -1; S.user2 = d; if (d.role === 'DE') { d.maxSpd *= 1.05; d.acc *= 1.08; } }
   }
@@ -78,7 +79,7 @@ function addP(S, slot, role, team, x, y, base, o = {}) {
     R = Object.assign({}, S.setup.user.R);
     for (const k of ATTRS) if (R[k] == null) R[k] = 60;
     const b = S.diff.user || 0; if (b) for (const k of ATTRS) R[k] = U.clamp(R[k] + b, 25, 99);
-  } else { const rr = rosterFor(S, team, slot, false); R = rr.R ? Object.assign({}, rr.R) : aiRatings(base + (team === S.setup.userSide ? 0 : (S.diff.ai || 0)), role); if (rr.R && team !== S.setup.userSide && S.diff.ai) for (const k of ATTRS) R[k] = U.clamp(R[k] + S.diff.ai, 25, 99); }
+  } else { const rr = rosterFor(S, team, slot, false); R = rr.R ? Object.assign({}, rr.R) : aiRatings(base + (team === S.setup.userSide ? 0 : (S.diff.ai || 0)), role, rr.ap); if (rr.R && team !== S.setup.userSide && S.diff.ai) for (const k of ATTRS) R[k] = U.clamp(R[k] + S.diff.ai, 25, 99); }
   const cols = team === 'O' ? S.setup.offCol : S.setup.defCol;
   const p = mkP(slot, role, team, x, U.clamp(y, -PHY.HALFW + 1, PHY.HALFW - 1), R, Object.assign({
     user: isUser, col: cols[0], col2: cols[1], num: isUser ? S.setup.user.num : undefined, name: isUser ? S.setup.user.last : undefined,
@@ -90,7 +91,9 @@ function addP(S, slot, role, team, x, y, base, o = {}) {
 // real roster names & numbers by slot (setup.rosters.O / .D are { slot: {name, num} })
 function rosterFor(S, team, slot, isUser) {
   if (isUser || !S.setup.rosters) return {};
-  const side = team === 'O' ? S.setup.rosters.O : S.setup.rosters.D, r = side && side[slot];
+  // trick-play looks put the special-teams unit on the field: the punter at QB, the PP at RB, the holder at QB on a fake FG...
+  const id = team === 'O' ? S.form && S.form.ident && S.form.ident[slot] : S.dform && S.dform.ident && S.dform.ident[slot];
+  const side = team === 'O' ? S.setup.rosters.O : S.setup.rosters.D, r = side && ((id && side[id]) || side[slot]);
   if (!r) return {};
   const o = { name: r.name, num: r.num }; if (r.ap != null) o.ap = r.ap; if (r.w) o.w = r.w; if (r.hin) o.hin = r.hin; if (r.pid) o.pid = r.pid; if (r.R) o.R = r.R;
   return o;
@@ -128,52 +131,106 @@ function buildScrimmage(S) {
   addP(S, 'RG', 'OL', 'O', L - 0.7, by + 1.3, oR, { num: 72 });
   addP(S, 'LT', 'OL', 'O', L - 0.8, by - 2.6, oR, { num: 78 });
   addP(S, 'RT', 'OL', 'O', L - 0.8, by + 2.6, oR, { num: 74 });
-  addP(S, 'QB', 'QB', 'O', L + F.qb, by, oR, { num: 12 });
+  addP(S, 'QB', F.qbRole || 'QB', 'O', L + F.qb, cy(by + (F.qbY || 0) * (play.flip ? -1 : 1)), oR, { num: 12 });
   const ROLE = Object.assign({ RB: 'RB', X: 'WR', Z: 'WR', SL: 'WR', TE: 'TE' }, F.roles || {});
   const NUM = { RB: 22, X: 1, Z: 5, SL: ROLE.SL === 'RB' ? 44 : ROLE.SL === 'TE' ? 86 : 9, TE: ROLE.TE === 'WR' ? 11 : 88 };
   const O = {};
   const fl = play.flip ? -1 : 1;
   for (const slot of ['TE', 'RB', 'X', 'Z', 'SL']) { const [dx, dy] = F.slots[slot]; O[slot] = addP(S, slot, ROLE[slot], 'O', L + dx, cy(by + dy * fl), oR, { num: NUM[slot] }); }
-  // defense: nickel personnel vs 3+ receivers
+  // defense: the called front / personnel (or the automatic match-up: nickel vs 3+ WR, goal line vs 22), then the alignment
   const wr = ['X', 'Z', 'SL', 'TE'].filter((s) => ROLE[s] === 'WR').length;
-  S.defPers = wr >= 3 ? 'Nickel' : F.pers === '22' ? 'Goal Line' : 'Base 4-3';
-  const gl = F.pers === '22';
-  addP(S, 'DE1', 'DE', 'D', L + 0.9, by - (gl ? 3.6 : 4.4), dR, { num: 91 });
-  addP(S, 'DT1', 'DL', 'D', L + 0.9, by - 1.4, dR, { num: 95 });
-  addP(S, 'DT2', 'DL', 'D', L + 0.9, by + 1.4, dR, { num: 97 });
-  addP(S, 'DE2', 'DE', 'D', L + 0.9, by + (gl ? 3.8 : 4.8), dR, { num: 99 });
-  addP(S, 'LB1', 'LB', 'D', L + 5, by - 4, dR, { num: 44 });
-  addP(S, 'LB2', 'LB', 'D', L + 5.5, by, dR, { num: 40 });
-  const slotWide = Math.abs(O.SL.y - by) > 7;
-  addP(S, 'LB3', wr >= 3 ? 'CB' : 'LB', 'D', L + (slotWide ? 4 : 5), slotWide ? O.SL.y - Math.sign(O.SL.y - by) * 1.2 : by + 5, dR, { num: wr >= 3 ? 24 : 32 });
-  const press = S.setup.press || false;
-  addP(S, 'CB1', 'CB', 'D', L + (press ? 1.2 : 6), O.X.y + Math.sign(by - O.X.y) * 0.8, dR, { num: 3 });
-  addP(S, 'CB2', 'CB', 'D', L + 6, O.Z.y + Math.sign(by - O.Z.y) * 0.8, dR, { num: 21 });
-  addP(S, 'S1', 'S', 'D', L + 12, cy(by * 0.5 - 10), dR, { num: 27 });
-  addP(S, 'S2', 'S', 'D', L + 12, cy(by * 0.5 + 10), dR, { num: 6 });
+  const dfId = S.setup.defForm || (F.st ? '43' : F.pers === '22' ? 'GL' : wr >= 4 ? 'DIME' : wr >= 3 ? 'NICKEL' : '43');
+  const DF = DEF_FORMS[dfId] || DEF_FORMS['43']; S.dform = DF; S.dformId = dfId; S.defPers = DF.name;
+  const DROLE = Object.assign({ DE1: 'DE', DT1: 'DL', DT2: 'DL', DE2: 'DE', LB1: 'LB', LB2: 'LB', LB3: 'LB', CB1: 'CB', CB2: 'CB', S1: 'S', S2: 'S' }, DF.roles || {});
+  const DNUM = { DE1: 91, DT1: 95, DT2: 97, DE2: 99, LB1: 44, LB2: 40, LB3: 32, CB1: 3, CB2: 21, S1: 27, S2: 6 };
+  for (const s of ['DE1', 'DT1', 'DT2', 'DE2', 'LB1', 'LB2', 'LB3', 'CB1', 'CB2', 'S1', 'S2']) addP(S, s, DROLE[s], 'D', L + 5, by, dR, { num: DNUM[s] });
+  alignDefense(S, DF, O);
   for (const slot of ['X', 'Z', 'SL', 'TE', 'RB']) setRoute(S, O[slot], play.routes[slot]);
   assignDefense(S, S.setup.defCall);
+  if (F.st) { stDefense(S, F.st); S.ball.holder = S_get(S, 'C', 'O'); S.ball.x = L; S.ball.y = by; S.ball.z = 0.3; return; }
   // blitz tells: pressure players creep (sometimes disguised)
   for (const p of S.P) if (p.team === 'D' && p.assign && p.assign.type === 'rush' && ['LB', 'S', 'CB'].includes(p.role) && U.chance(0.65)) { p.x = Math.min(p.x, L + 2.6); p.startX = p.x; p.blitzTell = true; }
   S.ball.holder = S_get(S, 'C', 'O'); S.ball.x = L; S.ball.y = by; S.ball.z = 0.3;
 }
 
+// vs a special-teams look the defense is in its return / block unit, not a base defense: it has to read the fake
+// Alignment by front + the coach's adjustments (setup.adj): press/off corners, inside/outside leverage, safety depth,
+// line slant (pinch / wide), linebacker depth. Every number here moves real players, so it changes the rep.
+function alignDefense(S, DF, O) {
+  const L = S.los, b = S.by, adj = S.setup.adj || {}, cy = (v) => U.clamp(v, -PHY.HALFW + 1.2, PHY.HALFW - 1.2), D = (s) => S_get(S, s, 'D');
+  const put = (s, x, y) => { const p = D(s); if (p) { p.x = p.startX = x; p.y = p.startY = cy(y); } };
+  const lineW = adj.line === 'pinch' ? 0.78 : adj.line === 'wide' ? 1.22 : 1, lbX = adj.lb === 'deep' ? 1.5 : adj.lb === 'tight' ? -1.2 : 0;
+  const sDepth = adj.safety === 'deep' ? 15 : adj.safety === 'shallow' ? 8.5 : 12;
+  const press = adj.press === 'press' ? true : adj.press === 'off' ? false : !!S.setup.press, cbX = press ? 1.2 : adj.press === 'off' ? 8 : 6;
+  const lev = adj.lev === 'out' ? -1 : 1;   // +1 inside leverage (default), -1 outside
+  const front = DF.front || [['DE1', -4.6], ['DT1', -1.4], ['DT2', 1.4], ['DE2', 4.8]];
+  for (const [s, y] of front) put(s, L + 0.9, b + y * lineW);
+  for (const [s, dx, y] of DF.lbs || [['LB1', 5, -4], ['LB2', 5.5, 0], ['LB3', 5, 5]]) put(s, L + dx + lbX, b + y);
+  const slotWide = O.SL && Math.abs(O.SL.y - b) > 7, X = O.X, Z = O.Z;
+  // nickel / dime backs walk out over the slot and the second inside receiver
+  for (const [s, tgt] of DF.slotDB || []) { const r = O[tgt]; if (r) put(s, L + (press ? 1.4 : 4.5), r.y - Math.sign(r.y - b) * 1.2 * lev); }
+  if (!DF.slotDB || !DF.slotDB.some(([s]) => s === 'LB3')) { if (slotWide && DROLEof(S, 'LB3') === 'CB') put('LB3', L + 4, O.SL.y - Math.sign(O.SL.y - b) * 1.2 * lev); }
+  if (X) put('CB1', L + cbX, X.y + Math.sign(b - X.y) * 0.8 * lev);
+  if (Z) put('CB2', L + cbX, Z.y + Math.sign(b - Z.y) * 0.8 * lev);
+  for (const [s, dx, y] of DF.safeties || [['S1', 0, -10], ['S2', 0, 10]]) put(s, L + sDepth + dx, b * 0.5 + y);
+  if (DF.extra) DF.extra(S, put, L, b, O);
+  S.adjApplied = { press, lev: lev > 0 ? 'in' : 'out', sDepth, lineW, lbX };
+}
+function DROLEof(S, s) { const p = S_get(S, s, 'D'); return p && p.role; }
+function stDefense(S, st) {
+  const L = S.los, b = S.by, D = (s) => S_get(S, s, 'D'), put = (s, x, y, a) => { const p = D(s); if (!p) return; p.x = p.startX = x; p.y = p.startY = U.clamp(y, -PHY.HALFW + 1, PHY.HALFW - 1); p.assign = a; };
+  const rush = { type: 'rush' }, man = (t) => ({ type: 'man', tgt: t }), zone = (dx, dy, deep) => ({ type: 'zone', x: L + dx, y: U.clamp(b + dy, -24, 24), deep: !!deep });
+  if (st === 'punt') {   // punt return: six-man front, jammers on the gunners, a hold-up man, the returner deep
+    put('DE1', L + 0.9, b - 3.4, rush); put('DT1', L + 0.9, b - 1.2, rush); put('DT2', L + 0.9, b + 1.2, rush); put('DE2', L + 0.9, b + 3.4, rush);
+    put('LB1', L + 1.1, b - 5.6, rush); put('LB2', L + 1.1, b + 5.6, rush); put('LB3', L + 5, b, zone(5, 0));
+    const X = S_get(S, 'X', 'O'), Z = S_get(S, 'Z', 'O');
+    put('CB1', L + 1.2, X ? X.y + 0.6 : b - 22, man('X')); put('CB2', L + 1.2, Z ? Z.y - 0.6 : b + 22, man('Z'));
+    put('S1', L + 9, b, zone(9, 0)); put('S2', Math.min(L + 40, 104), b, zone(40, 0, true));
+  } else {   // field-goal block: nine-man rush, two contain men on the wings
+    const ys = [-4.6, -3.4, -2.2, -1, 0.2, 1.4, 2.6, 3.8, 5];
+    ['DE1', 'DT1', 'DT2', 'DE2', 'LB1', 'LB2', 'LB3', 'S1', 'CB1'].forEach((s, i) => put(s, L + 0.9, b + ys[i], rush));
+    put('CB2', L + 1.5, b + 7.5, man('X')); put('S2', L + 8, b - 7.5, man('Z'));
+  }
+  S.defPers = st === 'punt' ? 'Punt Return' : 'Field Goal Block';
+}
 function assignDefense(S, call) {
   const L = S.los, b = S.by * 0.4;
   const Z = (dx, dy, deep) => ({ type: 'zone', x: L + dx, y: U.clamp(b + dy, -24, 24), deep: !!deep });
   const M = (slot) => ({ type: 'man', tgt: slot });
   const R = { type: 'rush' };
+  const RD = (d) => ({ type: 'rush', delay: d });   // delayed rush: read, then go
+  const ZM = (dx, dy, deep) => Object.assign(Z(dx, dy, deep), { match: true });   // pattern-match zone: carry a vertical through the zone
   const A = {
+    // ---- man
+    C0: { CB1: M('X'), CB2: M('Z'), S1: M('TE'), S2: M('SL'), LB3: M('RB'), LB1: R, LB2: R },
     C1: { CB1: M('X'), CB2: M('Z'), LB3: M('SL'), S1: M('TE'), LB1: M('RB'), LB2: Z(8, 0), S2: Z(18, 0, true) },
+    C2M: { CB1: M('X'), CB2: M('Z'), LB3: M('SL'), LB1: M('TE'), LB2: M('RB'), S1: Z(16, -11, true), S2: Z(16, 11, true) },
+    SPY: { CB1: M('X'), CB2: M('Z'), LB3: M('SL'), S1: M('TE'), LB1: M('RB'), LB2: { type: 'spy' }, S2: Z(18, 0, true) },
+    // ---- zone
     C2: { CB1: Z(5, -19), CB2: Z(5, 19), S1: Z(16, -11, true), S2: Z(16, 11, true), LB1: Z(8, -9), LB2: Z(9, 0), LB3: Z(8, 9) },
     C3: { CB1: Z(16, -17, true), CB2: Z(16, 17, true), S2: Z(20, 0, true), S1: Z(6, -15), LB1: Z(8, -6), LB3: Z(8, 6), LB2: Z(7, 15) },
-    C0: { CB1: M('X'), CB2: M('Z'), S1: M('TE'), S2: M('SL'), LB3: M('RB'), LB1: R, LB2: R },
     C4: { CB1: Z(14, -18, true), CB2: Z(14, 18, true), S1: Z(13, -7, true), S2: Z(13, 7, true), LB1: Z(6, -12), LB2: Z(8, 0), LB3: Z(6, 12) },
-    FZ: { DE2: Z(5, 13), CB1: Z(16, -17, true), CB2: Z(16, 17, true), S2: Z(20, 0, true), S1: Z(6, -12), LB2: Z(8, 0), LB1: R, LB3: R },
-    SPY: { CB1: M('X'), CB2: M('Z'), LB3: M('SL'), S1: M('TE'), LB1: M('RB'), LB2: { type: 'spy' }, S2: Z(18, 0, true) },
+    C6: { CB1: Z(14, -18, true), S1: Z(13, -7, true), CB2: Z(5, 19), S2: Z(16, 11, true), LB1: Z(6, -12), LB2: Z(8, -1), LB3: Z(7, 9) },   // quarters to the field-left, cover 2 to the right
     PREV: { DE2: Z(10, 12), CB1: Z(18, -16, true), CB2: Z(18, 16, true), S1: Z(24, -8, true), S2: Z(24, 8, true), LB1: Z(10, -8), LB2: Z(12, 0), LB3: Z(10, 8) },
+    // ---- match
+    C3M: { CB1: ZM(16, -17, true), CB2: ZM(16, 17, true), S2: Z(20, 0, true), S1: ZM(6, -14), LB1: ZM(8, -6), LB3: ZM(8, 6), LB2: ZM(6, 14) },
+    C4M: { CB1: ZM(14, -18, true), CB2: ZM(14, 18, true), S1: ZM(13, -7, true), S2: ZM(13, 7, true), LB1: Z(6, -12), LB2: Z(8, 0), LB3: Z(6, 12) },
+    PALM: { CB1: Z(8, -17), CB2: Z(8, 17), S1: ZM(13, -10, true), S2: ZM(13, 10, true), LB1: Z(7, -8), LB2: Z(8, 0), LB3: Z(7, 8) },   // 2-read: corner sits on the out, safety caps #1
+    // ---- pressure
+    FZ: { DE2: Z(5, 13), CB1: Z(16, -17, true), CB2: Z(16, 17, true), S2: Z(20, 0, true), S1: Z(6, -12), LB2: Z(8, 0), LB1: R, LB3: R },
+    MIKE: { CB1: M('X'), CB2: M('Z'), LB3: M('SL'), S1: M('TE'), LB1: M('RB'), LB2: R, S2: Z(18, 0, true) },                        // inside LB through the A gap, cover 1
+    DBLA: { CB1: M('X'), CB2: M('Z'), LB3: M('SL'), S1: M('TE'), S2: M('RB'), LB1: R, LB2: R },                                     // both inside backers in the A gaps, cover 0
+    OLB: { CB1: Z(16, -17, true), CB2: Z(16, 17, true), S2: Z(20, 0, true), S1: Z(6, -14), LB2: Z(8, -2), LB3: Z(7, 12), LB1: R },  // outside backer off the edge, cover 3
+    CBB: { CB1: R, S1: M('X'), CB2: M('Z'), LB3: M('SL'), LB1: M('TE'), LB2: M('RB'), S2: Z(18, 0, true) },                       // boundary corner blitz, safety rotates down
+    SB: { S1: R, CB1: M('X'), CB2: M('Z'), LB3: M('SL'), LB1: M('TE'), LB2: M('RB'), S2: Z(18, 0, true) },                         // safety blitz, cover 1
+    EDGE: { LB1: R, LB3: R, CB1: M('X'), CB2: M('Z'), S1: M('SL'), LB2: M('TE'), S2: Z(18, 0, true) },                              // both edges + four down
+    DELAY: { CB1: M('X'), CB2: M('Z'), LB3: M('SL'), S1: M('TE'), LB1: M('RB'), LB2: RD(0.9), S2: Z(18, 0, true) },                // mike reads, then comes late
   }[call] || {};
-  for (const p of S.P) if (p.team === 'D') p.assign = A[p.slot] || R;
+  for (const p of S.P) if (p.team === 'D') {
+    p.assign = A[p.slot] || (['CB', 'S'].includes(p.role) ? Z(15, (p.y - b) * 0.5, true) : R);   // a sub-package DB without a listed job plays deep middle help
+    if (['DL', 'DE'].includes(p.role) && !['DE1', 'DT1', 'DT2', 'DE2'].includes(p.slot)) p.assign = R;   // an extra lineman (goal line) rushes
+  }
+  const sd = S.setup.adj && S.setup.adj.safety; if (sd && sd !== 'normal') for (const p of S.P) if (p.team === 'D' && p.role === 'S' && p.assign.type === 'zone' && p.assign.deep) p.assign.x += sd === 'deep' ? 3 : -4;
 }
 
 function buildFG(S) {
@@ -212,7 +269,7 @@ function steer(p, dx, dy, sprint, dt) {
   const mag = Math.min(1, Math.hypot(dx, dy));
   let cap = p.maxSpd * (sprint ? 1 : 0.72) * (0.8 + 0.2 * p.stamina) * mag;
   if (hasAb(p, 'burst') && sprint) cap *= 1.03;
-  if (p.turbo && sprint) cap *= 1.07; // turbo burst for ball carriers (costs extra stamina)
+  if (p.turbo && sprint && !steer.ret) cap *= 1.07; // turbo burst (costs extra stamina); on kick/punt returns speed is the ratings alone
   if (p.stun > 0) cap *= 0.2;
   const W = steer.W; if (W) cap *= W.spd;
   const Y = steer.Y; // after a catch: pursuit closes fast unless the catcher has built up a long sprint
@@ -278,7 +335,7 @@ function switchDefender(S, p) {
   p.isUser = false; best.isUser = true; best.ctl = p.ctl; best.camDir = p.camDir; S.user2 = best; S.msgs.push('SWITCH');
 }
 function stepPlay(S, dt, inp) {
-  S.t += dt; S._inp = inp; steer.W = S.setup.weather || null;
+  S.t += dt; S._inp = inp; steer.W = S.setup.weather || null; steer.ret = S.kind === 'kickoff' || S.kind === 'punt';
   steer.Y = null;
   if (S.yac && S.carrier === S.caught && S.carrier) {
     const Yc = S.yac, car = S.carrier, since = S.t - Yc.t, sp = Math.hypot(car.vx, car.vy);
@@ -307,15 +364,15 @@ function stepPlay(S, dt, inp) {
   if (S.ball.st === 'snap') snapBall(S, dt);
   // decide controls
   for (const p of S.P) {
-    let c;
+    let c; p.turbo = false;
     // 1v1 returner: AI fields the kick, you take over once it's in your hands
-    if (p.isUser && !(S.setup.mp && S.kind === 'kickoff' && p.team === 'D' && !S.carrier)) c = userControl(S, p, dt, inpFor(S, p));
+    if (p.isUser && !((S.kind === 'kickoff' || S.kind === 'punt') && p.team === 'D' && !S.carrier && ['KR', 'PR'].includes(p.slot) && !ST.userField(S, p, inpFor(S, p)))) c = userControl(S, p, dt, inpFor(S, p));
     else c = S.kind === 'scrimmage' ? aiScrimmage(S, p, dt) : aiSpecial(S, p, dt);
     if (p.eng) continue; // engaged players move through block physics
     p.cutBoost = c[3] || 0;
     steer(p, c[0], c[1], c[2], dt);
   }
-  if (S.kind !== 'scrimmage') kickStep(S, dt, inpFor(S, S.user));
+  if (S.kind !== 'scrimmage') kickStep(S, dt, inpFor(S, S.user || S.P.find((p) => p.team === 'O' && (p.slot === 'K' || p.slot === 'P'))));
   updateBlocks(S, dt);
   // integrate
   for (const p of S.P) {
@@ -338,7 +395,9 @@ function stepPlay(S, dt, inp) {
 
 function preSnap(S, dt, inp0) {
   if (S.kind !== 'scrimmage') {
-    if (S.user) kickStep(S, dt, inpFor(S, S.user));
+    // the kicking team runs its operation even when the human is the returner (or nobody is human: AI kicker swings on its own)
+    const ku = S.P.find((p) => p.isUser && p.team === 'O' && (p.slot === 'K' || p.slot === 'P'));
+    kickStep(S, dt, ku ? inpFor(S, ku) : (S.user ? inpFor(S, S.user) : { d: () => false, p: () => false, r: () => false }));
     return;
   }
   if (S.user2) preSnapUser(S, dt, S.user2, inpFor(S, S.user2));
@@ -371,16 +430,18 @@ function preSnapUser(S, dt, u, inp) {
 function doSnap(S) {
   S.phase = 'live'; S.snapT = S.t; sfx(S, 'snap', {});
   const qb = S_get(S, 'QB', 'O');
-  S.ball.st = 'snap'; S.ball.from = { x: S.los, y: S.by, z: 0.35 }; S.ball.to = qb; S.ball.sT = 0;
-  // play action / run setup
   const play = S.play && S.play.id === S.setup.play.id ? S.play : S.setup.play;
   S.play = play;
+  // direct snap (wildcat, fake punt / FG to the up back or kicker) or a long snap to a deep QB (punter / holder): flight time scales with depth
+  const to = (play.direct && S_get(S, play.direct, 'O')) || qb, depth = Math.hypot(to.x - S.los, to.y - S.by);
+  S.ball.st = 'snap'; S.ball.from = { x: S.los, y: S.by, z: 0.35 }; S.ball.to = to; S.ball.sT = 0; S.ball.snapDur = depth > 6 ? 0.32 + (depth - 5) * 0.045 : undefined;
+  // play action / run setup
   if (play.type === 'run') {
     const rb = S_get(S, 'RB', 'O');
     const uc = S.form && S.form.uc;
     S.mesh = play.rbDraw ? { x: S.los - 6.2, y: S.by } : { x: S.los - (uc ? (play.quick ? 2.6 : 3.4) : 4.6), y: S.by + play.hole * 0.25 };
     S.hole = { x: S.los + 1, y: S.by + play.hole };
-    if (play.carrier === 'RB') rb.handoff = true;
+    if (play.carrier === 'RB' && !play.direct) rb.handoff = true;
     if (play.option) { rb.paFake = true; rb.optionRB = true; }
   }
   if (play.pa) { const rb = S_get(S, 'RB', 'O'); rb.paFake = true; S.mesh = { x: S.los - (S.form && S.form.uc ? 3.6 : 4.6), y: S.by + 1 }; }
@@ -389,6 +450,10 @@ function doSnap(S) {
   for (const p of S.P) {
     const prc = nr(p.R.PRC || p.R.AWR);
     p.reactAt = 0.25 + 0.55 * (1 - prc) + (hasAb(p, 'read') ? -0.15 : 0);
+    // a fake: whoever doesn't sniff it out keeps playing the kick (rushing the punter / holder, running back to block) for a beat
+    if (play.fake && p.team === 'D') { const alert = S.setup.fakeAlert != null ? S.setup.fakeAlert : 0.25; if (!U.chance(alert + 0.35 * prc)) { p.reactAt += U.rand(0.55, 1.05); p.fakeFooled = true; }
+      // the ones who smell it: an edge rusher or a back-seven player peels off into the flat instead of rushing
+      else if (p.assign && p.assign.type === 'rush' && ['LB', 'S', 'CB', 'DE'].includes(p.role) && Math.abs(p.y - S.by) > 2.5) p.assign = { type: 'zone', x: S.los + 4, y: U.clamp(S.by + Math.sign(p.y - S.by) * 8, -24, 24), deep: false }; }
     if (p.team === 'D' && p.assign && p.assign.type === 'man') p.manDelay = 0.26 - 0.18 * nr(p.R.MCV) - (hasAb(p, 'cover') ? 0.05 : 0);
   }
   // press jam
@@ -419,7 +484,7 @@ function preSnapFouls(S) {
 }
 function snapBall(S, dt) {
   const b = S.ball, q = b.to; b.sT += dt;
-  const T = S.kind === 'scrimmage' ? 0.32 : 0.45;
+  const T = b.snapDur || (S.kind === 'scrimmage' ? 0.32 : 0.45);
   const k = Math.min(1, b.sT / T);
   b.x = U.lerp(b.from.x, q.x, k); b.y = U.lerp(b.from.y, q.y, k); b.z = U.lerp(b.from.z, 1.2, k) + Math.sin(k * Math.PI) * 0.4;
   b.spin += dt * 20;
@@ -428,6 +493,7 @@ function snapBall(S, dt) {
       b.st = 'loose'; b.vx = -2; b.vy = U.rand(-2, 2); b.vz = 1; S.carrier = null; S.msgs.push('Bad snap!'); return;
     }
     b.st = 'held'; b.holder = q; S.carrier = S.kind === 'scrimmage' ? q : null; S.qbStart = { x: q.x, y: q.y };
+    if (S.kind === 'scrimmage' && q.slot !== 'QB') { S.runPhase = S.play.type === 'run'; S.handT = S.t; S.directSnap = true; q.meshDone = true; }
     if (S.play && S.play.type === 'run' && S.play.carrier === 'QB') S.runPhase = false;
   }
 }
@@ -478,6 +544,7 @@ function userControl(S, p, dt, inp) {
     if (p.eng && (fin || pow)) passRushMove(S, p, fin ? 'finesse' : 'power', dx, dy);
     if (inp.p('Tab') && S.setup.mp && p.team === 'D' && p === S.user2) switchDefender(S, p);
   }
+  p.turbo = sprint && p.stamina > 0.12 && !p.eng;   // the same sprint burst for every human-controlled player (chasers included)
   // ↓ = smart catch / play the ball: aggressive in traffic, run-after-catch when open, possession otherwise (J/K/L still work)
   if (inp.p('ArrowDown') && S.cm && S.cm.owner === p && S.cm.q == null && !S.cm.open) { const off = S.t - S.cm.tArr; S.cm.q = U.clamp(1 - Math.abs(off) / 0.28, 0, 1); S.cm.off = off; }
   if (inp.p('ArrowDown')) {
@@ -539,6 +606,8 @@ function userCarrier(S, p, dx, dy, sprint, inp) {
       [dx, dy] = toward(p, tx, ty, 0.4);
     }
   } else if (p.slot === 'QB' && (dx || dy)) S.qbTookOver = true;
+  // V: give yourself up (context-sensitive: QB slide / returner end-zone knee / anyone else down at the spot) — carrier only
+  if (inp.p('KeyV') && S.carrier === p && !p.down && !p.inAir) { ST.voluntaryDown(S, p); return [0, 0, false]; }
   // ball carrier moves (CFB-style)
   if (!p.down && !p.inAir && p.moveCD <= 0) {
     const sp = Math.hypot(p.vx, p.vy), [fx, fy] = sp > 0.5 ? [p.vx / sp, p.vy / sp] : p.face;
@@ -560,7 +629,7 @@ function userCarrier(S, p, dx, dy, sprint, inp) {
     else if (inp.p('ArrowUp') || inp.p('KeyT')) { p.move = 'truck'; p.moveT = 0.5; p.moveCD = 0.9; p.burst = 0.5; S.msgs.push('TRUCK'); }
     else if (inp.p('Space')) { p.move = 'hurdle'; p.moveT = 0.6; p.moveCD = 1.2; p.inAir = true; p.vz = 3.6; p.z = 0.01; S.msgs.push('HURDLE'); }
     else if (inp.p('KeyC')) {
-      if (p.slot === 'QB') { endPlay(S, 'slide', p.x); S.msgs.push('SLIDE'); }
+      if (p.slot === 'QB') ST.voluntaryDown(S, p);
       else { p.move = 'dive'; p.moveT = 0.4; p.vx += fx * 2.5; p.vy += fy * 2.5; p.inAir = true; p.vz = 1.2; p.z = 0.01; S.diveEnd = true; }
     }
   }
@@ -617,6 +686,12 @@ function aiScrimmage(S, p, dt) {
   if (S.setup.practice && S.setup.userSide === 'O' && p.team === 'D') return [0, 0, false];
   const b = S.ball, car = S.carrier;
   if (p === car && !(p.slot === 'QB' && !S.thrown && !S.runPhase)) return aiCarrier(S, p);
+  // a defender fooled by a fake keeps playing the kick until he reads it: rushers go for the punter / hold spot,
+  // the return men turn and run back to set up the return
+  if (p.team === 'D' && p.fakeFooled && S.play && S.play.fake && S.snapT != null && S.t - S.snapT < p.reactAt && p !== car && !p.eng) {
+    if (p.assign && p.assign.type === 'rush') return [...toward(p, S.play.st === 'punt' ? S.los - 13 : S.los - 7, S.by, 0.1), true];
+    if (S.play.st === 'punt') return [...toward(p, p.x + 10, p.y * 0.85, 0.5), true];
+  }
   if (p.team === 'O') return aiOffense(S, p, dt);
   return aiDefense(S, p, dt);
 }
@@ -891,6 +966,7 @@ function aiDefense(S, p, dt) {
   let runRead = car && (car.slot !== 'QB' || S.caught || (qbRun ? te > (A.type === 'rush' ? 0.4 : S.play.draw ? 1.1 : 0.85) : car.x > S.los + 0.5));
   // coverage players are slow to notice a QB scramble (eyes on receivers)
   if (runRead && te > p.reactAt) return pursue(S, p, car);
+  if (A.type === 'rush' && A.delay && te < A.delay && !runRead && !S.thrown) { const q = qbOf(S); return [...toward(p, S.los + 3.2, q ? q.y : S.by, 0.4), false]; }   // delayed blitz: sit, then go
   if (A.type === 'rush') {
     const tgt = car || qbOf(S);
     if (!tgt) return [1, 0, true];
@@ -911,7 +987,7 @@ function aiDefense(S, p, dt) {
     const lvx = n > lagN + 2 ? h[n - 2 - lagN] : r.vx, lvy = n > lagN + 2 ? h[n - 1 - lagN] : r.vy;
     const beaten = r.x > p.x + 0.5;
     const cushion = beaten ? 2.5 : te < 1.2 && p.role !== 'LB' ? 1.6 : 0.8;
-    const inside = Math.sign(S.by - r.y) * 0.6;
+    const inside = Math.sign(S.by - r.y) * 0.6 * (S.adjApplied && S.adjApplied.lev === 'out' ? -1 : 1);
     const tx = r.x + lvx * 0.35 + cushion, ty = r.y + lvy * 0.35 + inside;
     return [...toward(p, tx, ty, 0.5), true];
   }
@@ -926,6 +1002,8 @@ function aiDefense(S, p, dt) {
       if (d < rad) { const sc = A.deep ? -r.x + 0.6 * Math.abs(r.y - A.y) : d; if (sc < td) { td = sc; threat = r; } }
     }
     let tx = A.x, ty = A.y;
+    // match: a receiver who stems vertically through this zone gets carried man-to-man (3 Match / Quarters / Palms)
+    if (A.match && threat && te > 0.9 && threat.x > S.los + (A.deep ? 9 : 6) && threat.vx > 2.5 && U.dist(p, threat) < (A.deep ? 9 : 6)) { p.assign = { type: 'man', tgt: threat.slot, matched: true }; p.manDelay = 0.05; return [...toward(p, threat.x + 1.2, threat.y, 0.5), true]; }
     if (threat) (S.claim = S.claim || {})[threat.slot] = { by: p, t: S.t };
     if (threat) {
       if (A.deep) { tx = Math.max(A.x - 3, threat.x + 6); ty = U.lerp(A.y, threat.y, 0.8); }
@@ -964,7 +1042,7 @@ function tryEngage(S, b, r) {
   if (b.eng || r.eng || r.shedCD > 0 || b.stun > 0 || r === S.carrier || r.down || b.down) return;
   if (U.dist(b, r) < b.rad + r.rad + 0.28) {
     // a downfield block from behind (defender running away from the blocker toward the ball): illegal block in the back / clipping
-    const car = S.carrier, downfield = S.kind === 'kickoff' ? !!car : (S.kind === 'scrimmage' && car && car.team === b.team && (S.runPhase || S.caught || car.slot !== 'QB') && b.x > S.los + 1);
+    const car = S.carrier, downfield = S.kind === 'kickoff' || S.kind === 'punt' ? !!car : (S.kind === 'scrimmage' && car && car.team === b.team && (S.runPhase || S.caught || car.slot !== 'QB') && b.x > S.los + 1);
     const rs = Math.hypot(r.vx, r.vy);
     if (downfield && rs > 2 && !b.ibbChk) { const [ux, uy] = U.unit(b.x - r.x, b.y - r.y); if ((ux * r.vx + uy * r.vy) / rs < -0.55) { b.ibbChk = true; maybeFlag(S, S.kind === 'kickoff' ? 'kbib' : 'ibb', b, 1, { spot: b.x }) || maybeFlag(S, 'clip', b, 1, { spot: b.x }); } }
     const e = { b, r, t: 0 }; b.eng = e; r.eng = e; S.engs.push(e);
@@ -1030,13 +1108,15 @@ function updateBlocks(S, dt) {
     const px = -gy, py = gx;
     const latWant = r.isUser ? 0 : (U.rand() < 0.5 ? 0 : 0);
     r.vx = gx * net * 3.2 + px * latWant; r.vy = gy * net * 3.2 + py * latWant;
+    if (e.seal) { const w = U.clamp(0.25 + (powB - powR) * 1.1, 0.06, 0.5); r.vy = U.lerp(r.vy, e.seal * (0.7 + 1.1 * Math.max(0, powB - powR + 0.2)), w); r.vx *= 1 - 0.3 * w; }   // sealed: driven away from the return lane
     if (r.isUser) { const [dx, dy] = S._inp ? inputDir(S, S._inp) : [0, 0]; const lat = dx * px + dy * py; r.vx += px * lat * 1.1 * (0.5 + r.agi); r.vy += py * lat * 1.1 * (0.5 + r.agi); }
     b.vx = r.vx; b.vy = r.vy;
     const sep = b.rad + r.rad + 0.02;
     b.x = U.lerp(b.x, r.x + gx * sep, 0.25); b.y = U.lerp(b.y, r.y + gy * sep, 0.25);
     // AI shed probability (user must use moves, gets a small passive chance)
     let lam = 0.16 * Math.exp(2.8 * (rs - bs)) * (run ? 1.3 : 1);
-    if (!['OL', 'TE'].includes(b.role) || Math.abs(r.x - S.los) > 4) lam *= 3.5; // stalk blocks in space don't stick
+    if (S.kind === 'kickoff' || S.kind === 'punt') lam *= 5.5;                    // return blocks: set up and squared, they hold a beat
+    else if (!['OL', 'TE'].includes(b.role) || Math.abs(r.x - S.los) > 4) lam *= 3.5; // stalk blocks in space don't stick
     if (r.isUser) lam *= r.role === 'DE' ? 0.75 : 0.3;
     if (b.isUser) { // your block: anchor by holding toward him, punch with Space
       const [ix, iy] = S._inp ? inputDir(S, S._inp) : [0, 0], [tx, ty] = U.unit(r.x - b.x, r.y - b.y), into = ix * tx + iy * ty;
@@ -1119,6 +1199,7 @@ function tackles(S, dt) {
     if (c.turbo) p -= 0.03;
     if (S.yac && c === S.caught) p += 0.07; // receivers in traffic go down: YAC is earned, not given
     if (c.isUser) p += 0.12 * (1 - c.stamina); // gassed players go down easier
+    if ((S.kind === 'kickoff' || S.kind === 'punt') && c.brokeT != null && S.t - c.brokeT < 0.9) p += 0.28; // a returner who just broke one is off balance: the next man cleans it up
     p = U.clamp(p, 0.06, 0.97);
     if (U.chance(p)) {
       // fumble?
@@ -1194,7 +1275,10 @@ function throwPass(S, qb, tgt, power, lead) {
     const D = Math.hypot(aim.x - qb.x, aim.y - qb.y);
     const vh = Math.min(vmax * 0.95, (11 + 13 * power) + D * 0.12 * power);
     let Tf = Math.max(0.25, D / vh) * (1 + lob * 0.35), vx, vy, vz;
-    for (let k = 0; k < 40; k++) { vx = (aim.x - qb.x) / Tf; vy = (aim.y - qb.y) / Tf; vz = (zt - z0 + 0.5 * PHY.G * Tf * Tf) / Tf; if (Math.hypot(vx, vy, vz) <= vmax) break; Tf *= 1.04; } // arm strength: loft it more and let it hang
+    // arm strength: loft it more until it's within his arm — but never past the lowest-speed arc (a weak arm on a long
+    // throw takes the min-speed trajectory instead of a moonball that comes down on his own head)
+    let best = null;
+    for (let k = 0; k < 40; k++) { vx = (aim.x - qb.x) / Tf; vy = (aim.y - qb.y) / Tf; vz = (zt - z0 + 0.5 * PHY.G * Tf * Tf) / Tf; const sp = Math.hypot(vx, vy, vz); if (!best || sp < best.sp) best = { sp, vx, vy, vz }; if (sp <= vmax) break; if (best.sp < sp) { ({ vx, vy, vz } = best); break; } Tf *= 1.04; } // arm strength: loft it more and let it hang
     sol = { vx, vy, vz };
     const land = simulateFlight(qb.x, qb.y, z0, vx, vy, vz, zt, S.wind);
     corr = { x: corr.x + (want.x - land.x) * 0.9, y: corr.y + (want.y - land.y) * 0.9 }; // drag correction
@@ -1442,6 +1526,18 @@ function catchCheck(S) {
 // --------------------------------------------------------------------
 function kickStep(S, dt, inp) {
   const k = S.kick; if (!k) return;
+  if (S.kind === 'punt') return ST.puntStep(S, dt, inp || S._inp);
+  if (S.kind === 'fg' || S.kind === 'pat') return ST.fgStep(S, dt, inp || S._inp);
+  return kickoffStep(S, dt, inp || S._inp);
+}
+// kickoff: meter on the tee (same slower meter as every kick), then the approach and the kick
+function kickoffStep(S, dt, inp) {
+  const k = S.kick, K = S_get(S, 'K', 'O'); if (!K) return;
+  if (k.stage <= 2) { if (ST.meter(S, dt, inp, K)) { S.phase = 'live'; S.snapT = S.t; } return; }
+  if (k.stage === 3) { k.t += dt; const dx = S.los - 0.5 - K.x, dy = -K.y, d = Math.hypot(dx, dy); K.vx = dx / (d || 1) * 6; K.vy = dy / (d || 1) * 6; if (d < 0.6 || k.t > 1.4) launchKick(S, K); }
+}
+function kickStepLegacy(S, dt, inp) {
+  const k = S.kick; if (!k) return;
   const K = S_get(S, 'K', 'O'); const user = K && K.isUser;
   k.t += dt;
   const ice = K && hasAb(K, 'ice') ? 0.75 : 1;
@@ -1487,6 +1583,7 @@ function launchKick(S, K) {
 }
 function kickFlight(S, px) {
   const b = S.ball, k = S.kick;
+  if (S.kind === 'punt') return ST.puntFlight(S, px);
   if (S.kind !== 'kickoff') {
     // a rusher who missed the block and carried into the kicker: running into (5) or roughing (15) the kicker
     const K = S_get(S, 'K', 'O');
@@ -1507,7 +1604,8 @@ function kickFlight(S, px) {
     }
     if (b.z <= 0.1 && !k.crossed) { k.good = false; k.missSide = 'short'; S.msgs.push('NO GOOD — SHORT'); b.bounced = true; endPlay(S, 'fg', S.los); }
   } else {
-    if (b.x >= 100 && b.z > 0 && !k.landed) { S.msgs.push('TOUCHBACK'); k.tb = true; endPlay(S, 'kickoff', 80); return; }
+    // touchback: out the back of the end zone, or dead in the end zone untouched (a returner may field it in there and kneel or bring it out)
+    if (b.x > 110 || (b.x >= 100 && b.z <= 0.12 && !k.fielded)) { S.msgs.push('TOUCHBACK'); k.tb = true; endPlay(S, 'kickoff', 80); return; }
     if (Math.abs(b.y) > PHY.HALFW && b.z < 0.5) { S.msgs.push('OUT OF BOUNDS'); k.oob = true; endPlay(S, 'kickoff', 65); return; }
     // returner fields it
     const kr = S.P.filter((p) => p.team === 'D' && (p.slot === 'KR' || p.slot === 'KR2'));
@@ -1522,6 +1620,7 @@ function kickFlight(S, px) {
 
 function aiSpecial(S, p, dt) {
   const k = S.kick;
+  if (S.kind === 'kickoff' || S.kind === 'punt') return ST.ai(S, p, dt);
   if (S.kind === 'kickoff') {
     if (!k || k.stage < 4) return [0, 0, false];
     if (S.carrier === p) return aiCarrier(S, p);
@@ -1538,6 +1637,15 @@ function aiSpecial(S, p, dt) {
     if (S.phase !== 'live') return [0, 0, false];
     const tgt = { x: S.los - 6.5, y: 0 }; const blocker = S.P.find((o) => o.team === 'O' && o.slot.startsWith('OL') && !o.eng && U.dist(o, p) < 1.3);
     if (blocker) tryEngage(S, blocker, p);
+    // gap protection: a free rusher crossing the line next to a set blocker (engaged or not) is walled off in traffic —
+    // he only gets through as fast as his get-off and power beat the man beside him (real FG units allow ~1-2% blocks)
+    if (!p.eng && p.x > S.los - 2 && p.x < S.los + 1.2) {
+      const wall = S.P.filter((o) => o.team === 'O' && o.slot.startsWith('OL') && Math.abs(o.y - p.y) < 1.45 && Math.abs(o.x - p.x) < 1.6);
+      if (wall.length) {
+        if (p.trafficF == null) { const pb = Math.max(...wall.map((o) => nr(o.R.PBK != null ? o.R.PBK : o.R.STR))); p.trafficF = U.clamp(0.16 + 0.45 * (Math.max(nr(p.R.STR), nr(p.R.SPD)) - pb) + U.gauss() * 0.09, 0.08, 0.75); }
+        const [mx, my] = toward(p, tgt.x, tgt.y, 0.1); return [mx * p.trafficF, my * p.trafficF, false];
+      }
+    }
     return [...toward(p, tgt.x, tgt.y, 0.1), true];
   }
   if (p.slot.startsWith('OL')) return [-0.1, 0, false];
@@ -1553,7 +1661,7 @@ function checkEnd(S) {
   if (c) {
     if (Math.abs(c.y) > PHY.HALFW) { endPlay(S, 'oob', c.x); return; }
     if (c.team === 'O' && c.x >= 100) { endPlay(S, 'td', 100); return; }
-    if (c.team === 'D' && c.x <= 0 && (S.intBy || S.latPick || S.kind === 'kickoff')) { endPlay(S, 'td', 0); return; }
+    if (c.team === 'D' && c.x <= 0 && (S.intBy || S.latPick || S.kind === 'kickoff' || S.kind === 'punt')) { endPlay(S, 'td', 0); return; }
     if (c.slot === 'QB' && !S.thrown && c.x > S.los + 0.3 && S.kind === 'scrimmage') { if (!S.runPhase && S.play.type === 'pass') { S.scrambleT = S.t; S.msgs.push('QB SCRAMBLE'); } S.runPhase = true; }
   }
 }
@@ -1656,12 +1764,29 @@ function endPlay(S, type, endX) {
     R.desc = R.blocked ? 'KICK BLOCKED' : R.good ? (S.kind === 'fg' ? dist + '-YARD FIELD GOAL IS GOOD' : 'PAT GOOD') : ('NO GOOD' + (k.missSide ? ' · ' + k.missSide.toUpperCase() : ''));
     if (S.kickPre) R.desc += ' · (' + PEN.name(S.kickPre.id, S.setup.level) + ' — kicked from 5 yards back)';
     R.grade = R.good ? (S.kind === 'fg' ? U.clamp(70 + (dist - 20) * 0.9, 70, 100) : 70) : (S.kind === 'fg' ? 30 : 15);
+  } else if (S.kind === 'punt') {
+    const k = S.kick, spot = (x) => U.clamp(x, 1, 99);
+    st.punts = 1; R.puntDist = Math.round(((k.fielded != null ? k.fielded : k.landX != null ? Math.min(k.landX, 100) : endX) - S.los)); st.puntyd = R.puntDist;
+    if (k.blocked) { st.puntBlocked = 1; R.blocked = true; }
+    if (type === 'punt_tb') { R.retSpot = 80; R.desc = 'PUNT · TOUCHBACK'; R.grade = 55; }
+    else if (type === 'punt_oob') { R.retSpot = spot(endX); R.desc = `PUNT ${Math.round(endX - S.los)} YDS · OUT OF BOUNDS AT THE ${yardName(100 - R.retSpot)}`; R.grade = R.retSpot > 90 ? 90 : 62; }
+    else if (type === 'punt_fc') { R.retSpot = spot(endX); R.fc = true; R.desc = `PUNT ${Math.round(endX - S.los)} YDS · FAIR CATCH AT THE ${yardName(100 - R.retSpot)}`; R.grade = 70; }
+    else if (type === 'punt_down') { R.retSpot = spot(endX); R.desc = `PUNT ${Math.round(endX - S.los)} YDS · DOWNED AT THE ${yardName(100 - R.retSpot)}`; R.grade = R.retSpot > 90 ? 95 : 72; }
+    else if (type === 'td' && c && c.team === 'D') { R.retSpot = 0; R.retTD = true; R.desc = k.blocked ? 'BLOCKED PUNT RETURNED FOR A TOUCHDOWN' : 'PUNT RETURNED FOR A TOUCHDOWN'; R.grade = 15; }
+    else if (type === 'td' && c && c.team === 'O') { R.kickTeamTD = true; R.desc = 'KICKING TEAM RECOVERS IN THE END ZONE — TOUCHDOWN'; R.grade = 99; }
+    else if (type === 'fumble' && S.recovered && S.recovered.team === 'O' && k.blocked) { R.retSpot = spot(endX); R.desc = 'PUNT BLOCKED · KICKING TEAM RECOVERS SHORT OF THE LINE · TURNOVER ON DOWNS'; R.grade = 10; }
+    else if ((type === 'fumble' && S.recovered && S.recovered.team === 'O') || (type !== 'fumble' && c && c.team === 'O')) { R.retSpot = null; R.kickTeamBall = U.clamp(endX, 1, 99); R.desc = (k.muff ? 'MUFFED PUNT · KICKING TEAM RECOVERS' : 'KICKING TEAM RECOVERS') + ' AT THE ' + yardName(100 - R.kickTeamBall); R.grade = 95; }
+    else { R.retSpot = endX >= 100 ? 80 : spot(endX); R.retYds = k.fielded != null ? Math.round(k.fielded - R.retSpot) : 0; R.desc = (k.blocked ? 'PUNT BLOCKED · ' : `PUNT ${R.puntDist} YDS · `) + (endX >= 100 ? 'DOWNED IN THE END ZONE · TOUCHBACK' : `RETURN ${R.retYds} TO THE ${yardName(100 - R.retSpot)}`); R.grade = U.clamp(Math.round(60 + (R.retSpot - 60) * 0.8), 20, 92); }
+    R.hang = k.hang;
   } else if (S.kind === 'kickoff') {
     const k = S.kick;
+    if (!k.tb && type !== 'td' && c && c.team === 'D' && endX >= 100) { k.tb = true; S.msgs.push('DOWNED IN THE END ZONE · TOUCHBACK'); }
+    if (type === 'fumble' && S.recovered && S.recovered.team === 'O') { R.kickTeamBall = U.clamp(endX, 1, 99); R.desc = 'FUMBLE · KICKING TEAM RECOVERS AT THE ' + yardName(100 - R.kickTeamBall); R.grade = 97; }
+    else if (c && c.team === 'O' && !k.tb) { R.kickTeamBall = U.clamp(endX, 1, 99); R.desc = 'KICKING TEAM RECOVERS AT THE ' + yardName(100 - R.kickTeamBall); R.grade = 96; }
     if (k.tb) { R.retSpot = 80; R.desc = 'TOUCHBACK'; R.grade = 86; }
     else if (k.oob) { R.retSpot = 65; R.desc = 'KICK OUT OF BOUNDS'; R.grade = 25; }
     else if (type === 'td') { R.retSpot = 0; R.retTD = true; R.desc = 'KICK RETURNED FOR A TOUCHDOWN'; R.grade = 20; }
-    else { R.retSpot = U.clamp(endX, 1, 99); R.desc = 'RETURNED TO THE ' + yardName(100 - R.retSpot);
+    else { R.retSpot = U.clamp(endX, 1, 99); R.retYds = k.fielded != null ? Math.round(k.fielded - endX) : 0; R.desc = 'RETURNED TO THE ' + yardName(100 - R.retSpot);
       kickoffFouls(S, R); R.grade = U.clamp(Math.round(60 + (R.retSpot - 70) * 1.2), 20, 90); if (S.ev.tackler === S.user) { R.stats.tackles = 1; R.grade = 95; R.desc += ' · KICKER MAKES THE STOP!'; } }
   }
   // play-by-play record for team box scores (who caught, carried, tackled — by jersey number and slot)
@@ -1672,6 +1797,11 @@ function endPlay(S, type, endX) {
       intBy: S.intBy ? n(S.intBy) : null, pd: S.pd ? n(S.pd) : null, ff: S.ev.forcedBy ? n(S.ev.forcedBy) : null, sacker: R.sack && S.ev.tackler ? n(S.ev.tackler) : null };
   }
   if (S.kind === 'scrimmage') judge(S, R);
+  if (S.kind === 'scrimmage' && S.play && (S.play.fake || S.play.direct) && R.type !== 'penalty') {   // trick plays are tagged for the log, the box score and team stats
+    R.trick = S.play.id; R.fake = !!S.play.fake;
+    if (S.play.fake) R.desc = (S.play.st === 'punt' ? 'FAKE PUNT! ' : 'FAKE FIELD GOAL! ') + R.desc;
+    if (R.box) R.box.trick = S.play.id;
+  }
   if ((S.kind === 'fg' || S.kind === 'pat') && S.flags && S.flags.some((f) => !f.enforced)) R.kickFouls = S.flags.filter((f) => !f.enforced).map((f) => ({ id: f.id, by: f.by, num: f.num, name: PEN.name(f.id, S.setup.level) }));
   S.result = R;
 }

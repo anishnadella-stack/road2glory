@@ -24,6 +24,8 @@ const REPLAY = {
     r.frames.push(f); if (r.frames.length > 30 * 16) { r.frames.shift(); if (r.snapI) r.snapI--; }
   },
   finish() { const r = this.rec; this.rec = null; return r && r.frames.length > 10 ? r : null; },
+  // cut a running replay short (a new play is starting in 1v1)
+  stop() { if (!this.raf) return; cancelAnimationFrame(this.raf); this.raf = 0; const tag = document.getElementById('replayTag'); if (tag) tag.classList.add('hidden'); RN.camOverride = null; if (this._end) { const e = this._end; this._end = null; e(true); } },
   worth(R) { return R && (R.td || R.defTD || R.turnover || R.sack || R.safety || (R.yards >= 20 && R.kind === 'scrimmage') || (R.kind === 'fg' && (R.good || R.blocked) && R.dist >= 40)); },
   apply(r, i) {
     const S = r.S, f = r.frames[i], P = S.P;
@@ -39,7 +41,8 @@ const REPLAY = {
     const n = r.frames.length; let i = Math.max(0, (r.snapI || 0) - 12), speed = 0.75, paused = false, ang = 0, last = performance.now(), acc = 0, snap = true;
     const S = r.S, savedPhase = S.phase; S.phase = 'dead'; S.replaying = true;
     IN.flush();
-    const end = () => { cancelAnimationFrame(this.raf); tag.classList.add('hidden'); RN.camOverride = null; S.replaying = false; S.phase = savedPhase; this.apply(r, n - 1); IN.flush(); done(); };
+    const end = (cut) => { cancelAnimationFrame(this.raf); this.raf = 0; this._end = null; tag.classList.add('hidden'); RN.camOverride = null; S.replaying = false; S.phase = savedPhase; this.apply(r, n - 1); IN.flush(); if (!cut) done(); };
+    this._end = end;
     const loop = (now) => {
       this.raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, (now - last) / 1000); last = now;

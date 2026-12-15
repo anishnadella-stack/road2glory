@@ -201,6 +201,17 @@ See `data_src/GAMEPLAY_PENALTIES_CELEBRATIONS.md` for the full report (bugs, sta
 - `index.html`
 - `css/style.css`
 
+## v23 (Dec 15, 2026): special teams, defense, clock, 1v1 parity
+- **Rendering guard:** `PM.REQUIRE` + `js/assets/asset-manifest.json` + `tools/assets_check.py` (package.py refuses to build if it fails). The governor never drops to 2D; a bad pose isolates one character (`ch.err`), repeated faults pause with a visible notice (`P3D.notice/fault/retry`). Portraits (`P3D.portrait`) render the 3D model off-screen for cards, depth charts and battles; `APPEAR.player` picks it.
+- **Identity:** `js/jersey.js` (JERSEY rules + audit, TEAMROSTER full/special units), `js/numbers_data.js` (verified NFL numbers, built by `data_src/numbers/build_numbers.py`), audit at `data_src/numbers/audit_report.json`. AI ratings are seeded by roster `ap`. Sub-package slots NB / DIME / DOLLAR / LB4 / DL5 / DL6 come from the depth chart.
+- **Looks:** the default look is a stable placeholder from the roster identity (never inferred from name/position/team). `APPEAR.setLook` stores real looks per device under `rtg_appear_ovr` (saves untouched); `APPEAR.editor` opens from `[data-look]` buttons (depth chart, player card).
+- **Special teams:** `js/special.js` (ST): return calls (`RET_CALLS`, `PR_CALLS`), assignments, coverage lanes, punt build/meter/operation/flight, FG operation, AI kicker, `voluntaryDown` (V key). Engine routes kickoff/punt/FG through ST; returns tuned to ~22 yd kickoff / ~7 yd punt returns, TD ≤1–2% (`tests/return_bench.py`, `tests/punt_bench.py`, `tests/fg_timing.py`).
+- **Trick plays:** `TRICK_PLAYS` (playbook.js) with formations PUNT_FAKE / FG_FAKE / WILDCAT (`ident` maps engine slots to special-teams roster slots), `play.direct` direct snaps, `stDefense` (return/block unit look), fake recognition (`setup.fakeAlert`, `p.fakeFooled`). `PLAYLOCK.trickOK` gates them. Fixed the weak-arm throw solver (min-speed arc).
+- **Defense:** `DEF_FORMS`, `DEF_CALLS` (cat man/zone/match/blitz/prevent), `DEF_ADJ`; engine `alignDefense`, match zones (`A.match`), delayed rush (`A.delay`). `js/defart.js` draws cards from the engine's real alignment; `CALLER.defForm` subs by offensive personnel. Cameras: `RN.defCam/defMode/ballCall/kickBlockCam`.
+- **Clock:** MP `burn/spike` (chew clock on by default in 1v1: 28 s walk-up, :12 play clock; no-huddle 7 s), career `huddleBurn/spike`, two-minute warning in `MATCH.tick`.
+- **1v1:** return-call and punt-return choices, live punts, trick + goal-line tabs, defensive playsheet, referee card with accept/decline for whichever player is offended (`pen`/`penPick`), replays (`REPLAY.stop`, `MP.maybeReplay/replayLast`), celebrations (`celebMenu`/`celebPick`, poses in `meta.cel`). The same-computer button is gone (`tests/retired/mp1.py`).
+- **Tests added:** return_bench, punt_bench, fg_timing, vkey, trick, cams/cams4, playsheet, defsim, clock, mppen, mpceleb, look, engbench, render_regress, identity, portraits.
+
 ## v22
 - **Stacking:** layers for an in-flow canvas (match `#field`) have no z-index and come right after the canvas, so later UI siblings (`#presnap`, `#banner`, `#pause`, HUD) paint over them. Never give the 3D layers a z-index above UI panels.
 - **Pre-snap:** `preSnapUser` sets the render-only `u.preV`. A3 and `RN.player` use it in the pre phase, and the gameplay velocity at the snap is unchanged.

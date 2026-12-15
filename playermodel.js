@@ -9,6 +9,22 @@
 const PM = {
   ready: false, loading: null, meta: null, parts: {}, parts1: {}, order: null, masks: null, failed: false,
   base: (() => { try { const s = document.currentScript && document.currentScript.src; return s ? s.slice(0, s.lastIndexOf('/') + 1) : ''; } catch (e) { return ''; } })(),
+  // The improved (v20 Blender) model is the only player model. A model that fails these checks is refused with a visible
+  // notice (P3D.notice) instead of being drawn wrong or silently replaced. Mirrors js/assets/asset-manifest.json.
+  REQUIRE: { id: 'rtg-player-v20-blender', metaVersion: 1, sourceIncludes: 'Blender', bones: 21,
+    parts: ['armsleeves', 'belt', 'body', 'chincup', 'cleats', 'eyes', 'gloves', 'helmet', 'jersey', 'mask0', 'mask1', 'mask2', 'pants', 'socks', 'straps', 'visor'],
+    lod1Parts: ['armsleeves', 'body', 'cleats', 'gloves', 'helmet', 'jersey', 'mask', 'pants', 'socks'], morphs: ['african', 'asian', 'brow', 'jaw', 'lean', 'lineman', 'long', 'nose', 'power'] },
+  validate(meta) {
+    const Q = this.REQUIRE, bad = [];
+    if (!meta || meta.version !== Q.metaVersion) bad.push('model metadata version ' + (meta && meta.version));
+    if (meta && !String(meta.source || '').includes(Q.sourceIncludes)) bad.push('model is not the Blender-built template');
+    if (!this.order || this.order.length !== Q.bones) bad.push('skeleton has ' + (this.order ? this.order.length : 0) + ' bones, expected ' + Q.bones);
+    for (const n of Q.parts) if (!this.parts[n]) bad.push('missing part ' + n);
+    for (const n of Q.lod1Parts) if (!this.parts1[n]) bad.push('missing far-detail part ' + n);
+    const dict = this.parts.body && this.parts.body.dict; for (const k of Q.morphs) if (!dict || dict[k] == null) bad.push('missing body shape ' + k);
+    return bad;
+  },
+  retry() { this.failed = false; this.failReason = ''; this.loading = null; this.ready = false; this.parts = {}; this.parts1 = {}; this.order = null; return this.load(); },
   load() {
     if (this.ready || this.loading || this.failed || typeof THREE === 'undefined' || !THREE.GLTFLoader) return this.loading;
     const tryDir = async (dir) => { const r = await fetch(dir + 'player.json'); if (!r.ok) throw new Error('no meta'); return [dir, await r.json()]; };
@@ -32,8 +48,9 @@ const PM = {
         this.parts[o.name] = { geo: o.geometry, dict: o.morphTargetDictionary || {} };
       });
       const bg = this.parts.body.geo; this.masks = bg.attributes.color ? bg.attributes.color : null; if (this.masks) bg.deleteAttribute('color');
-      this.meta = meta; this.ready = true;
-    })().catch((e) => { console.warn('player model unavailable, using 2D figures', e); this.failed = true; });
+      const bad = this.validate(meta); if (bad.length) throw new Error('player model failed validation: ' + bad.slice(0, 3).join('; '));
+      this.meta = meta; this.ready = true; if (typeof P3D !== 'undefined') P3D.notice(null);
+    })().catch((e) => { console.error('player model unavailable', e); this.failed = true; this.failReason = String(e && e.message || e); this.loading = null; if (typeof P3D !== 'undefined') P3D.notice('The 3D player models could not be loaded (' + this.failReason + ').'); });
     return this.loading;
   },
   // ---------------- per-player shape ----------------

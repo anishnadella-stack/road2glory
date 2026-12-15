@@ -17,7 +17,29 @@ const ROSTERS = {
   e(full, num) { return { name: this.last(full), full, num }; },
   POS_GROUP: { QB: 'QB', HB: 'RB', WR: 'WR', DE: 'DE', LB: 'LB', CB: 'CB', K: null },
   // engine slot -> player for a team at this level ({} when we don't have real data)
+  // every engine slot for a team: the scrimmage lineup (real data where we have it, otherwise the team's fixed generated
+  // roster) plus all special-teams units, staffed from the same roster
   slots(level, abbr, mine, upos) {
+    const me = typeof CAREER !== 'undefined' && CAREER.C && CAREER.C.player && mine ? CAREER.C.player.first + ' ' + CAREER.C.player.last : '';
+    const full = typeof TEAMROSTER !== 'undefined' ? TEAMROSTER.full(level, abbr, mine) : null, base = this.slotsBase(level, abbr, mine, upos);
+    if (!full) return base;
+    const o = base || {}, B = TEAMROSTER.by(full.filter((p) => p.full !== me)), g = (pos, i) => (B[pos] || [])[i];
+    const want = { QB: g('QB', 0), RB: g('RB', 0), X: g('WR', 0), Z: g('WR', 1), SL: g('WR', 2), TE: g('TE', 0), LT: g('OL', 0), LG: g('OL', 1), C: g('OL', 2), RG: g('OL', 3), RT: g('OL', 4),
+      DE1: g('DE', 0), DE2: g('DE', 1), DT1: g('DT', 0), DT2: g('DT', 1), LB1: g('LB', 0), LB2: g('LB', 1), LB3: g('LB', 2), CB1: g('CB', 0), CB2: g('CB', 1), NB: g('CB', 2), S1: g('S', 0), S2: g('S', 1),
+      DIME: g('CB', 3) || g('S', 2), DOLLAR: g('S', 2) || g('CB', 4), LB4: g('LB', 3), DL5: g('DT', 2) || g('DE', 2), DL6: g('DE', 2) || g('DT', 3) };   // sub-package personnel (nickel / dime / dollar / 3-4 / goal line) are real roster players too
+    for (const k in want) if (!o[k] && want[k]) o[k] = want[k];
+    const st = TEAMROSTER.special(full, new Set([me]));
+    for (const k in st) if (!o[k] || ['K', 'P', 'KR', 'KR2'].includes(k) && !base) o[k] = st[k];
+    // identity fields every screen reads: number from the roster record, one appearance per person
+    const rec = new Map(full.map((p) => [p.full, p]));
+    for (const k in o) {
+      let p = o[k]; if (!p) { delete o[k]; continue; }
+      const f = rec.get(p.full); if (f && (p.hin == null || p.w == null)) p = o[k] = Object.assign({}, p, { hin: p.hin ?? f.hin, w: p.w ?? f.w });   // size from the roster record, never re-rolled
+      if (p.ap == null) p.ap = this.apFor(p.full || p.name);
+    }
+    return o;
+  },
+  slotsBase(level, abbr, mine, upos) {
     if (level === 'hs' || !level) {
       if (!mine) return null;
       const me = typeof CAREER !== 'undefined' && CAREER.C && CAREER.C.player ? CAREER.C.player.first + ' ' + CAREER.C.player.last : '', D = {}, e = (a) => a && this.e(a[0], a[1]);
@@ -47,9 +69,19 @@ const ROSTERS = {
     }
     return null; // other college rosters are generated
   },
+  // the colours of the team you're on right now (portraits are in your uniform)
+  teamCol(C) {
+    if (C.level === 'college' && typeof COLLEGE !== 'undefined' && C.col) { const t = COLLEGE.team(C); if (t) return [t.c1, t.c2]; }
+    if (C.level === 'nfl' && C.pro && typeof NFL_TEAMS !== 'undefined') { const t = NFL_TEAMS.find((x) => x.abbr === C.pro.team); if (t) return [t.c1, t.c2]; }
+    return [CBC.c1, CBC.c2];
+  },
+  // one appearance per real person, from his roster identity (never from his number, slot or position)
+  apFor(full) { return APPEAR.hash('roster|' + String(full || '').trim().toLowerCase()); },
   card(C) {
-    const l = this.depth(C); if (!l.length) return '';
-    return `<div class="card depth"><h4>DEPTH CHART · ${C.player.pos}</h4><div class="dc">${l.map((p, i) => `<div class="dc-r ${p.me ? 'me' : ''}"><i>${i + 1}</i><b>#${p.num}</b><span>${U.esc(p.n)}</span>${p.cls ? `<small>${p.cls}</small>` : ''}</div>`).join('')}</div></div>`;
+    const l = this.depth(C); if (!l.length) return ''; const [c1, c2] = this.teamCol(C), P = C.player;
+    const face = (p) => { const seed = p.me ? P.ap : this.apFor(p.n), o = { c1, c2, num: p.num, pos: P.pos, size: 34, w: p.me ? P.weight : undefined, hin: p.me ? APPEAR.hinOf(P.height) : undefined };
+      return `<span class="dc-face" data-lookwrap='${JSON.stringify(o).replace(/'/g, '&#39;')}'><span class="lk-face">${APPEAR.player(seed, o)}</span>${p.me ? '' : `<button class="lk-edit" data-look="${seed}" data-lookname="${U.esc(p.n)}" title="Set this player's look">✎</button>`}</span>`; };
+    return `<div class="card depth"><h4>DEPTH CHART · ${C.player.pos}</h4><div class="dc">${l.map((p, i) => `<div class="dc-r ${p.me ? 'me' : ''}"><i>${i + 1}</i>${face(p)}<b>#${p.num}</b><span>${U.esc(p.n)}</span>${p.cls ? `<small>${p.cls}</small>` : ''}</div>`).join('')}</div></div>`;
   },
   // depth chart list for your position group on your team, with you placed by your current role
   depth(C) {
@@ -74,6 +106,13 @@ const ROSTERS = {
 // =====================================================================
 const BATTLE = {
   name() { return U.pick(FIRST) + ' ' + U.pick(LAST); },
+  // a legal number for the rival at your position that nobody listed on your depth chart already wears
+  rivalNum(C, b) {
+    const taken = new Set(ROSTERS.depth(C).map((p) => +p.num)); taken.add(+C.player.num);
+    const R = JERSEY.range(C.player.pos, C.level || 'hs'), h = APPEAR.hash(b.rival);
+    for (let i = 0; i < R.length; i++) { const n = R[(h + i) % R.length]; if (!taken.has(n)) return n; }
+    return R[0];
+  },
   start(C, o) {
     const b = Object.assign({ rival: this.name(), tag: '', ovr: CAREER.ovr(C), pts: 0, weeks: 4, total: 4, for: 'Starter', log: [], season: C.season && C.season.year }, o);
     C.battleDone = null;
@@ -152,9 +191,12 @@ const BATTLE = {
   card(C) {
     const b = C.battle, last = C.battleDone;
     if (!b) return last && last.result ? `<div class="card battle done ${last.result}"><h4>POSITION BATTLE</h4><div class="bt-res">${last.result === 'won' ? 'WON' : 'LOST'}</div><small>vs ${U.esc(last.rival)}</small></div>` : '';
-    const pct = U.clamp(50 + b.pts / 2, 3, 97), P = C.player;
+    const pct = U.clamp(50 + b.pts / 2, 3, 97), P = C.player, [c1, c2] = ROSTERS.teamCol(C);
+    if (b.num == null) b.num = this.rivalNum(C, b);   // the rival is a roster player: his number is stored once, with him
+    if (b.ap == null) b.ap = ROSTERS.apFor(b.rival);
+    const me = APPEAR.player(P.ap, { c1, c2, num: P.num, pos: P.pos, w: P.weight, hin: APPEAR.hinOf(P.height), size: 64 }), them = APPEAR.player(b.ap, { c1, c2, num: b.num, pos: P.pos, size: 64 });
     return `<div class="card battle"><h4>POSITION BATTLE · ${b.weeks} WK LEFT</h4>
-      <div class="bt"><div class="bt-me"><b>${U.esc(P.last)}</b><small>#${P.num} · ${CAREER.ovr(C)}</small></div><div class="bt-vs">VS</div><div class="bt-them"><b>${U.esc(b.rival.split(' ').pop())}</b><small>${b.tag || 'Incumbent'} · ${b.ovr}</small></div></div>
+      <div class="bt"><div class="bt-me"><span class="bt-face">${me}</span><b>${U.esc(P.last)}</b><small>#${P.num} · ${CAREER.ovr(C)}</small></div><div class="bt-vs">VS</div><div class="bt-them"><span class="bt-face">${them}</span><b>${U.esc(b.rival.split(' ').pop())}</b><small>#${b.num} · ${b.tag || 'Incumbent'} · ${b.ovr}</small></div></div>
       <div class="bt-bar"><div style="width:${pct}%"></div><i style="left:50%"></i></div>
       <div class="bt-log">${b.log.map((x) => `<span class="${x >= 0 ? 'up' : 'dn'}">${x >= 0 ? '+' : ''}${x}</span>`).join('')}</div>
       ${this.pending(C) ? `<p class="gold"><b>Competition period this week:</b> ${U.esc(this.COMP[P.pos].title)}. It runs before your next game.</p><button class="btn gold" data-act="comp">GO TO COMPETITION PERIOD</button>` : C.week && C.week.comp ? `<p class="dim">This week: ${C.week.comp.skipped ? 'skipped the competition period' : C.week.comp.me + '/' + C.week.comp.n + ' vs ' + C.week.comp.rv + '/' + C.week.comp.n} (${C.week.comp.d >= 0 ? '+' : ''}${C.week.comp.d})</p>` : ''}</div>`;

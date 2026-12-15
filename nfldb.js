@@ -17,7 +17,7 @@ const NFLDB = {
   players(ab) {
     ab = this.key(ab); if (this._cache[ab]) return this._cache[ab];
     const rows = this.ok() && MADDEN26.teams[ab]; if (!rows) return [];
-    const A = MADDEN26.attrs, used = new Set(rows.map((r) => r[3]).filter((x) => x != null));
+    const A = MADDEN26.attrs;
     const L = rows.filter((r) => r[2]).map((r, i) => {
       const [n, mp, pos, num, ht, wt, ovr, s] = r, R = {};
       A.forEach((k, j) => { R[k] = +s.substr(j * 2, 2); });
@@ -25,10 +25,10 @@ const NFLDB = {
       R.KPW = pos === 'K' || pos === 'P' ? U.clamp(ovr + 3, 50, 99) : 30; R.KAC = pos === 'K' || pos === 'P' ? U.clamp(ovr, 50, 99) : 30;
       const sp = n.split(' '); return { n, first: sp[0], last: sp.slice(1).join(' ') || sp[0], mp, pos, num, numAssigned: num == null, ht, wt, ovr, R, src: 'M26' };
     });
-    for (const p of L) if (p.num == null) { // give a free, position-legal number
-      for (const [a, b] of this.NUMS[p.pos] || [[1, 99]]) { for (let k = a; k <= b; k++) if (!used.has(k)) { p.num = k; break; } if (p.num != null) break; }
-      if (p.num == null) p.num = 0; used.add(p.num);
-    }
+    // jersey numbers come from the verified table (js/numbers_data.js: official 2025 NFL rosters, Madden site as fallback).
+    // A player with no verified number wears none ('') — the game never makes one up for a real player.
+    const V = (typeof NFL_NUMS !== 'undefined' && NFL_NUMS[ab]) || {};
+    for (const p of L) { const v = V[p.n]; if (v != null) { p.num = v; p.numVerified = true; } else { p.num = ''; p.numVerified = false; } }
     // depth order inside each position: Madden OVR
     L.sort((a, b) => b.ovr - a.ovr);
     return (this._cache[ab] = L);

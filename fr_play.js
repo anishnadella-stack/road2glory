@@ -132,7 +132,7 @@ const FRPLAY = {
       if (c.slot) { this.defSlot = c.slot; return this.callDefense(); }
       if (c.k === 'simdrive') { FRSIM.simDrive(G); this.ticker(G.log.slice(-4)); this.bug(); return setTimeout(() => this.loop(), 600); }
       if (c.k === 'simgame') { this.mode = 'sim'; return this.loop(); }
-      const kind = FRSIM.call(G), type = kind === 'run' ? 'run' : 'pass', pool = PLAYS.filter((p) => p.type === type && !p.hail);
+      const kind = FRSIM.call(G), type = kind === 'run' ? 'run' : 'pass', pool = PLAYS.filter((p) => p.type === type && !p.hail && !p.st && p.cat !== 'trick');
       this.runSnap(U.pick(pool), false, c.def);
     });
   },

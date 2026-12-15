@@ -1,0 +1,67 @@
+{
+ "id": "rtg-player-v20-blender",
+ "note": "The improved Blender-built player model (v20). tests/assets_check.py and tools/package.py refuse any build whose model files do not match this manifest; playermodel.js refuses to render a model that fails the structural checks below.",
+ "files": {
+  "player.glb": {
+   "bytes": 4742940,
+   "sha256": "1767c286da0f203b06f96ccae0246371f439546108c2f34f4da4f6e62757a6cc"
+  },
+  "player_lod1.glb": {
+   "bytes": 1377556,
+   "sha256": "02956f67faec595c86977c815577840bb64dcb0dc1988bb277cf21ad2d1292f9"
+  },
+  "player.json": {
+   "bytes": 8987,
+   "sha256": "42fa12a77e1e014f484fa63df1f95fbf70bd82d67907a39264b73ee5cf1cc43e"
+  },
+  "eye.png": {
+   "bytes": 610817,
+   "sha256": "4659691c7295ad6206c78b003e5fd0e5f91dcd53032fa914a229bb48cabe424b"
+  }
+ },
+ "require": {
+  "metaVersion": 1,
+  "sourceIncludes": "Blender",
+  "bones": 21,
+  "parts": [
+   "armsleeves",
+   "belt",
+   "body",
+   "chincup",
+   "cleats",
+   "eyes",
+   "gloves",
+   "helmet",
+   "jersey",
+   "mask0",
+   "mask1",
+   "mask2",
+   "pants",
+   "socks",
+   "straps",
+   "visor"
+  ],
+  "lod1Parts": [
+   "armsleeves",
+   "body",
+   "cleats",
+   "gloves",
+   "helmet",
+   "jersey",
+   "mask",
+   "pants",
+   "socks"
+  ],
+  "morphs": [
+   "african",
+   "asian",
+   "brow",
+   "jaw",
+   "lean",
+   "lineman",
+   "long",
+   "nose",
+   "power"
+  ]
+ }
+}

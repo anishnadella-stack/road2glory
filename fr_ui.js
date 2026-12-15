@@ -7,7 +7,7 @@ const FRUI = {
   tab: 'home', sub: null,
   $(id) { return document.getElementById(id); },
   crest(t, sz = 44) { return t ? BRANDING.logo(t, sz) : ''; },
-  face(p, sz = 44, helmet) { const t = FR.T(p.team); return `<span class="pface" style="width:${sz}px;height:${sz * 1.2}px">${APPEAR.portrait(p.ap, { c1: t ? t.c1 : '#3a3f4a', c2: t ? t.c2 : '#ddd', num: p.num, w: p.wt, size: sz, helmet })}</span>`; },
+  face(p, sz = 44, helmet) { const t = FR.T(p.team); return `<span class="pface" style="width:${sz}px;height:${sz * 1.2}px">${APPEAR.player(p.ap, { c1: t ? t.c1 : '#3a3f4a', c2: t ? t.c2 : '#ddd', num: p.num, w: p.wt, hin: p.ht, pos: p.pos, name: p.ln, size: sz, helmet })}</span>`; },
   stars(n) { return '<span class="stars">' + '★'.repeat(n) + '<i>' + '★'.repeat(Math.max(0, 5 - n)) + '</i></span>'; },
   ovrC(o) { return o >= 90 ? 'o90' : o >= 80 ? 'o80' : o >= 70 ? 'o70' : o >= 60 ? 'o60' : 'o50'; },
   ovr(o) { return `<b class="ovr ${this.ovrC(o)}">${o}</b>`; },
@@ -231,7 +231,7 @@ const FRUI = {
     const car = p.car.slice().reverse(), lineFor = (s) => FR.statLine(p.pos, s);
     const tot = (lv) => FR.careerTotals(p, lv);
     const html = `<div class="pcard-big" style="--c1:${t ? t.c1 : '#333'};--c2:${t ? t.c2 : '#ddd'}">
-      <div class="pc-head"><div class="pc-port">${APPEAR.portrait(p.ap, { c1: t ? t.c1 : '#3a3f4a', c2: t ? t.c2 : '#ddd', num: p.num, w: p.wt, size: 170 })}</div>
+      <div class="pc-head"><div class="pc-port" data-lookwrap='${JSON.stringify({ c1: t ? t.c1 : '#3a3f4a', c2: t ? t.c2 : '#ddd', num: p.num, w: p.wt, hin: p.ht, pos: p.pos, name: p.ln, size: 170 }).replace(/'/g, '&#39;')}'><span class="lk-face">${APPEAR.player(p.ap, { c1: t ? t.c1 : '#3a3f4a', c2: t ? t.c2 : '#ddd', num: p.num, w: p.wt, hin: p.ht, pos: p.pos, name: p.ln, size: 170 })}</span><button class="lk-edit big" data-look="${p.ap}" data-lookname="${U.esc(FR.name(p))}" title="Set this player's look">✎ LOOK</button></div>
         <div class="pc-id"><div class="kicker">${t ? U.esc(t.name) : p.team === 'HS' ? U.esc(p.hs) : p.team === 'FA' ? 'FREE AGENT' : ''} · #${p.num}</div><h2>${U.esc(FR.name(p))}</h2>
           <div class="pc-tags"><span>${FRD.POS_NAME[p.pos]}</span><span>${Math.floor(p.ht / 12)}'${p.ht % 12}" · ${p.wt} lb</span><span>${p.yr ? this.cls(p) : 'Age ' + p.age}</span><span>${U.esc(p.city)}, ${p.home}</span>${p.stars ? '<span>' + this.stars(p.stars) + '</span>' : ''}</div>
           <div class="pc-big"><div><small>OVR</small>${this.ovr(p.ovr)}</div><div><small>POTENTIAL</small><b>${mine || nfl ? this.potL(p) : '?'}</b></div><div><small>DEV</small>${mine ? this.dev(p) : '<b>?</b>'}</div><div><small>MORALE</small><b>${p.mor}</b></div>${mine ? `<div><small>TRUST</small><b>${p.tr}</b></div>` : ''}</div>

@@ -27,18 +27,39 @@ const P3D = {
   mode() { return (typeof PREFS !== 'undefined' && PREFS.d && PREFS.d.models) || 'auto'; }, // auto | high | performance | 2d
   active() {
     const m = this.mode(); if (!this.on || m === '2d' || !this.supported()) return false;
-    if (m === 'auto') return !this.soft && !this.gov.off;
-    return true;
+    if (m === 'auto' && this.soft) { this.notice('Your browser is drawing graphics in software (hardware acceleration is off), so the 3D players are paused. Turn on hardware acceleration in your browser settings, or choose Player models → High in Settings to force them.', true); return false; }
+    return !PM.failed;
   },
-  // quality governor (auto mode): q 0 = 12 near-detail players, 1 = 8, 2 = 4, 3 = far meshes only + 1x pixels, then 2D figures.
-  // Steps down after ~1.5 s of slow frames, back up after ~6 s of headroom.
-  gov: { q: 1, ema: 16, slow: 0, fast: 0, last: 0, off: false, log: [] },
+  // ---------------- visible state: the game never swaps the 3D players for the old 2D figures without saying so ----------------
+  _note: null,
+  notice(msg, soft) {
+    if (typeof document === 'undefined') return; let el = document.getElementById('p3dNote');
+    if (!msg) { if (el) el.remove(); this._note = null; return; }
+    if (this._note === msg) return; this._note = msg;
+    if (!el) { el = document.createElement('div'); el.id = 'p3dNote'; el.className = 'p3d-note'; document.body.appendChild(el); }
+    el.innerHTML = `<b>3D PLAYERS ${soft ? 'PAUSED' : 'UNAVAILABLE'}</b><span>${U.esc(msg)}</span><button id="p3dRetry">RETRY</button><button id="p3dHide">✕</button>`;
+    el.querySelector('#p3dRetry').onclick = () => this.retry(); el.querySelector('#p3dHide').onclick = () => { el.style.display = 'none'; };
+  },
+  faults: 0,
+  // a frame that threw: keep 3D on and try again next frame; only a renderer that keeps failing is paused, visibly
+  fault(err) {
+    console.error('3D players: frame failed', err); this.faults++; this.lastErr = String(err && err.message || err);
+    if (this.faults >= 30) { this.on = false; this.notice('The 3D renderer kept failing (' + this.lastErr + ').'); }
+  },
+  frameOK() { this.faults = 0; },
+  retry() { this.on = true; this.faults = 0; this.gov.q = 1; this.gov.ema = 16; this._sup = undefined; this.notice(null); if (PM.failed) PM.retry(); },
+  // which players the 2D renderer must still draw: only men whose 3D character failed (each one is logged and counted)
+  fallback(p, S) { const h = this.hosts.get(RN.cv), ch = h && h.chars.get(this.key(p, S)); return !!(ch && ch.err); },
+  // quality governor (auto mode): q 0 = 12 near-detail players, 1 = 8, 2 = 4, 3 = far meshes only + 1x pixels.
+  // Steps down after ~1.5 s of slow frames, back up after ~6 s of headroom. It never drops the 3D players: in v20 it
+  // switched to the old 2D figures after its last step, which is what looked like the improved models "reverting".
+  gov: { q: 1, ema: 16, slow: 0, fast: 0, last: 0, log: [] },
   govern(now) {
     const G = this.gov, dt = G.last ? now - G.last : 16; G.last = now; if (dt > 250) return; // tab was hidden / paused
     G.ema += (dt - G.ema) * 0.08;
-    if (this.mode() !== 'auto' || G.off) return;
+    if (this.mode() !== 'auto') return;
     if (G.ema > 30) { G.slow += dt; G.fast = 0; } else if (G.ema < 19) { G.fast += dt; G.slow = 0; } else { G.slow = Math.max(0, G.slow - dt); G.fast = 0; }
-    if (G.slow > 1500) { G.slow = 0; G.ema = 22; if (G.q < 3) G.q++; else { G.off = true; } G.log.push(Math.round(now) + ' slow → ' + (G.off ? '2D' : 'q' + G.q)); }
+    if (G.slow > 1500) { G.slow = 0; G.ema = 22; if (G.q < 3) { G.q++; G.log.push(Math.round(now) + ' slow → q' + G.q); } }
     if (G.fast > 6000 && G.q > 0) { G.fast = 0; G.q--; G.log.push(Math.round(now) + ' fast → q' + G.q); }
   },
   nearCount() { const m = this.mode(); if (m === 'high') return 12; if (m === 'performance') return 0; return [12, 8, 4, 0][this.gov.q]; },
@@ -115,6 +136,55 @@ const P3D = {
   },
   // one shared template, instanced per player (skeleton, morphs, colours, textures)
   assemble(ch, lod) { return PM.instance(ch, lod); },
+  // ---------------- roster portraits: the improved model on cards, depth charts, position battles, customization ----------------
+  // Rendered off-screen into a render target with the shared renderer (nothing is ever drawn on the page's 3D layer, so
+  // a portrait can't leak outside its card), then cached as an image. spec: { ap, num, name, pos, hin, w, c1, c2, size }
+  ports: new Map(), _pq: new Map(),
+  portraitKey(s) { return [s.ap >>> 0, s.num, s.c1, s.c2, s.pos, s.hin || 73, s.w || 210].join('|'); },
+  portrait(s) {
+    if (!this.supported() || this.mode() === '2d' || PM.failed) return null;   // caller falls back to the SVG bust (2D mode / no WebGL, with the notice)
+    const k = this.portraitKey(s), url = this.ports.get(k), sz = s.size || 120;
+    if (url) return `<img class="p3d-port" style="width:${sz}px;height:${Math.round(sz * 1.2)}px" src="${url}" alt="">`;
+    this._pq.set(k, s); this.pump();
+    return `<img class="p3d-port pending" data-pk="${U.esc(k)}" style="width:${sz}px;height:${Math.round(sz * 1.2)}px" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" alt="">`;
+  },
+  pump() {
+    if (this._pumping) return; this._pumping = true;
+    const go = async () => {
+      try { if (!PM.ready) await PM.load(); if (!PM.ready) return; } catch (e) { return; } finally { if (!PM.ready) this._pumping = false; }
+      const step = () => {
+        const t0 = performance.now();
+        for (const [k, s] of this._pq) { this._pq.delete(k); try { this.ports.set(k, this.renderPortrait(s)); } catch (e) { console.error('portrait failed', e); continue; } for (const img of document.querySelectorAll('img.p3d-port[data-pk]')) if (img.dataset.pk === k) { img.src = this.ports.get(k); img.classList.remove('pending'); } if (performance.now() - t0 > 24) break; }
+        if (this._pq.size) requestAnimationFrame(step); else this._pumping = false;
+      };
+      requestAnimationFrame(step);
+    };
+    go();
+  },
+  renderPortrait(s) {
+    const R = this.renderer(), W = 240, H = 288;
+    if (!this._ps) {
+      const scene = new THREE.Scene(), world = new THREE.Group(); world.matrixAutoUpdate = false; world.matrix.set(1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1); scene.add(world); scene.environment = this.env;
+      scene.add(new THREE.HemisphereLight(0xdfeaff, 0x3e5a30, 0.5)); const key = new THREE.DirectionalLight(0xfff3e0, 1.9); key.position.set(30, 40, 25); scene.add(key); const rim = new THREE.DirectionalLight(0xbfd8ff, 0.9); rim.position.set(-20, 25, -30); scene.add(rim);
+      const rt = new THREE.WebGLRenderTarget(W, H, { samples: R.capabilities.isWebGL2 ? 4 : 0 }); rt.texture.encoding = THREE.sRGBEncoding;
+      this._ps = { scene, world, rt, cam: new THREE.PerspectiveCamera(24, W / H, 0.1, 50), buf: new Uint8Array(W * H * 4), cv: document.createElement('canvas') }; this._ps.cv.width = W; this._ps.cv.height = H;
+    }
+    const P = this._ps, light = RN.isLight ? RN.isLight(s.c1 || '#333') : false;
+    const p = { team: 'O', slot: 'PORT', role: s.pos || 'WR', pos: s.pos, num: s.num, name: s.name, hin: s.hin || 73, w: s.w || 210, ap: s.ap >>> 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, face: [1, 0], anim: 0,
+      uni: { jersey: s.c1 || '#3b4a6b', num: light ? '#111111' : (s.c2 && s.c2 !== s.c1 ? s.c2 : '#ffffff'), pants: s.c2 || '#dddddd', helmet: s.c1 || '#3b4a6b', stripe: s.c2 || '#ffffff', socks: s.c1 || '#3b4a6b' } };
+    const S = { setup: { level: 'college' }, P: [p], t: 0, phase: 'post', kind: 'portrait', ball: { st: 'dead' }, engs: [], ev: { assists: [] } };
+    const ch = this.build(p, S), rig = PM.instance(ch, 0); PM.setDetail(rig, true); P.world.add(rig.root);
+    const hin = p.hin, sc = (hin / 36) / PM.height(), X = { px: 0, py: 0, pz: 0, c: 1, s: 0, sc, sole: PM.meta.sole, yaw: 0, dt: 1 / 60 };
+    for (let i = 0; i < 3; i++) A3.pose(ch, rig, S, X);
+    rig.root.matrix.compose(new THREE.Vector3(0, 0, 0), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.32), new THREE.Vector3(sc, sc, sc)); rig.root.matrixWorldNeedsUpdate = true;
+    const top = hin / 36, cy = top * 0.86;                                 // head and shoulders, three-quarter view
+    P.cam.position.set(1.55, cy + 0.08, 0.42); P.cam.lookAt(0, cy + 0.04, 0.02); P.cam.updateMatrixWorld();
+    const prevRT = R.getRenderTarget(); R.setRenderTarget(P.rt); R.setClearColor(0x000000, 0); R.clear(); R.render(P.scene, P.cam); R.readRenderTargetPixels(P.rt, 0, 0, W, H, P.buf); R.setRenderTarget(prevRT);
+    P.world.remove(rig.root); PM.release(rig);
+    const g = P.cv.getContext('2d'), img = g.createImageData(W, H);
+    for (let y = 0; y < H; y++) img.data.set(P.buf.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);   // GL rows are bottom-up
+    g.putImageData(img, 0, 0); return P.cv.toDataURL('image/png');
+  },
   // ---------------- posing: js/anim3d.js (A3) builds the skeleton pose from the game state ----------------
   sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; },
   // ---------------- per-frame ----------------
@@ -159,21 +229,26 @@ const P3D = {
       // a new play hands us new player objects; the rig is kept as long as the man is the same (identity, uniform, build)
       let ch = h.chars.get(k); const id = this._idc.get(p) || this._idc.set(p, this.ident(p, S)).get(p);
       if (!ch || ch.id !== id) { if (ch) this.drop(ch, h, true); ch = this.build(p, S); ch.id = id; h.chars.set(k, ch); }
-      if (ch.p !== p) { ch.p = p; ch.prev = null; }
+      if (ch.p !== p) { ch.p = p; ch.prev = null; if (ch.err) { ch.err = null; if (ch.rig) { h.world.remove(ch.rig.root); ch.rig = null; } } }   // a failed man gets a fresh attempt every play
       // level of detail: the nearest players get the full template, the rest the decimated set (same skeleton and morphs)
       const want = d < 34 && rank.get(p) < NEAR ? 0 : 1;
-      if (this.ready(ch)) for (const l of want ? [1] : [1, 0]) if (!ch.built[l] && this.budget(t0)) ch.built[l] = this.assemble(ch, l);
-      const use = ch.built[want] || ch.built[1 - want];
+      // every man gets his far-detail rig at once (cheap, and nobody is ever drawn as a placeholder); full-detail
+      // upgrades for the nearest players are spread over frames
+      if (this.ready(ch) && !ch.err) {
+        try { if (!ch.built[1]) ch.built[1] = this.assemble(ch, 1); if (!want && !ch.built[0] && this.budget(t0)) ch.built[0] = this.assemble(ch, 0); }
+        catch (e) { ch.err = e; console.error('3D player could not be built', p.name, p.num, e); }
+      }
+      const use = ch.err ? null : ch.built[want] || ch.built[1 - want];
       if (!use) { if (ch.rig) { h.world.remove(ch.rig.root); ch.rig = null; } continue; }
       if (use.lod === 0) PM.setDetail(use, d < 22);
       if (ch.rig !== use) { if (ch.rig) h.world.remove(ch.rig.root); ch.rig = use; h.world.add(use.root); }
       F.s.center.set(p.x, Math.max(0, p.z || 0) + 1.0, p.y); F.s.radius = 1.7;   // game (x, y, z) -> three (x, z, y)
       const vis = F.f.intersectsSphere(F.s); use.root.visible = vis; if (!vis) { ch.sm = null; continue; }
-      this.place(ch, p, S, h); n++;
+      try { this.place(ch, p, S, h); n++; } catch (e) { ch.err = e; use.root.visible = false; console.error('3D player pose failed', p.name, p.num, e); }
     }
     for (const [k, ch] of h.chars) if (!seen.has(k)) { if (ch.rig) { h.world.remove(ch.rig.root); ch.rig = null; } if (!S.P.includes(ch.p)) { this.drop(ch, h, true); h.chars.delete(k); } }
     this.ball(S, h);
-    h.R.render(h.scene, h.cam);
+    h.R.render(h.scene, h.cam); this.frameOK();
     this.stats = { chars: n, tris, calls: h.R.info.render.calls, ms: performance.now() - t0, tri: h.R.info.render.triangles };
     return h;
   },

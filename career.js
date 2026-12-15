@@ -316,7 +316,7 @@ const CAREER = {
     const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['recruit', 'RECRUITING'], ['plan', 'PLAN'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['mates', 'TEAM STATS'], ['save', 'SETTINGS']];
     UI.render(`<div class="hub">
       <header class="hub-head" style="--tc:${CBC.c1};--tc2:${CBC.c2}">
-        <div class="pc-port">${APPEAR.portrait(P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)), { c1: CBC.c1, c2: CBC.c2, num: P.num, w: P.weight, size: 92 })}</div>
+        <div class="pc-port">${APPEAR.player(P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)), { c1: CBC.c1, c2: CBC.c2, num: P.num, w: P.weight, hin: APPEAR.hinOf(P.height), pos: P.pos, name: P.last, size: 92 })}</div>
         <div class="pc-main"><div class="pc-name"><span class="hub-logo">${BRANDING.logo({ abbr: 'CBC', c1: CBC.c1, c2: CBC.c2, lg: 'hs' }, 40)}</span>${U.esc(P.first)} <b>${U.esc(P.last)}</b></div>
           <div class="pc-sub">${P.pos} · ${arch.name} · ${P.height} ${P.weight} lb · CBC Cadets · Class of ${C.hs ? C.hs.grad : 2027} · ${HSDEPTH.label(C)}</div></div>
         <div class="pc-stats"><div><small>OVR</small><b>${ovr}</b></div><div><small>STARS</small><b class="gold">${U.stars(P.stars)}</b></div><div><small>TAPE</small><b>${Math.round(C.tape)}</b></div><div><small>POS RANK</small><b>#${this.rank(C)}</b></div><div><small>RECORD</small><b>${C.season.w}-${C.season.l}</b></div></div>

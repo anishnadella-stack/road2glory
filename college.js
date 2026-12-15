@@ -174,7 +174,7 @@ const COLLEGE = {
     const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['team', 'TEAM & POLL'], ['plan', 'PLAN'], ['nil', 'NIL & MONEY'], ['staff', 'YOUR TEAM'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['mates', 'TEAM STATS'], ['league', 'LEAGUE STATS'], ['races', 'AWARD RACES'], ['awards', 'AWARDS & DRAFT'], ['save', 'SETTINGS']];
     UI.render(`<div class="hub">
       <header class="hub-head" style="--tc:${me.c1};--tc2:${me.c2}">
-        <div class="pc-port">${APPEAR.portrait(P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)), { c1: me.c1, c2: me.c2, num: P.num, w: P.weight, size: 92 })}</div>
+        <div class="pc-port">${APPEAR.player(P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)), { c1: me.c1, c2: me.c2, num: P.num, w: P.weight, hin: APPEAR.hinOf(P.height), pos: P.pos, name: P.last, size: 92 })}</div>
         <div class="pc-main"><div class="pc-name"><span class="hub-logo">${BRANDING.logo(Object.assign({ lg: 'college' }, me), 40)}</span>${U.esc(P.first)} <b>${U.esc(P.last)}</b></div>
           <div class="pc-sub">${P.pos} · ${CAREER.arch(C).name} · ${this.yearName(C)} · ${rk ? '#' + rk + ' ' : ''}${me.name} ${me.mascot} · ${CONF_NAMES[me.conf]} · ${C.calYear} season</div></div>
         <div class="pc-stats"><div><small>OVR</small><b>${ovr}</b></div><div><small>DEPTH</small><b>${DEPTH.label(C, C.col.rank || (C.col.depth === 'Starter' ? 1 : C.col.depth === 'Backup' ? 2 : 3))}</b></div><div><small>TRUST</small><b>${Math.round(C.life.coachTrust)}</b></div><div><small>RECORD</small><b>${C.season.w}-${C.season.l}</b></div><div><small>BANK</small><b class="${(C.col.cash || 0) < 0 ? 'dn' : ''}">${NIL.fmt(C.col.cash)}</b></div></div>

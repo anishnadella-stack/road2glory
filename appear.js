@@ -11,7 +11,26 @@ const APPEAR = {
   rng(seed) { let s = (seed * 2654435761) >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; },
   hash(str) { let h = 2166136261; for (const c of String(str)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; },
   cache: new Map(),
+  // ---- accurate looks: the default look is a stable placeholder seeded from the roster identity (never inferred from a
+  // name, position or team). Anyone can set a player's real appearance here; it is stored on this device under its own
+  // key (saves are never touched) and every surface — 3D model, portraits, depth charts, cards, replays — follows it.
+  OVR_KEY: 'rtg_appear_ovr', _ovr: null, ver: 0, mcache: new Map(),
+  ovr() { if (!this._ovr) { try { this._ovr = JSON.parse(localStorage.getItem(this.OVR_KEY) || '{}') || {}; } catch (e) { this._ovr = {}; } } return this._ovr; },
+  look(seed) { return this.ovr()[(seed >>> 0) || 1] || null; },
+  setLook(seed, o, name) {
+    seed = (seed >>> 0) || 1; const all = this.ovr();
+    if (o) all[seed] = Object.assign({}, o, name ? { name } : {}); else delete all[seed];
+    try { localStorage.setItem(this.OVR_KEY, JSON.stringify(all)); } catch (e) { }
+    this.ver++; this.mcache.clear();
+    if (typeof P3D !== 'undefined') { P3D.ports && P3D.ports.clear(); for (const h of (P3D.hosts || new Map()).values()) { for (const ch of h.chars.values()) P3D.drop(ch, h, true); h.chars.clear(); } }
+  },
   of(seed) {
+    seed = (seed >>> 0) || 1;
+    const o = this._ovr === null ? this.look(seed) : this._ovr[seed];
+    if (o) { const k = seed + ':' + this.ver; let m = this.mcache.get(k); if (!m) { const B = this.base(seed); m = Object.assign({}, B); if (o.skinI != null) { m.skinI = o.skinI; m.skin = this.SKIN[o.skinI]; } if (o.hairC != null) m.hairC = this.HAIRC[o.hairC]; if (o.hair != null) m.hair = o.hair; if (o.beard != null) m.beard = o.beard; m.custom = true; this.mcache.set(k, m); } return m; }
+    return this.base(seed);
+  },
+  base(seed) {
     seed = (seed >>> 0) || 1; const c = this.cache.get(seed); if (c) return c;
     const r = this.rng(seed), pick = (a) => a[Math.floor(r() * a.length)], wpick = (ws) => { let t = r() * ws.reduce((a, b) => a + b, 0); for (let i = 0; i < ws.length; i++) { t -= ws[i]; if (t <= 0) return i; } return ws.length - 1; };
     const skin = wpick([10, 12, 12, 14, 18, 20, 14]);
@@ -33,6 +52,13 @@ const APPEAR = {
   },
   // seed for a career (Road to Glory) player so his look stays fixed across HS → college → NFL
   seedFor(first, last, num) { return this.hash((first || '') + '|' + (last || '') + '|' + (num || 0)); },
+  // a PLAYER's picture: the improved 3D model (P3D.portrait) everywhere it can render; the SVG bust is kept for coaches,
+  // executives and the explicit 2D mode. o: { c1, c2, num, w, size, hin, pos, name }
+  hinOf(h) { const m = /(\d+)\s*'\s*(\d+)/.exec(String(h || '')); return m ? +m[1] * 12 + +m[2] : +h > 50 ? +h : 73; },
+  player(seed, o = {}) {
+    const h = typeof P3D !== 'undefined' && P3D.portrait ? P3D.portrait({ ap: seed, num: o.num, name: o.name, pos: o.pos, hin: o.hin, w: o.w, c1: o.c1, c2: o.c2, size: o.size }) : null;
+    return h || this.portrait(seed, o);
+  },
   // ---------------- SVG portrait (bust) ----------------
   // o: { c1, c2, num, helmet:bool, w (weight), size }
   portrait(seed, o = {}) {
@@ -91,3 +117,28 @@ const APPEAR = {
     </svg>`;
   },
 };
+
+// the look editor: any element with data-look="<seed>" opens it (depth charts, player cards)
+APPEAR.editor = (seed, name, onDone) => {
+  seed = (seed >>> 0) || 1; const cur = APPEAR.of(seed), o = Object.assign({}, APPEAR.look(seed) || {});
+  const val = (k, d) => o[k] != null ? o[k] : d;
+  const draw = () => {
+    const sw = APPEAR.SKIN.map((c, i) => `<button class="lk-sw ${val('skinI', cur.skinI) === i ? 'on' : ''}" data-k="skinI" data-v="${i}" style="background:${c}" title="Tone ${i + 1}"></button>`).join('');
+    const hc = APPEAR.HAIRC.map((c, i) => `<button class="lk-sw ${APPEAR.HAIRC[val('hairC', APPEAR.HAIRC.indexOf(cur.hairC))] === c ? 'on' : ''}" data-k="hairC" data-v="${i}" style="background:${c}"></button>`).join('');
+    const hs = ['Buzz', 'Short', 'Fade', 'Twists', 'Locs', 'Afro', 'Curly', 'Flow'].map((n, i) => `<button class="lk-b ${val('hair', cur.hair) === i ? 'on' : ''}" data-k="hair" data-v="${i}">${n}</button>`).join('');
+    const bd = ['None', 'Stubble', 'Goatee', 'Short', 'Full'].map((n, i) => `<button class="lk-b ${val('beard', cur.beard) === i ? 'on' : ''}" data-k="beard" data-v="${i}">${n}</button>`).join('');
+    const prev = APPEAR.portrait(seed, { size: 120, name, num: '' });   // the live preview is the SVG bust (instant); the 3D portrait re-renders on save
+    UI.modal(`<h2>PLAYER LOOK${name ? ' · ' + U.esc(name) : ''}</h2>
+      <p class="lk-note">Default looks are placeholders kept stable for each roster player — the game never guesses skin tone from a name, position or team. If you know how this player really looks, set it here; it applies everywhere on this device.</p>
+      <div class="lk-grid"><div class="lk-prev">${prev}</div><div><h4>SKIN TONE</h4><div class="lk-row">${sw}</div><h4>HAIR</h4><div class="lk-row">${hs}</div><div class="lk-row">${hc}</div><h4>FACIAL HAIR</h4><div class="lk-row">${bd}</div></div></div>
+      <div class="row end"><button class="btn ghost" data-m="reset">Back to default</button><button class="btn" data-m="cancel">Cancel</button><button class="btn gold" data-m="save">Save look</button></div>`, (m) => {
+        if (m === 'save') { APPEAR.setLook(seed, Object.keys(o).length ? o : null, name); UI.closeModal(); onDone && onDone(); }
+        else if (m === 'reset') { APPEAR.setLook(seed, null); UI.closeModal(); onDone && onDone(); }
+        else UI.closeModal();
+      });
+    const box = document.getElementById('modal') || document.body;
+    box.querySelectorAll('[data-k]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); o[b.dataset.k] = +b.dataset.v; const keep = APPEAR._ovr[seed]; APPEAR._ovr[seed] = o; APPEAR.mcache.clear(); APPEAR.ver++; draw(); if (keep) APPEAR._ovr[seed] = keep; else delete APPEAR._ovr[seed]; APPEAR.mcache.clear(); APPEAR.ver++; });
+  };
+  APPEAR.ovr(); draw();
+};
+if (typeof document !== 'undefined') document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-look]'); if (!b) return; e.preventDefault(); e.stopPropagation(); APPEAR.editor(+b.dataset.look, b.dataset.lookname || '', () => { UI.toast('Look saved — it shows everywhere on this device'); const f = b.closest('[data-lookwrap]'); if (f && f.dataset.lookwrap) { const n = f.querySelector('.lk-face'); if (n) n.innerHTML = APPEAR.player(+b.dataset.look, JSON.parse(f.dataset.lookwrap)); } }); }, true);

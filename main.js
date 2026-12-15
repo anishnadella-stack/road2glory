@@ -1,6 +1,8 @@
 'use strict';
 (async function main() {
   IN.init();
+  // preload the player model at boot so no screen ever has to wait for it (or show stand-ins)
+  if (typeof PM !== 'undefined' && typeof P3D !== 'undefined' && P3D.mode() !== '2d') PM.load();
   await SAVE.init();
   const flush = () => { if (SAVE._pending || SAVE._retry) SAVE.flush(); };
   addEventListener('beforeunload', flush); document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });

@@ -60,7 +60,9 @@ const RN = {
     c.F = this.H * 0.95; c.hz = this.H * 0.07;
     let fx, fy, back = preset.back, h = preset.h;
     const b = S.ball, car = S.carrier;
-    if (S.kind !== 'scrimmage' && (!S.kick || S.kick.stage < 4)) { fx = S.kind === 'kickoff' ? S.los : S.los - 6; fy = 0; back = 9; h = 3.6; }
+    const kb = me && me.team === 'D' && (S.kind === 'fg' || S.kind === 'pat' || S.kind === 'punt') ? this.kickBlockCam(S, me) : null;
+    if (kb) { fx = kb.fx; fy = kb.fy; back = kb.back; h = kb.h; }
+    else if (S.kind !== 'scrimmage' && (!S.kick || S.kick.stage < 4)) { fx = S.kind === 'kickoff' ? S.los : S.los - 6; fy = 0; back = 9; h = 3.6; }
     else if (S.phase === 'pre') {
       if (me && me.team === 'D') { fx = U.lerp(S.los + 2, me.x, 0.4); fy = U.lerp(S.by, me.y, 0.6); back = preset.back + 4; h = preset.h + 3; } // defensive cam: assignment + formation
       else if (me && me.slot !== 'QB' && me.team === 'O') { fx = S.los - 2; fy = U.lerp(S.by, me.y, 0.65); back = preset.back + 2; h = preset.h + 1.5; } // skill player: frame YOUR alignment
@@ -74,11 +76,9 @@ const RN = {
     if (S.kind === 'kickoff' && S.kick && S.kick.stage >= 4) { back = 16; h = 9; }
     // defense cam: keep YOUR defender and the ball both in frame — higher and further back, centred between them
     const du = me && me.team === 'D' ? me : null;
-    let defCam = false;
+    let defCam = !!kb;
     if (!O && du && !du.down && S.phase !== 'pre' && S.kind === 'scrimmage' && car !== du) {
-      const ax = car ? car.x : b.x, ay = car ? car.y : b.y, gap = Math.hypot(du.x - ax, du.y - ay);
-      fx = U.lerp(ax, du.x, 0.5); fy = U.lerp(ay, du.y, 0.55);
-      back = preset.back + 3 + Math.min(10, gap * 0.35); h = preset.h + 3 + Math.min(8, gap * 0.25); defCam = true;
+      const v = this.defCam(S, du, preset); fx = v.fx; fy = v.fy; back = v.back; h = v.h; defCam = true;
     }
     // receiver cam: on pass plays follow YOU, pulled back far enough to see the QB deliver it to you
     if (!O && me && me.team === 'O' && me.slot !== 'QB' && me !== car && S.kind === 'scrimmage' && S.phase !== 'pre' && S.play && S.play.type === 'pass' && !S.caught && !S.runPhase && !(S.pass && S.pass.away)) {
@@ -93,6 +93,57 @@ const RN = {
     const k = snap ? 1 : 1 - Math.exp(-dt * 3.5);
     c.x = U.lerp(c.x, tx, k); c.y = U.lerp(c.y, ty, k); c.h = U.lerp(c.h, h, k);
     const PU = S.setup.pulse; if (!O && PU && PU.vsUser && PU.v > 0.55) { const a = (PU.v - 0.55) * 0.12 * (S.phase === 'pre' ? 1 : 0.5); c.y += Math.sin(this.t * 31) * a; c.h += Math.cos(this.t * 27) * a; }
+  },
+  // Kick-block camera (FG / PAT / punt, the human is on the rush): low, behind YOUR rusher, aimed at the hold spot
+  // (or the punter) so the lane, the protection and the ball are all in front of you. Once the ball is up it widens
+  // to follow the flight; on punts the deep returner gets a view from behind him looking up at the punter.
+  kickBlockCam(S, me) {
+    const k = S.kick || {}, b = S.ball, punt = S.kind === 'punt';
+    if (punt && (me.slot === 'PR' || me.slot === 'PR2')) {
+      if (b.st === 'kick' && S.pass && S.pass.land) { const L = S.pass.land; return { fx: U.lerp(b.x, L.x, 0.6), fy: U.lerp(b.y, L.y, 0.6), back: 13, h: 6.5 }; }
+      if (S.carrier) return null;
+      return { fx: U.lerp(me.x, S.los, 0.45), fy: me.y * 0.6, back: 9, h: 5 };
+    }
+    if (S.carrier && S.carrier.team === 'D') return null;   // scoop or block return: normal run cam
+    const kp = punt ? (S_get(S, 'P', 'O') || { x: S.los - 14, y: 0 }) : { x: S.los - 7, y: 0 };
+    if (b.st === 'kick' && !k.blocked) return { fx: b.x + 2, fy: b.y * 0.5, back: 11, h: 5.5 };
+    // behind the rusher (camera dir is -1 for the defense: "back" puts the lens on the far side of him)
+    const gap = Math.hypot(me.x - kp.x, me.y - kp.y);
+    return { fx: U.lerp(me.x, kp.x, 0.55), fy: U.lerp(me.y, kp.y, 0.35), back: 7 + Math.min(4, gap * 0.2), h: 4.6 + Math.min(2, gap * 0.12) };
+  },
+  // Position-specific defensive cameras, driven by the controlled defender's ACTUAL assignment (not his label):
+  //   rush (DL / blitzer): tight and low behind him, the QB in front;  man (corner): behind him, his receiver and the QB in frame;
+  //   deep zone (safety): high and wide, the whole field;  underneath zone (LB): mid-height, the backfield and his zone.
+  // When the ball is thrown his way the frame swings to the catch point; after the catch it becomes a pursuit cam.
+  defCam(S, du, preset) {
+    const b = S.ball, car = S.carrier, A = du.assign || {}, qb = S.P.find((p) => p.team === 'O' && p.slot === 'QB');
+    const L = b.st === 'air' && S.pass && S.pass.land ? S.pass.land : null;
+    const mode = this.defMode(S, du);
+    const blend = (ax, ay, w, wy, bk, hh) => ({ fx: U.lerp(ax, du.x, w), fy: U.lerp(ay, du.y, wy), back: bk, h: hh });
+    if (L && this.ballCall(S, du)) { const gap = Math.hypot(du.x - L.x, du.y - L.y); return blend(L.x, L.y, 0.45, 0.5, preset.back + 2 + Math.min(6, gap * 0.25), preset.h + 2 + Math.min(4, gap * 0.15)); }
+    if (car && (car.slot !== 'QB' || S.runPhase || S.scrambleT != null)) {   // pursuit
+      const gap = Math.hypot(du.x - car.x, du.y - car.y); return blend(car.x, car.y, 0.5, 0.55, preset.back + 3 + Math.min(10, gap * 0.35), preset.h + 3 + Math.min(8, gap * 0.25));
+    }
+    const ax = L ? L.x : qb ? qb.x : b.x, ay = L ? L.y : qb ? qb.y : b.y, gap = Math.hypot(du.x - ax, du.y - ay);
+    if (mode === 'rush') return blend(ax, ay, 0.62, 0.7, Math.max(5.5, preset.back - 1.5 + Math.min(4, gap * 0.25)), Math.max(2.6, preset.h - 0.6));
+    if (mode === 'man') { const t = S.P.find((p) => p.team === 'O' && p.slot === A.tgt); const tx = t ? U.lerp(ax, t.x, 0.45) : ax, ty = t ? U.lerp(ay, t.y, 0.55) : ay; return blend(tx, ty, 0.55, 0.62, preset.back + 2.5 + Math.min(7, gap * 0.25), preset.h + 2 + Math.min(4, gap * 0.12)); }
+    if (mode === 'deep') return blend(ax, ay, 0.45, 0.45, preset.back + 7 + Math.min(8, gap * 0.25), preset.h + 6.5 + Math.min(6, gap * 0.15));
+    return blend(ax, ay, 0.5, 0.55, preset.back + 3.5 + Math.min(8, gap * 0.3), preset.h + 3.5 + Math.min(6, gap * 0.2));   // underneath zone
+  },
+  defMode(S, du) { const A = du.assign || {}; return A.type === 'rush' ? 'rush' : A.type === 'man' ? 'man' : A.type === 'zone' ? (A.deep ? 'deep' : 'under') : du.role === 'DL' || du.role === 'DE' ? 'rush' : du.role === 'S' ? 'deep' : du.role === 'CB' ? 'man' : 'under'; },
+  // the ball is coming into YOUR area: BALL INCOMING (it's near you), DEFEND PASS (you're on the receiver), INTERCEPTION OPPORTUNITY (you're there first)
+  ballCall(S, du) {
+    const b = S.ball; if (b.st !== 'air' || !S.pass || !S.pass.land || S.pass.away) return null;
+    const L = S.pass.land, left = S.pass.t0 + S.pass.T - S.t, dMe = Math.hypot(du.x - L.x, du.y - L.y);
+    if (left > 1.3 || left < -0.1 || dMe > 6.5) return null;
+    if (this.defMode(S, du) === 'rush' && dMe > 3) return null;
+    const tgt = S.pass.target, dT = tgt ? Math.hypot(tgt.x - L.x, tgt.y - L.y) : 99;
+    const eta = (d, p) => d / Math.max(5, Math.hypot(p.vx, p.vy) || 0);
+    // best-placed defender only: the one who gets to the catch point first
+    const best = S.P.filter((p) => p.team === 'D' && !p.down).sort((a, c) => eta(Math.hypot(a.x - L.x, a.y - L.y), a) - eta(Math.hypot(c.x - L.x, c.y - L.y), c))[0];
+    if (best === du && dMe < 4.5 && eta(dMe, du) <= Math.max(0, left) + 0.15 && dMe < dT - 0.6) return 'INTERCEPTION OPPORTUNITY';
+    if (tgt && Math.hypot(du.x - tgt.x, du.y - tgt.y) < 2.6) return 'DEFEND PASS';
+    return dMe < 5 ? 'BALL INCOMING' : null;
   },
   quad(pts, fill) {
     const g = this.g; g.beginPath();
@@ -210,8 +261,9 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     // players and the ball: real 3D characters on the WebGL layer (2D figures only for anyone whose meshes are still being built)
     const use3 = typeof P3D !== 'undefined' && P3D.active();
     if (use3) {
-      let h = null; try { h = P3D.render(S, M); } catch (err) { P3D.on = false; console.warn('3D players disabled:', err); }
-      for (const e of ents) e.k === 'a' ? this.agent(e.o) : e.k === 'p' && (!h || !P3D.drawn(e.o, S)) ? this.player(e.o, S) : e.k === 'b' && !h ? this.drawBall(S.ball, S) : 0;
+      let h = null; try { h = P3D.render(S, M); } catch (err) { P3D.fault(err); }
+      // the 2D figure is drawn only for a man whose 3D character failed (logged), never as a stand-in while models load
+      for (const e of ents) e.k === 'a' ? this.agent(e.o) : e.k === 'p' && (!h ? PM.ready : P3D.fallback(e.o, S)) ? this.player(e.o, S) : e.k === 'b' && !h ? this.drawBall(S.ball, S) : 0;
       if (h) { this._g0 = this.g; this.g = g = h.og; P3D.labels(S, h); } // everything after this (icons, weather, HUD) goes on the overlay above the players
     } else { if (typeof P3D !== 'undefined') P3D.hide(this.cv); for (const e of ents) e.k === 'p' ? this.player(e.o, S) : e.k === 'a' ? this.agent(e.o) : this.drawBall(S.ball, S); }
     // QB receiver icons
@@ -723,16 +775,17 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       g.fillStyle = '#fff'; g.font = '600 12px Oswald, sans-serif'; g.textAlign = 'center'; g.fillText(p < 0.35 ? 'TOUCH' : p < 0.8 ? 'FIRM' : 'BULLET', W / 2, y - 8);
     }
     // kick meter
-    if (S.kick && S.kick.stage < 4 && RN.meOf(S) && RN.meOf(S).slot === 'K') {
-      const k = S.kick, x = W / 2 - 160, y = H - 140;
+    const kme = RN.meOf(S);
+    if (S.kick && kme && ((kme.slot === 'K' && S.kick.stage < 4) || (kme.slot === 'P' && S.kick.stage < 3))) {
+      const k = S.kick, x = W / 2 - 160, y = H - 140, punt = S.kind === 'punt';
       g.fillStyle = 'rgba(0,0,0,0.65)'; g.fillRect(x - 10, y - 34, 340, 92);
       g.fillStyle = '#fff'; g.font = '600 12px Oswald, sans-serif'; g.textAlign = 'left';
-      g.fillText(k.stage === 0 ? 'A / D  AIM   ·   SPACE  START' : k.stage === 1 ? 'SPACE  SET POWER' : k.stage === 2 ? 'SPACE  SET ACCURACY' : 'KICK!', x, y - 16);
+      g.fillText(k.stage === 0 ? (punt ? 'A / D  AIM  ·  W / S  ' + (k.traj > 0.3 ? 'HIGH (HANG)' : k.traj < -0.3 ? 'LOW (LINE DRIVE)' : 'NORMAL') + '  ·  SPACE' : 'A / D  AIM   ·   SPACE  START') : k.stage === 1 ? 'SPACE  SET POWER' : k.stage === 2 ? 'SPACE  SET ACCURACY · SNAP' : 'KICK!', x, y - 16);
       g.fillStyle = '#333'; g.fillRect(x, y, 320, 14); g.fillStyle = k.power > 0.96 ? '#ff4d6d' : '#3ddc84'; g.fillRect(x, y, 320 * k.power, 14);
       g.fillStyle = '#333'; g.fillRect(x, y + 26, 320, 14); g.fillStyle = '#3ddc84'; g.fillRect(x + 160 - 18, y + 26, 36, 14);
       g.fillStyle = '#fff'; g.fillRect(x + 160 + k.acc * 158 - 2, y + 22, 4, 22);
       // aim arrow on field
-      const from = S.kind === 'kickoff' ? S.los : S.los - 7;
+      const from = S.kind === 'kickoff' ? S.los : S.kind === 'punt' ? S.los - 13 : S.los - 7;
       this.line3(from, 0, 0.05, from + 30, Math.tan(k.aim) * 30, 0.05, 'rgba(255,210,63,0.9)', 0.12);
     }
     const minimal = typeof PREFS !== 'undefined' && PREFS.d.hud === 'minimal';
@@ -753,6 +806,8 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
           const q0 = S.pass.thrower && this.proj(S.pass.thrower.x, S.pass.thrower.y, 2), q1 = this.proj(S.ball.x, S.ball.y, S.ball.z);
           if (q0 && q1) { g.save(); g.strokeStyle = 'rgba(255,210,63,.55)'; g.lineWidth = 3; g.setLineDash([6, 8]); g.beginPath(); g.moveTo(q0.x, q0.y); g.lineTo(q1.x, q1.y); g.stroke(); g.restore(); } }
       } }
+    { const me = RN.meOf(S), call = me && me.team === 'D' && S.kind === 'scrimmage' && !S.replaying ? this.ballCall(S, me) : null;
+      if (call) { const p = this.proj(me.x, me.y, 2.9); if (p) { const col = call[0] === 'I' ? '#3ddc84' : call[0] === 'D' ? '#ffd23f' : '#ff9f1c'; g.font = '900 15px Oswald, Impact'; const w = g.measureText(call).width + 18; g.fillStyle = col; g.beginPath(); g.roundRect ? g.roundRect(p.x - w / 2, p.y - 24, w, 22, 11) : g.rect(p.x - w / 2, p.y - 24, w, 22); g.fill(); g.fillStyle = '#10131c'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(call, p.x, p.y - 13); g.font = '700 11px Oswald, Impact'; g.fillStyle = '#fff'; g.fillText(call[0] === 'I' ? '↓ PLAY THE BALL  ·  J PICK' : call[0] === 'D' ? '↓ PLAY THE BALL  ·  L SWAT' : '↓ PLAY THE BALL', p.x, p.y + 6); } } }
     // catch-timing meter (50/50 balls): ring closes on the catch point — press ↓ as it locks
     const cm = S.cm, meCm = cm && cm.owner && cm.owner === RN.meOf(S);
     if (meCm && S.pass && S.pass.land && S.t - cm.tArr < 0.6) {

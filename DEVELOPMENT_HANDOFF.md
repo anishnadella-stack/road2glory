@@ -201,6 +201,14 @@ See `data_src/GAMEPLAY_PENALTIES_CELEBRATIONS.md` for the full report (bugs, sta
 - `index.html`
 - `css/style.css`
 
+## v21 — rendering lifecycle, animation, performance (see data_src/V21_ANIMATION_RENDER_PERF.md)
+- **Scene ownership:** `P3D.host(cv)` gives each 2D canvas (title `#attract`, match `#field`) its own scene, camera, character map, ball and overlay. One shared `THREE.WebGLRenderer` is attached to the drawing host (`P3D.attach`). Do not create renderers per screen: three.js keeps dispose listeners on shared materials and geometry, which retains dead renderers.
+- **Watchdog:** a canvas hidden or detached hides its host at once; after 3 s off-screen (or when detached) `P3D.release(cv)` frees its characters. `ATTRACT.stop()` releases its host.
+- **Rig reuse:** characters are keyed by slot and identity (`P3D.ident`); new play objects reuse the rig. `PM.release(rig)` frees the skeleton plus the body colour buffer, and per-player materials are refcounted (`PM.use`/`PM.unuse`, prefixes in `PM.OWN`).
+- **Animation:** `js/anim3d.js` (`A3.pose(ch, rig, S, X)`), with X = player frame {px, py, pz, c, s, sc, sole, yaw, dt}. The engine provides render-only tags `p.rushAnim {k, t, side}`, `p.beatT`, `p.missT`.
+- **2D text:** use `RN.txt(g, text, x, y, size, weight, fill, stroke, lineWidthFactor, family)` for anything drawn every frame at varying size.
+- **Tests:** `tests/render_test.py` (UI containment and lifecycle), `tests/anim_test.py` (contact sheets plus foot metrics), `tests/bench.py` (frame time, CPU split, draw calls, heap, lifecycle), `tests/leak.py` (object retention), `tests/live3d.py` (played match screenshots).
+
 ## 7. Testing (this session)
 
 All tests are in `/home/claude/tests`; run them with `python3 <file>` while `python3 server.py 8123 --no-browser` is running.

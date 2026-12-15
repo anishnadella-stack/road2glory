@@ -31,7 +31,7 @@ const ATTRACT = {
     };
     this.raf = requestAnimationFrame(loop);
   },
-  stop() { this.on = false; cancelAnimationFrame(this.raf); if (this.cv) this.cv.classList.add('hidden'); },
+  stop() { this.on = false; cancelAnimationFrame(this.raf); if (this.cv) { this.cv.classList.add('hidden'); if (typeof P3D !== 'undefined') P3D.release(this.cv); } },
   size() {
     const dpr = Math.min(1.5, window.devicePixelRatio || 1), W = window.innerWidth, H = window.innerHeight;
     this.cv.width = W * dpr; this.cv.height = H * dpr; this.dims = { W, H, dpr };

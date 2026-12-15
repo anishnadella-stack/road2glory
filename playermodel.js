@@ -64,10 +64,27 @@ const PM = {
   // ---------------- materials / textures ----------------
   mats: new Map(),
   ENV: { skin: 0.35, fab: 0.45, jm: 0.45, helm: 0.55, pl: 0.6, eyes: 0.8, visor: 1 },
-  mat(key, make) { let m = this.mats.get(key); if (!m) { m = make(); const k = key.split('|')[0]; if (m.isMeshStandardMaterial && this.ENV[k] != null) m.envMapIntensity = this.ENV[k]; this.mats.set(key, m); } return m; },
+  mat(key, make) { let m = this.mats.get(key); if (!m) { m = make(); const k = key.split('|')[0]; if (m.isMeshStandardMaterial && this.ENV[k] != null) m.envMapIntensity = this.ENV[k]; m.userData.key = key; this.mats.set(key, m);
+      if (this.OWN[k] && m.map && m.map.userData.key) this.use(m.map.userData.key); } if (this._track) this._track.push(key); return m; },
+  // reference counts for per-player resources (skin material with his face colours, his jersey material and its 1024px
+  // name/number texture). Team-level materials are few and stay cached; these are freed when the last rig using them goes.
+  OWN: { skin: 1, skinF: 1, jm: 1, jt: 1, far: 1 }, rc: new Map(),
+  use(key) { if (this.OWN[key.split('|')[0]]) this.rc.set(key, (this.rc.get(key) || 0) + 1); },
+  unuse(key) {
+    if (!this.rc.has(key)) return; const n = this.rc.get(key) - 1; if (n > 0) { this.rc.set(key, n); return; }
+    this.rc.delete(key); const m = this.mats.get(key); this.mats.delete(key); if (!m) return;
+    if (m.isTexture || key.startsWith('far|')) { m.dispose(); return; }   // a far copy shares its source's texture
+    const mk = m.map && m.map.userData.key; m.dispose(); if (mk && this.OWN[mk.split('|')[0]]) this.unuse(mk);
+  },
+  // free one rig: its skeleton's bone texture, the body's own colour buffer, and its share of per-player materials
+  release(rig) {
+    if (!rig || rig.freed) return; rig.freed = true; rig.skel.dispose();
+    const b = rig.parts.body; if (b && b.geometry.userData.own) { const g = b.geometry; g.attributes = { color: g.attributes.color }; g.index = null; g.morphAttributes = {}; g.dispose(); }
+    for (const k of rig.keys || []) this.unuse(k);
+  },
   col(c) { try { return new THREE.Color(c); } catch (e) { return new THREE.Color('#888'); } },
   aniso() { return this._an || (this._an = (P3D.hosts.values().next().value || { R: { capabilities: { getMaxAnisotropy: () => 4 } } }).R.capabilities.getMaxAnisotropy()); },
-  canvasTex(w, h, paint) { const c = document.createElement('canvas'); c.width = w; c.height = h; paint(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.flipY = false; t.anisotropy = Math.min(8, this.aniso()); return t; },   // glTF UVs: origin top-left
+  canvasTex(w, h, paint) { const c = document.createElement('canvas'); c.width = w; c.height = h; paint(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.userData.key = this._texKey; t.encoding = THREE.sRGBEncoding; t.flipY = false; t.anisotropy = Math.min(8, this.aniso()); return t; },   // glTF UVs: origin top-left
   // fabric micro-normal (knit for jerseys/pants), tiled
   knit() {
     if (this._knit) return this._knit; const N = 128, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), img = g.createImageData(N, N);
@@ -79,7 +96,7 @@ const PM = {
   // The game world is mirrored when it is handed to three.js, so text is painted mirrored.
   jerseyTex(uni, num, name, lvl) {
     const key = ['jt', uni.jersey, uni.num, uni.stripe, uni.numOutline, num, name || '', lvl].join('|');
-    return this.mat(key, () => this.canvasTex(1024, 1024, (g, W, H) => {
+    this._texKey = key; return this.mat(key, () => this.canvasTex(1024, 1024, (g, W, H) => {
       g.fillStyle = uni.jersey; g.fillRect(0, 0, W, H);
       const Y = (v) => (1 - v) * H, X = (u) => u * W;
       const text = (u, v, s, txt, size, wfac) => { g.save(); g.translate(X(u), Y(v)); g.scale(-wfac * s, s); g.font = `700 ${size}px Oswald, 'Arial Narrow', Impact, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
@@ -128,6 +145,9 @@ const PM = {
   MASK: { QB: 0, WR: 0, CB: 0, S: 0, DB: 0, K: 0, P: 0, RB: 1, FB: 1, TE: 1, LB: 1, DE: 1, OL: 2, OT: 2, OG: 2, C: 2, DL: 2, DT: 2 },
   instance(ch, lod) {
     if (lod && Object.keys(this.parts1).length) return this.instanceFar(ch);
+    this._track = []; const rig = this.instanceNear(ch); rig.keys = this._track.filter((k) => this.OWN[k.split('|')[0]] && !k.startsWith('jt|')); this._track = null; rig.keys.forEach((k) => this.use(k)); return rig;
+  },
+  instanceNear(ch) {
     const M = this.meta, p = ch.p, A = ch.A, uni = ch.uni, seed = p.ap != null ? p.ap : (p.num || 0) * 7919 + 17;
     const w = this.weights(p, A, seed), J = this.joints(w);
     const root = new THREE.Group(); root.matrixAutoUpdate = false;
@@ -140,7 +160,7 @@ const PM = {
     const add = (name, mat) => {
       const P = this.parts[name]; if (!P) return null;
       let geo = P.geo;
-      if (name === 'body' && this.masks) { geo = new THREE.BufferGeometry(); for (const k in P.geo.attributes) geo.setAttribute(k, P.geo.attributes[k]); geo.setIndex(P.geo.index); geo.morphAttributes = P.geo.morphAttributes; geo.morphTargetsRelative = P.geo.morphTargetsRelative; geo.setAttribute('color', this.bodyColors(A)); geo.boundingSphere = P.geo.boundingSphere; }
+      if (name === 'body' && this.masks) { geo = new THREE.BufferGeometry(); for (const k in P.geo.attributes) geo.setAttribute(k, P.geo.attributes[k]); geo.setIndex(P.geo.index); geo.morphAttributes = P.geo.morphAttributes; geo.morphTargetsRelative = P.geo.morphTargetsRelative; geo.setAttribute('color', this.bodyColors(A)); geo.boundingSphere = P.geo.boundingSphere; geo.userData.own = true; }
       const m = new THREE.SkinnedMesh(geo, mat); m.frustumCulled = false; m.name = name;
       if (geo.morphAttributes.position) { m.morphTargetInfluences = new Array(geo.morphAttributes.position.length).fill(0); for (const k in P.dict) m.morphTargetInfluences[P.dict[k]] = w[k] || 0; }
       lift.add(m); m.bind(skel); parts[name] = m; return m;
@@ -166,13 +186,19 @@ const PM = {
   },
   // far players: decimated set (same skeleton, same build/face morphs, plain skin)
   instanceFar(ch) {
+    this._track = []; const rig = this.instanceFarRaw(ch); rig.keys = this._track.filter((k) => this.OWN[k.split('|')[0]] && !k.startsWith('jt|')); this._track = null; rig.keys.forEach((k) => this.use(k)); return rig;
+  },
+  // far players are a few dozen pixels tall: same colours, textures and roughness, but the cheaper standard BRDF
+  // (no sheen / clearcoat lobes). Near players keep the physical materials.
+  far(m) { const k = 'far|' + m.uuid; let f = this.mats.get(k); if (!f) { f = new THREE.MeshStandardMaterial({ color: m.color, map: m.map, roughness: m.roughness, metalness: m.metalness, vertexColors: m.vertexColors, side: m.side, transparent: m.transparent, opacity: m.opacity, depthWrite: m.depthWrite }); f.envMapIntensity = m.envMapIntensity; f.userData.key = k; f.userData.src = m.userData.key; this.mats.set(k, f); } if (this._track) this._track.push(k); return f; },
+  instanceFarRaw(ch) {
     const M = this.meta, p = ch.p, A = ch.A, uni = ch.uni, seed = p.ap != null ? p.ap : (p.num || 0) * 7919 + 17;
     const w = this.weights(p, A, seed), J = this.joints(w), root = new THREE.Group(); root.matrixAutoUpdate = false;
     const lift = new THREE.Group(); lift.position.z = M.sole; root.add(lift); const bones = {};
     for (const b of M.bones) { const bone = new THREE.Bone(); bone.name = b; const par = M.parents[b], pj = par ? J[par] : [0, 0, 0], j = J[b]; bone.position.set(j[0] - pj[0], j[1] - pj[1], j[2] - pj[2]); (par ? bones[par] : lift).add(bone); bones[b] = bone; }
     root.updateMatrixWorld(true);
     const order = Object.values(this.parts1)[0].order, skel = new THREE.Skeleton(order.map((n) => bones[n])), lvl = ch.lvl || 'college', parts = {};
-    const add = (name, mat) => { const P = this.parts1[name]; if (!P) return; const m = new THREE.SkinnedMesh(P.geo, mat); m.frustumCulled = false;
+    const add = (name, mat) => { const P = this.parts1[name]; if (!P) return; const m = new THREE.SkinnedMesh(P.geo, this.far(mat)); m.frustumCulled = false;
       if (P.geo.morphAttributes.position) { m.morphTargetInfluences = new Array(P.geo.morphAttributes.position.length).fill(0); for (const k in P.dict) m.morphTargetInfluences[P.dict[k]] = w[k] || 0; }
       lift.add(m); m.bind(skel); parts[name] = m; };
     add('body', this.mat('skinF|' + A.skin, () => new THREE.MeshPhysicalMaterial({ color: this.col(A.skin).multiplyScalar(0.9), roughness: 0.55, sheen: 0.2, sheenColor: this.col(A.skin) })));

@@ -7,7 +7,13 @@
 //  player has his own skeleton, body/face morphs, skin colours and uniform textures.
 // =====================================================================================
 const P3D = {
-  on: true, ok: false, hosts: new Map(), chars: new Map(), queue: [], stats: { tris: 0, calls: 0, ms: 0, chars: 0 },
+  on: true, ok: false, hosts: new Map(), queue: [], stats: { tris: 0, calls: 0, ms: 0, chars: 0 },
+  // ---- scene ownership ----
+  // Every 2D canvas RN draws into (title-screen live play #attract, the match #field, replays) gets its OWN host: its own
+  // WebGL + overlay layer, scene, character registry and ball. Layers are positioned in the same containing block and
+  // stacking level as their canvas, so they can never paint outside it. A watchdog hides a host's layers the moment its
+  // canvas is hidden or detached and releases every GPU/JS resource after it has stayed off screen (release()).
+  get chars() { const h = this.cur || this.hosts.values().next().value; return h ? h.chars : new Map(); },
   // capability: WebGL + three.js; software rasterisers (SwiftShader, llvmpipe, ...) can't push skinned crowds at frame rate
   supported() {
     if (this._sup != null) return this._sup;
@@ -37,19 +43,14 @@ const P3D = {
   },
   nearCount() { const m = this.mode(); if (m === 'high') return 12; if (m === 'performance') return 0; return [12, 8, 4, 0][this.gov.q]; },
   dprCap() { const m = this.mode(); return m === 'performance' || (m === 'auto' && this.gov.q >= 3) ? 1 : 2; },
-  // one WebGL canvas + overlay canvas stacked on top of whichever 2D canvas RN is drawing into
-  host(cv) {
-    let h = this.hosts.get(cv); if (h) return h;
-    const par = cv.parentNode, mk = (z) => { const c = document.createElement('canvas'); c.style.cssText = `position:absolute;pointer-events:none;z-index:${z}`; par.insertBefore(c, cv.nextSibling); return c; };
-    const ov = mk(2), gl = mk(1); par.insertBefore(gl, ov);
-    const R = new THREE.WebGLRenderer({ canvas: gl, alpha: true, antialias: true, powerPreference: 'high-performance' });
+  // ONE WebGL renderer (one GL context) for the whole app. Its canvas is attached to whichever host is drawing; every
+  // host has its own scene, camera, characters and 2D overlay. (A renderer per screen leaked: three.js keeps each
+  // renderer's dispose listeners on the shared team materials and template geometry, so dead renderers stayed reachable.)
+  renderer() {
+    if (this.R) return this.R;
+    const R = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
     R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.05; R.setClearColor(0x000000, 0);
-    const scene = new THREE.Scene(), world = new THREE.Group();
-    world.matrixAutoUpdate = false; world.matrix.set(1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1); // game (x, y, z-up) -> three (x, z, y); three flips the winding for the mirrored world
-    scene.add(world);
-    scene.add(new THREE.HemisphereLight(0xdfeaff, 0x3e5a30, 0.45));
-    const sun = new THREE.DirectionalLight(0xfff3e0, 1.8); sun.position.set(-30, 60, 25); scene.add(sun);
-    const rim = new THREE.DirectionalLight(0xbfd8ff, 0.7); rim.position.set(40, 25, -30); scene.add(rim);
+    R.domElement.className = 'p3d-layer'; R.domElement.style.pointerEvents = 'none';
     // image-based lighting: a small stadium environment (sky/turf gradient + light banks), prefiltered once, gives
     // helmets, facemasks, skin and fabric real reflections instead of flat plastic shading
     try {
@@ -57,16 +58,39 @@ const P3D = {
       for (let i = 0; i < sg.attributes.position.count; i++) { const y = sg.attributes.position.getY(i) / 60, c = y > 0 ? mid.clone().lerp(top, y) : mid.clone().lerp(bot, Math.min(1, -y * 2.5)); col.push(c.r, c.g, c.b); }
       sg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); es.add(new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
       for (const [x, z] of [[40, 30], [-40, 30], [40, -30], [-40, -30]]) { const b = new THREE.Mesh(new THREE.BoxGeometry(14, 4, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 6, 5.5) })); b.position.set(x, 26, z); b.lookAt(0, 0, 0); es.add(b); }
-      const pm = new THREE.PMREMGenerator(R); scene.environment = pm.fromScene(es, 0.03).texture; pm.dispose();
-    } catch (e) { /* lights only */ }
+      const pm = new THREE.PMREMGenerator(R); this.env = pm.fromScene(es, 0.03).texture; pm.dispose();
+      es.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+    } catch (e) { this.env = null; /* lights only */ }
+    this.R = R; return R;
+  },
+  host(cv) {
+    let h = this.hosts.get(cv); if (h) return h;
+    // layers share the canvas's positioning scheme: a fixed canvas (title screen) gets fixed layers at the same z-index,
+    // painted right after it in DOM order; an in-flow canvas gets absolutely positioned layers in the same parent
+    const cs = getComputedStyle(cv), fixed = cs.position === 'fixed', z0 = parseInt(cs.zIndex, 10), filt = cs.filter && cs.filter !== 'none' ? cs.filter : '';
+    const style = (z) => `position:${fixed ? 'fixed' : 'absolute'};pointer-events:none;z-index:${z}` + (filt ? `;filter:${filt}` : '');
+    const ov = document.createElement('canvas'); ov.className = 'p3d-layer'; ov.style.cssText = style(fixed && !isNaN(z0) ? z0 : 2); cv.parentNode.insertBefore(ov, cv.nextSibling);
+    const R = this.renderer(), scene = new THREE.Scene(), world = new THREE.Group();
+    world.matrixAutoUpdate = false; world.matrix.set(1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1); // game (x, y, z-up) -> three (x, z, y); three flips the winding for the mirrored world
+    scene.add(world); scene.environment = this.env;
+    scene.add(new THREE.HemisphereLight(0xdfeaff, 0x3e5a30, 0.45));
+    const sun = new THREE.DirectionalLight(0xfff3e0, 1.8); sun.position.set(-30, 60, 25); scene.add(sun);
+    const rim = new THREE.DirectionalLight(0xbfd8ff, 0.7); rim.position.set(40, 25, -30); scene.add(rim);
     const cam = new THREE.PerspectiveCamera(40, 1, 0.3, 400);
-    h = { cv, gl, ov, og: ov.getContext('2d'), R, scene, world, cam, sun, w: 0, h: 0 };
-    this.hosts.set(cv, h); this.ok = true; return h;
+    h = { cv, gl: R.domElement, glStyle: style(fixed && !isNaN(z0) ? z0 : 1), ov, og: ov.getContext('2d'), R, scene, world, cam, sun, w: 0, h: 0, fixed, chars: new Map(), ball: null, shown: false, off: 0 };
+    this.hosts.set(cv, h); this.ok = true; this.watch(); if (!this.owner) this.attach(h); return h;
+  },
+  // hand the shared WebGL canvas to host h: placed right under h's overlay, in the same parent and stacking level
+  attach(h) {
+    const gl = h.gl; if (this.owner === h && gl.parentNode === h.ov.parentNode && gl.nextSibling === h.ov) return;
+    gl.style.cssText = h.glStyle; h.ov.parentNode.insertBefore(gl, h.ov); this.owner = h; this.Rsz = null; h.shown = null;
   },
   fit(h) {
     const cv = h.cv, W = cv.clientWidth, H = cv.clientHeight, dpr = Math.min(RN.dpr || 1, this.dprCap());
-    for (const c of [h.gl, h.ov]) { c.style.left = cv.offsetLeft + 'px'; c.style.top = cv.offsetTop + 'px'; c.style.width = W + 'px'; c.style.height = H + 'px'; }
-    if (h.w !== W || h.h !== H || h.dpr !== dpr) { h.w = W; h.h = H; h.dpr = dpr; h.R.setPixelRatio(dpr); h.R.setSize(W, H, false); h.ov.width = W * dpr; h.ov.height = H * dpr; }
+    const r = h.fixed ? cv.getBoundingClientRect() : null, L = r ? r.left : cv.offsetLeft, T = r ? r.top : cv.offsetTop;
+    for (const c of [h.gl, h.ov]) { c.style.left = L + 'px'; c.style.top = T + 'px'; c.style.width = W + 'px'; c.style.height = H + 'px'; }
+    const key = W + 'x' + H + '@' + dpr; if (this.Rsz !== key) { this.Rsz = key; h.R.setPixelRatio(dpr); h.R.setSize(W, H, false); }
+    if (h.w !== W || h.h !== H || h.dpr !== dpr) { h.w = W; h.h = H; h.dpr = dpr; h.ov.width = W * dpr; h.ov.height = H * dpr; }
     h.og.setTransform(dpr, 0, 0, dpr, 0, 0); h.og.clearRect(0, 0, W, H);
   },
   // match RN.proj: screen = (W/2 + (y-cy)*dir*F/d, hz + (h-z)*F/d)
@@ -90,122 +114,50 @@ const P3D = {
   },
   // one shared template, instanced per player (skeleton, morphs, colours, textures)
   assemble(ch, lod) { return PM.instance(ch, lod); },
-  // ---------------- posing: drive the skeleton from the same state the 2D figure used ----------------
-  V: (x, y, z) => new THREE.Vector3(x, y, z),
-  aim(bone, restDir, dir, parentQ) { // world rotation that turns the rest direction into dir; returns world quaternion
-    const q = new THREE.Quaternion().setFromUnitVectors(restDir.clone().normalize(), dir.clone().normalize());
-    bone.quaternion.copy(parentQ.clone().invert().multiply(q)); return q;
-  },
-  frameQ(fwd, up) { // quaternion that maps rest axes (x fwd, z up) onto fwd/up
-    const z = up.clone().normalize(), x = fwd.clone().sub(z.clone().multiplyScalar(fwd.dot(z))).normalize(), y = z.clone().cross(x);
-    const m = new THREE.Matrix4().makeBasis(x, y, z); return new THREE.Quaternion().setFromRotationMatrix(m);
-  },
-  pose(ch, rig, S) {
-    const p = ch.p, B = rig.bones, J = rig.J, V = this.V, sp = Math.hypot(p.vx || 0, p.vy || 0) || 0, run = Math.min(1, sp / 5.5), ph = p.anim || 0;
-    const pre = S.phase === 'pre' && S.kind === 'scrimmage', big = p.role === 'OL' || p.role === 'DL', st = (k) => U.clamp(k, 0, 1);
-    // ---- state flags (same rules as the 2D renderer) ----
-    let crouch = 0, armsFwd = 0, armsUp = 0, throwArm = 0, tuck = 0, threePt = false, lean = 0;
-    const back = sp > 1.2 && ((p.vx || 0) * p.face[0] + (p.vy || 0) * p.face[1]) / sp < -0.4;
-    if (pre) { crouch = big || p.role === 'DE' ? 0.42 : p.role === 'QB' ? 0.05 : p.role === 'K' ? 0 : 0.18; threePt = big || p.role === 'DE'; }
-    if (back) crouch = Math.max(crouch, 0.22);
-    if (!pre && big && !S.runPhase && S.kind === 'scrimmage' && S.phase === 'live' && p.team === 'O' && !p.eng) { crouch = Math.max(crouch, 0.2); armsFwd = 0.6; }
-    if (p.eng) { crouch = Math.max(crouch, 0.25); armsFwd = 1; }
-    if (p.move === 'hit') { crouch = 0.25; armsFwd = 0.8; }
-    if (S.qbCharge && p.slot === 'QB') throwArm = -1;
-    if (S.pass && S.pass.thrower === p && S.t - S.pass.t0 < 0.3) throwArm = 1;
-    if (S.ball.st === 'air' && S.pass && !S.pass.away && p.slot !== 'QB') { const L = S.pass.land, tl = S.pass.t0 + S.pass.T - S.t; if (tl < 0.7 && Math.hypot(L.x - p.x, L.y - p.y) < 2.6) armsUp = 1; }
-    if (S.ball.holder === p && S.ball.st !== 'air' && p.slot !== 'QB') tuck = 1;
-    if (S.ball.holder === p && p.slot === 'QB' && !S.thrown && S.phase === 'live') tuck = 0.5;
-    const cel = p.celeb, ck = U.clamp(p.celebK != null ? p.celebK : 1, 0, 1);
-    if (cel === 'team' || cel === 'sign') armsUp = 1;
-    lean = run * (0.16 + (p.R && p.R.SPD ? (p.R.SPD - 60) / 500 : 0)) + crouch * 0.85;
-    // ---- body orientation (lying / getting up uses the ANIM keyframes) ----
-    let lieQ = new THREE.Quaternion(), pelvisZ = J.pelvis[2] * (1 - crouch * 0.42), knee = 0, armSup = 0, downB = null;
-    if (p.down) {
-      const T = typeof ANIM !== 'undefined' ? ANIM.recT(p) : 0.7, gu = p.gu != null ? p.gu : (p.downT != null && p.downT < T && p !== S.carrier && S.phase !== 'dead' ? 1 - p.downT / T : 0);
-      downB = ANIM.bodyAt(p.pose || 'side', gu);
-      const a = downB.a, ax = downB.lie === 'back' ? -1 : downB.lie === 'stomach' || downB.lie === 'kneel' ? 1 : 0;
-      lieQ = ax ? new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), a * ax) : new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), downB.lie === 'side' ? a : -a * 0.8);
-      pelvisZ = 0.13 + (J.pelvis[2] - 0.13) * Math.max(0, downB.hip) * (downB.lie === 'kneel' ? 0.85 : 1);
-      knee = downB.knee; armSup = downB.arm;
-    } else if (p.move === 'dive') { lieQ.setFromAxisAngle(V(0, 1, 0), 1.25); pelvisZ = 0.55; }
-    // ---- pelvis & torso ----
-    const bob = Math.abs(Math.sin(ph)) * 0.05 * run;
-    B.pelvis.position.set(0, 0, pelvisZ + bob + (p.z || 0) * 0);
-    const qP = lieQ.clone(); B.pelvis.quaternion.copy(qP);
-    const latLean = U.clamp(((p.vy * p.face[0] - p.vx * p.face[1]) || 0) * 0.03, -0.18, 0.18);
-    let tLean = lean + (threePt ? 0.75 : 0) + (cel === 'bow' ? 0.95 * ck : 0) + (cel === 'heisman' ? 0.22 * ck : 0);
-    const up = V(Math.sin(tLean), latLean, Math.cos(tLean)).applyQuaternion(lieQ), fwd = V(Math.cos(tLean), 0, -Math.sin(tLean)).applyQuaternion(lieQ);
-    let twist = 0; if (throwArm === -1) twist = -0.55; else if (throwArm === 1) twist = 0.35; if (cel === 'dance') twist = Math.sin((S.t || 0) * 8) * 0.5;
-    const fw2 = fwd.clone().applyAxisAngle(up, twist);
-    const qSpine = this.frameQ(fwd.clone().applyAxisAngle(up, twist * 0.4), up); B.spine.quaternion.copy(qP.clone().invert().multiply(qSpine));
-    const qChest = this.frameQ(fw2, up); B.chest.quaternion.copy(qSpine.clone().invert().multiply(qChest));
-    const headUp = up.clone().lerp(V(0, 0, 1).applyQuaternion(lieQ), 0.55 + (threePt ? 0.35 : 0)).normalize();
-    const qNeck = this.frameQ(fw2.clone().lerp(fwd, 0.5), headUp); B.neck.quaternion.copy(qChest.clone().invert().multiply(qNeck));
-    const lookUp = armsUp ? 0.25 : threePt ? 0.2 : 0; const qHead = this.frameQ(fwd.clone().add(V(0, 0, lookUp)).normalize(), headUp); B.head.quaternion.copy(qNeck.clone().invert().multiply(qHead));
-    for (const s of ['L', 'R']) B['clav' + s].quaternion.identity();
-    // ---- legs ----
-    const legDir = (s) => {
-      const sg = s === 'L' ? 1 : -1, phs = ph + (s === 'R' ? Math.PI : 0), sw = Math.sin(phs);
-      let hip = crouch * 1.05 + run * 0.62 * sw + (back ? -0.15 : 0), kn = crouch * 1.45 + run * (0.35 + 0.95 * Math.max(0, Math.sin(phs + 0.7))), spread = threePt ? 0.18 : pre ? 0.08 : 0.03;
-      if (downB) { hip = downB.lie === 'kneel' ? (s === 'L' ? 1.3 : 0.2) : downB.lie === 'sit' ? 1.45 : knee * 0.8; kn = downB.lie === 'kneel' ? (s === 'L' ? 1.4 : 1.9) : knee * 1.6; }
-      if (cel === 'heisman') { hip = U.lerp(hip, s === 'R' ? 1.35 : -0.12, ck); kn = U.lerp(kn, s === 'R' ? 1.65 : 0.1, ck); }
-      if (p.z > 0.1 && !p.down) { hip = 0.7; kn = 1.2; }
-      const th = V(Math.sin(hip), spread * sg, -Math.cos(hip)).normalize(), sh = V(Math.sin(hip - kn), spread * sg * 0.5, -Math.cos(hip - kn)).normalize();
-      return { th, sh };
-    };
-    for (const s of ['L', 'R']) {
-      const d = legDir(s), rT = V(...this.sub(J['shin' + s], J['thigh' + s])), rS = V(...this.sub(J['foot' + s], J['shin' + s])), rF = V(...this.sub(J['toe' + s], J['foot' + s]));
-      const qT = this.aim(B['thigh' + s], rT, d.th.clone().applyQuaternion(lieQ), qP);
-      const qS = this.aim(B['shin' + s], rS, d.sh.clone().applyQuaternion(lieQ), qT);
-      const fd = V(1, 0, -0.25 + (run > 0.5 ? Math.sin(ph + (s === 'R' ? Math.PI : 0)) * 0.35 : 0)).applyQuaternion(lieQ); this.aim(B['foot' + s], rF, fd, qS);
-    }
-    // ---- arms ----
-    for (const s of ['L', 'R']) {
-      const sg = s === 'L' ? 1 : -1, phs = ph + (s === 'L' ? Math.PI : 0), right = s === 'R';
-      let ua = V(Math.sin(run * 0.8 * Math.sin(phs)) * 1, 0.3 * sg, -1), fa = null;
-      ua.normalize(); const el = 0.35 + run * 1.1; fa = ua.clone().applyAxisAngle(V(0, 1, 0), -el);
-      if (armsFwd) { ua = V(0.85, 0.28 * sg, -0.25 + armsFwd * 0.25); fa = V(1, -0.05 * sg, 0.15); }
-      if (threePt && right) { ua = V(0.35, -0.05, -0.94); fa = V(0.25, 0, -0.97); }
-      else if (threePt) { ua = V(0.2, 0.35, -0.9); fa = V(0.5, 0.1, -0.85); }
-      if (armsUp) { ua = V(0.25, 0.28 * sg, 0.93); fa = V(0.15, 0.08 * sg, 1); }
-      if (tuck && right) { ua = V(0.15, -0.25, -0.95); fa = V(0.85, 0.35, 0.3); }
-      if (tuck === 0.5) { ua = V(0.35, 0.3 * sg, -0.9); fa = V(0.9, -0.35 * sg, 0.35); }
-      if (throwArm === -1 && right) { ua = V(-0.45, -0.65, 0.55); fa = V(-0.25, -0.05, 1); }
-      if (throwArm === 1 && right) { ua = V(0.7, -0.25, 0.65); fa = V(0.95, 0.1, -0.2); }
-      if (cel === 'heisman') { if (!right) { ua = ua.lerp(V(0.95, 0.25, 0.08), ck); fa = fa.lerp(V(1, 0.12, 0.05), ck); } else { ua = ua.lerp(V(0.1, -0.2, -0.97), ck); fa = fa.lerp(V(0.85, 0.4, 0.3), ck); } }
-      if (cel === 'flex') { ua = ua.lerp(V(0.05, sg, 0.1), ck); fa = fa.lerp(V(0.1, 0.15 * sg, 1), ck); }
-      if (cel === 'point' && right) { ua = ua.lerp(V(0.7, -0.15, 0.7), ck); fa = fa.lerp(V(0.72, -0.12, 0.68), ck); }
-      if (cel === 'salute' && right) { ua = ua.lerp(V(0.35, -0.85, 0.2), ck); fa = fa.lerp(V(-0.1, 0.75, 0.62), ck); }
-      if (cel === 'spike' && right) { const k2 = ck; ua = V(0.4, -0.3, 0.86).lerp(V(0.6, -0.25, -0.75), k2); fa = V(0.3, 0, 0.95).lerp(V(0.75, 0, -0.65), k2); }
-      if (cel === 'sign') { fa = V(0.15, -0.45 * sg, 0.88); }
-      if (cel === 'dance') { const w = Math.sin((S.t || 0) * 9 + (right ? Math.PI : 0)); ua = V(0.3 * w, 0.75 * sg, 0.35 + 0.4 * w); fa = V(0.2, 0.2 * sg, 1); }
-      if (cel === 'bow') { ua = V(0.25, 0.12 * sg, -0.97); fa = V(0.1, 0.05 * sg, -1); }
-      if (downB) { if (armSup > 0.75) { ua = V(0.4, 0.12 * sg, -0.9); fa = V(0.25, 0.05 * sg, -0.97); } else if (downB.lie === 'back' && downB.a > 1) { ua = V(-0.2, 0.9 * sg, 0.35); fa = V(-0.3, 0.7 * sg, 0.6); } }
-      if (p.move === 'dive' && !p.down) { ua = V(0.95, 0.2 * sg, 0.25); fa = V(1, 0.1 * sg, 0.15); }
-      if (p.move === 'stiff' && !right) { ua = V(0.95, 0.25, 0.1); fa = V(1, 0.15, 0.1); }
-      const rU = V(...this.sub(J['farm' + s], J['uarm' + s])), rF = V(...this.sub(J['hand' + s], J['farm' + s])), rH = V(...this.sub(J['handEnd' + s], J['hand' + s]));
-      const qBody = qChest;
-      const qU = this.aim(B['uarm' + s], rU, ua.clone().applyQuaternion(qBody), qChest);
-      const qF = this.aim(B['farm' + s], rF, fa.clone().applyQuaternion(qBody), qU);
-      this.aim(B['hand' + s], rH, fa.clone().applyQuaternion(qBody), qF);
-    }
-  },
+  // ---------------- posing: js/anim3d.js (A3) builds the skeleton pose from the game state ----------------
   sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; },
   // ---------------- per-frame ----------------
-  hide(cv) { const h = this.hosts.get(cv); if (h && h.gl.style.display !== 'none') { h.gl.style.display = h.ov.style.display = 'none'; } },
+  show(h, on) { if (h.shown === on) return; h.shown = on; h.ov.style.display = on ? '' : 'none'; if (this.owner === h) h.gl.style.display = on ? '' : 'none'; },
+  hide(cv) { const h = this.hosts.get(cv); if (h) this.show(h, false); },
+  visible(cv) { if (!cv.isConnected || cv.classList.contains('hidden')) return false; if (cv.checkVisibility) return cv.checkVisibility({ visibilityProperty: true, opacityProperty: false }); return cv.getClientRects().length > 0; },
+  // watchdog: a host's layers are only on screen while its canvas is; a host whose canvas is gone, or has been
+  // hidden for 3 s (title screen left, match closed to the career hub), is released and rebuilt on demand
+  watch() {
+    if (this._watch) return; const tick = () => {
+      const now = performance.now();
+      for (const [cv, h] of this.hosts) {
+        if (this.visible(cv)) { h.off = 0; continue; }
+        this.show(h, false); h.off = h.off || now;
+        if (!cv.isConnected || now - h.off > 3000) this.release(cv);
+      }
+      this._watch = this.hosts.size ? requestAnimationFrame(tick) : 0;
+    };
+    this._watch = requestAnimationFrame(tick);
+  },
+  release(cv) {
+    const h = this.hosts.get(cv); if (!h) return; this.hosts.delete(cv); if (this.cur === h) this.cur = null;
+    for (const ch of h.chars.values()) this.drop(ch, h, true); h.chars.clear();
+    h.ball = null; h.scene.clear(); h.R.renderLists.dispose();   // drop the renderer's references to this scene's objects
+    if (this.owner === h) { h.gl.remove(); this.owner = null; }
+    h.ov.remove();
+  },
   render(S, M) {
-    const t0 = performance.now(), h = this.host(RN.cv); if (h.gl.style.display === 'none') h.gl.style.display = h.ov.style.display = ''; this.fit(h); this.camera(h);
+    const t0 = performance.now(), h = this.host(RN.cv); this.cur = h; this.attach(h); h.dt = h.lastT ? U.clamp((t0 - h.lastT) / 1000, 0.001, 0.1) : 0.016; h.lastT = t0; this.show(h, true); h.off = 0; this.fit(h); this.camera(h);
     const c = RN.cam, seen = new Set(); let tris = 0, n = 0;
     // triangle budget: full detail only for the NEAR closest players (inside 34 yd); everyone else uses the lighter mesh
     this.govern(t0); const NEAR = this.nearCount(), dist = new Map();
     for (const p of S.P) dist.set(p, (p.x - c.x) * c.dir);
     const order = S.P.filter((p) => dist.get(p) >= 0.8 && dist.get(p) <= 110).sort((a, b) => dist.get(a) - dist.get(b)), rank = new Map(order.map((p, i) => [p, i]));
+    // view-frustum test per character (skinned meshes have no usable static bounds): off-screen players are neither posed nor drawn
+    const F = this._fr || (this._fr = { f: new THREE.Frustum(), m: new THREE.Matrix4(), s: new THREE.Sphere(), v: new THREE.Vector3() });
+    F.m.multiplyMatrices(h.cam.projectionMatrix, h.cam.matrixWorldInverse); F.f.setFromProjectionMatrix(F.m);
     for (const p of order) {
       const d = dist.get(p);
       const k = this.key(p, S); seen.add(k);
-      let ch = this.chars.get(k);
-      if (!ch || ch.p !== p || ch.uniKey !== JSON.stringify(this.uniOf(p)) + p.num + (p.ap || '')) { if (ch) this.drop(ch, h); ch = this.build(p, S); ch.uniKey = JSON.stringify(this.uniOf(p)) + p.num + (p.ap || ''); this.chars.set(k, ch); }
+      // a new play hands us new player objects; the rig is kept as long as the man is the same (identity, uniform, build)
+      let ch = h.chars.get(k); const id = this._idc.get(p) || this._idc.set(p, this.ident(p, S)).get(p);
+      if (!ch || ch.id !== id) { if (ch) this.drop(ch, h, true); ch = this.build(p, S); ch.id = id; h.chars.set(k, ch); }
+      if (ch.p !== p) { ch.p = p; ch.prev = null; }
       // level of detail: the nearest players get the full template, the rest the decimated set (same skeleton and morphs)
       const want = d < 34 && rank.get(p) < NEAR ? 0 : 1;
       if (this.ready(ch)) for (const l of want ? [1] : [1, 0]) if (!ch.built[l] && this.budget(t0)) ch.built[l] = this.assemble(ch, l);
@@ -213,9 +165,11 @@ const P3D = {
       if (!use) { if (ch.rig) { h.world.remove(ch.rig.root); ch.rig = null; } continue; }
       if (use.lod === 0) PM.setDetail(use, d < 22);
       if (ch.rig !== use) { if (ch.rig) h.world.remove(ch.rig.root); ch.rig = use; h.world.add(use.root); }
+      F.s.center.set(p.x, Math.max(0, p.z || 0) + 1.0, p.y); F.s.radius = 1.7;   // game (x, y, z) -> three (x, z, y)
+      const vis = F.f.intersectsSphere(F.s); use.root.visible = vis; if (!vis) { ch.sm = null; continue; }
       this.place(ch, p, S, h); n++;
     }
-    for (const [k, ch] of this.chars) if (!seen.has(k) || !S.P.includes(ch.p)) { this.drop(ch, h); this.chars.delete(k); }
+    for (const [k, ch] of h.chars) if (!seen.has(k)) { if (ch.rig) { h.world.remove(ch.rig.root); ch.rig = null; } if (!S.P.includes(ch.p)) { this.drop(ch, h, true); h.chars.delete(k); } }
     this.ball(S, h);
     h.R.render(h.scene, h.cam);
     this.stats = { chars: n, tris, calls: h.R.info.render.calls, ms: performance.now() - t0, tri: h.R.info.render.triangles };
@@ -224,15 +178,22 @@ const P3D = {
   // building geometry is spread over frames: at most ~12 ms of new meshes per frame
   budget(t0) { return performance.now() - t0 < 10; },
   ready(ch) { if (!PM.ready) PM.load(); return PM.ready; },
+  _X: { px: 0, py: 0, pz: 0, c: 1, s: 0, sc: 1, sole: 0, yaw: 0, dt: 0.016 }, _pos: null, _rot: null, _scl: null, _zAx: null,
   place(ch, p, S, h) {
-    const r = ch.rig; if (!r) return; this.pose(ch, r, S);
+    const r = ch.rig; if (!r) return;
     // height by scale (listed height); build and weight come from the template morphs, not from stretching
-    const hin = p.hin || 73, sc = (hin / 36) / PM.height(), yaw = Math.atan2(p.face[1], p.face[0]);
-    const m = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, Math.max(0, p.z || 0)), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), yaw), new THREE.Vector3(sc, sc, sc));
-    r.root.matrix.copy(m); r.root.matrixWorldNeedsUpdate = true;
+    const hin = p.hin || 73, sc = (hin / 36) / PM.height(), yaw = Math.atan2(p.face[1], p.face[0]), X = this._X;
+    X.px = p.x; X.py = p.y; X.pz = Math.max(0, p.z || 0); X.c = Math.cos(yaw); X.s = Math.sin(yaw); X.sc = sc; X.sole = PM.meta.sole; X.yaw = yaw; X.dt = h.dt;
+    A3.pose(ch, r, S, X);
+    if (!this._pos) { this._pos = new THREE.Vector3(); this._rot = new THREE.Quaternion(); this._scl = new THREE.Vector3(); this._zAx = new THREE.Vector3(0, 0, 1); }
+    r.root.matrix.compose(this._pos.set(p.x, p.y, X.pz), this._rot.setFromAxisAngle(this._zAx, yaw + (ch.yawOff || 0)), this._scl.set(sc, sc, sc));
+    r.root.matrixWorldNeedsUpdate = true;
     if (!r.root.parent) h.world.add(r.root);
   },
-  drop(ch, h) { for (const k in ch.built) { const r = ch.built[k]; if (r && r.root.parent) r.root.parent.remove(r.root); } },
+  _idc: new WeakMap(),
+  ident(p, S) { return [JSON.stringify(this.uniOf(p)), p.num, p.ap, p.name, p.role, p.pos, p.slot, p.team, p.w, p.hin, (S.setup && S.setup.level) || ''].join('|'); },
+  // remove a character's rigs from the scene and free what is his alone (skeleton bone texture, colour buffer, per-player materials)
+  drop(ch, h, dispose) { for (const k in ch.built) { const r = ch.built[k]; if (!r) continue; if (r.root.parent) r.root.parent.remove(r.root); if (dispose) PM.release(r); } if (dispose) ch.built = {}; ch.rig = null; },
   // the football: held balls ride in the carrier's hand, passes and kicks fly on their arc with a spiral
   ball(S, h) {
     if (!this._ball) {
@@ -242,15 +203,15 @@ const P3D = {
       for (const sx of [-1, 1]) { const st = new THREE.Mesh(new THREE.TorusGeometry(0.098, 0.006, 4, 24), new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.6 })); st.rotation.y = Math.PI / 2; st.position.x = sx * 0.1; st.scale.set(1, 0.9, 0.9); ball.add(st); }
       ball.frustumCulled = false; ball.matrixAutoUpdate = false; this._ball = ball;
     }
-    const b = S.ball, ball = this._ball; if (ball.parent !== h.world) h.world.add(ball);
+    const b = S.ball, ball = h.ball || (h.ball = this._ball.clone()); if (ball.parent !== h.world) h.world.add(ball);
     let pos = new THREE.Vector3(b.x, b.y, Math.max(0.1, b.z || 0.1)), q = new THREE.Quaternion();
-    const H = b.holder && (b.st === 'held' || b.st === 'dead') ? this.chars.get(this.key(b.holder, S)) : null;
-    if (H && H.rig) { const hand = H.rig.bones.handR; hand.updateMatrixWorld(true); const v = new THREE.Vector3(0.03, 0, -0.06).applyMatrix4(hand.matrixWorld); pos = v.applyMatrix4(h.world.matrix.clone().invert()); q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.atan2(b.holder.face[1], b.holder.face[0])); }
+    const H = b.holder && (b.st === 'held' || b.st === 'dead') ? h.chars.get(this.key(b.holder, S)) : null;
+    if (H && H.rig && H.rig.root.visible) { const hand = H.rig.bones.handR; hand.updateMatrixWorld(true); const v = new THREE.Vector3(0.03, 0, -0.06).applyMatrix4(hand.matrixWorld); pos = v.applyMatrix4(h.world.matrix.clone().invert()); q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.atan2(b.holder.face[1], b.holder.face[0])); }
     else if (b.st === 'air' && (b.vx || b.vy)) { const v = new THREE.Vector3(b.vx || 0, b.vy || 0, b.vz || 0).normalize(); q.setFromUnitVectors(new THREE.Vector3(1, 0, 0), v); q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (S.t || 0) * 30)); }
     ball.matrix.compose(pos, q, new THREE.Vector3(1, 1, 1)); ball.matrixWorldNeedsUpdate = true;
     ball.visible = b.st !== 'gone';
   },
-  drawn(p, S) { const ch = this.chars.get(this.key(p, S)); return !!(ch && ch.rig && ch.p === p); },
+  drawn(p, S) { const h = this.hosts.get(RN.cv), ch = h && h.chars.get(this.key(p, S)); return !!(ch && ch.rig && ch.p === p && ch.rig.root.visible); },
   // nameplates (back of the jersey is on the model) and the user's marker stay on the 2D overlay
   labels(S, h) {
     const g = h.og, me = RN.meOf(S); if (!me) return; const s = RN.proj(me.x, me.y, (me.hin || 73) / 36 + 0.45); if (!s || RN._rp) return;

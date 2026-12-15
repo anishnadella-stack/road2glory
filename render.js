@@ -22,6 +22,25 @@ const RN = {
   // follow focus with physical smoothing
   // camera system: QB cam pre-snap / in the pocket, run cam on ball carriers, ball cam on passes, kick cam, replay angles
   // painted team crest (original design: octagon badge, inner diamond, monogram in the team's colours)
+  // cached text sprites: field and jersey lettering changes size every frame as the camera moves, and canvas fillText
+  // re-rasterises glyphs at every new size (it was ~45% of the 2D frame). Each string is rendered once at a fixed
+  // resolution and drawn scaled with drawImage. Centred on (x, y) like textAlign center / textBaseline middle.
+  _ts: new Map(),
+  txt(g, t, x, y, fs, wt, fill, stroke, lwF, fam) {
+    if (!(fs > 0.5)) return; t = String(t);
+    const base = fs <= 40 ? 40 : 128, key = t + '|' + wt + '|' + fill + '|' + (stroke || '') + '|' + (lwF || 0) + '|' + base + '|' + (fam || '');
+    let sp = this._ts.get(key);
+    if (!sp) {
+      if (this._ts.size > 600) this._ts.clear();
+      if (!this._tsHook && typeof document !== 'undefined' && document.fonts) { this._tsHook = true; document.fonts.addEventListener('loadingdone', () => this._ts.clear()); }
+      const c = document.createElement('canvas'), x2 = c.getContext('2d'), font = `${wt} ${base}px ${fam || "Oswald, Impact, sans-serif"}`;
+      x2.font = font; const lw = stroke ? Math.max(1, base * (lwF || 0.12)) : 0, w = Math.ceil(x2.measureText(t).width + lw + 4), h = Math.ceil(base * 1.35 + lw);
+      c.width = w; c.height = h; x2.font = font; x2.textAlign = 'center'; x2.textBaseline = 'middle'; x2.lineJoin = 'round';
+      if (stroke) { x2.lineWidth = lw; x2.strokeStyle = stroke; x2.strokeText(t, w / 2, h / 2); }
+      x2.fillStyle = fill; x2.fillText(t, w / 2, h / 2); sp = { c, w, h }; this._ts.set(key, sp);
+    }
+    const k = fs / base; g.drawImage(sp.c, x - sp.w * k / 2, y - sp.h * k / 2, sp.w * k, sp.h * k);
+  },
   crest(cx, cy, R, M, maxD) {
     const g = this.g, c = this.proj(cx, cy, 0); if (!c || c.d > maxD) return;
     const poly = (r, n, rot) => { const pts = []; for (let i = 0; i < n; i++) { const a = rot + i / n * Math.PI * 2; pts.push(this.proj(this.clipX(cx + Math.cos(a) * r), cy + Math.sin(a) * r, 0)); } return pts; };
@@ -29,8 +48,7 @@ const RN = {
     g.globalAlpha = 0.92; this.quad(poly(R, 8, Math.PI / 8), c2); this.quad(poly(R * 0.86, 8, Math.PI / 8), c1);
     g.globalAlpha = 0.35; this.quad(poly(R * 0.62, 4, 0), c2); g.globalAlpha = 1;
     const txt = M ? String(M.homeAbbr || '').slice(0, 4) : 'CBC', fs = (txt.length > 3 ? 2.1 : 2.7) * R / 6.2 * c.s;
-    g.font = `900 ${fs}px Oswald, Impact, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
-    g.lineWidth = Math.max(1, fs * 0.14); g.strokeStyle = 'rgba(0,0,0,.45)'; g.strokeText(txt, c.x, c.y); g.fillStyle = c2; g.fillText(txt, c.x, c.y);
+    this.txt(g, txt, c.x, c.y, fs, 900, c2, 'rgba(0,0,0,.45)', 0.14);
   },
   // the player this screen belongs to (1v1: each side sees its own guy)
   meOf(S) { return S.setup && S.setup.mp ? S.P.find((p) => p.isUser && p.ctl === (this.view || 'A')) || null : S.user; },
@@ -141,8 +159,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     g.textAlign = 'center'; g.textBaseline = 'middle';
     for (let x = 10; x <= 90; x += 10) for (const ny of [-PHY.HALFW + 8, PHY.HALFW - 8]) {
       const p = this.proj(x, ny, 0); if (!p || p.d > 70) continue;
-      g.fillStyle = 'rgba(255,255,255,0.75)'; g.font = `700 ${Math.max(6, 1.9 * p.s)}px Oswald, Impact, sans-serif`;
-      g.fillText(String(x <= 50 ? x : 100 - x), p.x, p.y);
+      this.txt(g, x <= 50 ? x : 100 - x, p.x, p.y, Math.max(6, 1.9 * p.s), 700, 'rgba(255,255,255,0.75)');
     }
     // midfield logo
     this.crest(50, 0, 6.2, M, 80);
@@ -151,9 +168,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       const p = this.proj(ex, 0, 0); if (!p || p.d > 120) continue;
       const x0 = ex < 50 ? -10 : 100, x1 = ex < 50 ? 0 : 110, ez = [this.proj(this.clipX(x0), -PHY.HALFW, 0), this.proj(this.clipX(x1), -PHY.HALFW, 0), this.proj(this.clipX(x1), PHY.HALFW, 0), this.proj(this.clipX(x0), PHY.HALFW, 0)];
       g.globalAlpha = 0.55; this.quad(ez, M ? M.homeCol : '#4f2683'); g.globalAlpha = 1;
-      const fs = 3.4 * p.s; g.font = `900 ${fs}px Oswald, Impact, sans-serif`; g.lineJoin = 'round';
-      g.lineWidth = Math.max(1, fs * 0.12); g.strokeStyle = M ? M.homeCol2 : '#c5a253'; g.strokeText(txt, p.x, p.y);
-      g.fillStyle = 'rgba(255,255,255,0.92)'; g.fillText(txt, p.x, p.y);
+      this.txt(g, txt, p.x, p.y, 3.4 * p.s, 900, 'rgba(255,255,255,0.92)', M ? M.homeCol2 : '#c5a253', 0.12);
       for (const sy of [-19, 19]) this.crest(ex, sy, 2.6, M, 110);
     }
     // scrimmage & first down lines
@@ -263,7 +278,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     g.lineTo(sx + bw * 0.5, shY - 0.1 * k); g.quadraticCurveTo(sx + bw * pad, shY - 0.1 * k, sx + bw * pad, shY + 0.08 * k); g.lineTo(hx + bw * 0.6, hipY - 0.12 * k); g.closePath(); g.fill();
     if (o.refStripes) { g.fillStyle = '#111'; for (let i = -2; i <= 2; i++) g.fillRect(sx + i * bw * 0.32 - bw * 0.07, shY - 0.05 * k, bw * 0.14, (hipY - shY)); }
     if (o.sleeve && k > 5) { g.fillStyle = o.sleeve; g.fillRect(sx - bw * pad, shY + 0.1 * k, bw * 0.3, 0.07 * k); g.fillRect(sx + bw * (pad - 0.3), shY + 0.1 * k, bw * 0.3, 0.07 * k); }
-    if (o.num != null && k > 8) { g.fillStyle = o.numCol || '#fff'; g.font = `800 ${0.46 * k}px Oswald, Impact, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(o.num), sx, (hipY + shY) / 2 + 0.03 * k); }
+    if (o.num != null && k > 8) this.txt(g, o.num, sx, (hipY + shY) / 2 + 0.03 * k, 0.46 * k, 800, o.numCol || '#fff');
     // arms
     const armSw = Math.sin(ph) * 0.25 * k * run;
     for (const side of [-1, 1]) {
@@ -332,8 +347,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     g.fillStyle = U_.pants; g.beginPath(); g.ellipse(hipX, hipY, U.lerp(0.3 * k, bw * 0.8, U.clamp(up, 0, 1)), U.lerp(0.2 * k, bw * 0.6, U.clamp(up, 0, 1)), 0, 0, 6.283); g.fill();
     if (k > 6) { // number on the chest (face up) or the back (face down), lying along the body
       const mx = (hipX * 0.45 + sh[0] * 0.55), my = (hipY * 0.45 + sh[1] * 0.55), fs = Math.max(7, U.lerp(0.26, 0.42, U.clamp(up, 0, 1)) * k);
-      g.save(); g.translate(mx, my); if (B.a > 0.8) g.rotate(-dir * (Math.PI / 2) * U.clamp((B.a - 0.8) / 0.7, 0, 1) * 0.0); g.font = `900 ${fs}px Oswald, Impact, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillStyle = U_.num; g.fillText(String(p.num), 0, 0); g.restore();
+      g.save(); g.translate(mx, my); if (B.a > 0.8) g.rotate(-dir * (Math.PI / 2) * U.clamp((B.a - 0.8) / 0.7, 0, 1) * 0.0); this.txt(g, p.num, 0, 0, fs, 900, U_.num); g.restore();
       if (faceUp && B.a > 1) { g.strokeStyle = U_.stripe; g.lineWidth = Math.max(1, 0.05 * k); g.beginPath(); g.moveTo(sh[0] - dir * 0.05 * k, sh[1] - 0.12 * k); g.lineTo(sh[0] - dir * 0.18 * k, sh[1]); g.lineTo(sh[0] - dir * 0.05 * k, sh[1] + 0.12 * k); g.stroke(); } // collar: he's face up
     }
     // arms: support the body when pushing up, flat when lying
@@ -451,13 +465,10 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     // number: big on the back or the chest, small TV numbers on the shoulders
     if (k > 5) {
       const fs = Math.max(7, (0.5 + wf * 0.08) * k);
-      g.font = `900 ${fs}px Oswald, 'Arial Black', Impact, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-      const plate = away && k > 11 && p.name, ny = (hipY + shY) / 2 + (plate ? 0.05 * k : -0.02 * k);
-      if (plate) g.font = `900 ${fs * 0.86}px Oswald, 'Arial Black', Impact, sans-serif`;
-      g.lineWidth = Math.max(1, fs * 0.13); g.strokeStyle = this.isLight(U_.num) ? 'rgba(0,0,0,0.55)' : U_.stripe !== U_.num ? U_.stripe : 'rgba(255,255,255,0.65)';
-      g.strokeText(String(p.num), sx, ny); g.fillStyle = U_.num; g.fillText(String(p.num), sx, ny);
-      if (plate) { const nm = p.name.toUpperCase(), nf = Math.max(6, Math.min(0.13 * k, padW * 1.5 / Math.max(4, nm.length) * 1.6)); g.font = `800 ${nf}px Oswald, 'Arial Narrow', sans-serif`; g.lineWidth = Math.max(1, nf * 0.12); const ty = ny - fs * 0.5 - nf * 0.75; g.strokeStyle = 'rgba(0,0,0,0.4)'; g.strokeText(nm, sx, ty); g.fillStyle = U_.num; g.fillText(nm, sx, ty); }
-      if (k > 14) { g.font = `800 ${fs * 0.32}px Oswald, Impact, sans-serif`; g.fillStyle = U_.num; g.fillText(String(p.num), sx - padW * 0.72, shY + 0.1 * k); g.fillText(String(p.num), sx + padW * 0.72, shY + 0.1 * k); }
+      const plate = away && k > 11 && p.name, ny = (hipY + shY) / 2 + (plate ? 0.05 * k : -0.02 * k), BF = "Oswald, 'Arial Black', Impact, sans-serif";
+      this.txt(g, p.num, sx, ny, plate ? fs * 0.86 : fs, 900, U_.num, this.isLight(U_.num) ? 'rgba(0,0,0,0.55)' : U_.stripe !== U_.num ? U_.stripe : 'rgba(255,255,255,0.65)', 0.13, BF);
+      if (plate) { const nm = p.name.toUpperCase(), nf = Math.max(6, Math.min(0.13 * k, padW * 1.5 / Math.max(4, nm.length) * 1.6)); this.txt(g, nm, sx, ny - fs * 0.5 - nf * 0.75, nf, 800, U_.num, 'rgba(0,0,0,0.4)', 0.12, "Oswald, 'Arial Narrow', sans-serif"); }
+      if (k > 14) { this.txt(g, p.num, sx - padW * 0.72, shY + 0.1 * k, fs * 0.32, 800, U_.num); this.txt(g, p.num, sx + padW * 0.72, shY + 0.1 * k, fs * 0.32, 800, U_.num); }
     }
     // arms: sleeves with stripes, skin or arm sleeves, wristbands, gloves; opposite-arm swing while running
     const runSw = Math.sin(ph) * (0.24 + run * 0.06) * k * run, armT = 1 + wf * 0.5 + (big ? 0.15 : 0);
@@ -491,7 +502,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       const SP = U_.stripes || [U_.stripe], sw = hr * (SP.length > 1 ? 0.1 : 0.22);
       if (SP.length) SP.forEach((c, i) => { g.fillStyle = c; g.fillRect(hxh - sw * SP.length / 2 + i * sw, hy - hr * 1.02, sw, away ? hr * 1.6 : hr * 0.75); });
       g.fillStyle = 'rgba(255,255,255,0.42)'; g.beginPath(); g.ellipse(hxh - hr * 0.4, hy - hr * 0.45, hr * 0.26, hr * 0.13, -0.6, 0, 6.283); g.fill();
-      if (U_.numHelmet && k > 11 && Math.abs(p.face[1]) > 0.3) { g.fillStyle = this.isLight(U_.helmet) ? '#111' : '#fff'; g.font = `900 ${hr * 0.55}px Oswald, Impact, sans-serif`; g.textAlign = 'center'; g.fillText(String(p.num), hxh + (p.face[1] * this.cam.dir > 0 ? 1 : -1) * hr * 0.42, hy + hr * 0.05); }
+      if (U_.numHelmet && k > 11 && Math.abs(p.face[1]) > 0.3) this.txt(g, p.num, hxh + (p.face[1] * this.cam.dir > 0 ? 1 : -1) * hr * 0.42, hy + hr * 0.05, hr * 0.55, 900, this.isLight(U_.helmet) ? '#111' : '#fff');
       if (!away) {
         // face behind the mask
         g.fillStyle = skin; g.beginPath(); g.ellipse(hxh, hy + hr * 0.25, hr * 0.52, hr * 0.44, 0, 0, 6.283); g.fill();
@@ -505,11 +516,11 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
         g.stroke();
         g.strokeStyle = '#1b1b1b'; g.lineWidth = Math.max(1, 0.03 * k); g.beginPath(); g.moveTo(hxh - hr * 0.5, hy + hr * 0.55); g.quadraticCurveTo(hxh, hy + hr * 0.95, hxh + hr * 0.5, hy + hr * 0.55); g.stroke(); // chin strap
       } else {
-        if (k > 10) { g.fillStyle = U_.num; g.font = `800 ${0.16 * k}px Oswald, Impact, sans-serif`; g.textAlign = 'center'; g.fillText(String(p.num), hxh, hy + hr * 0.62); }
+        if (k > 10) this.txt(g, p.num, hxh, hy + hr * 0.62, 0.16 * k, 800, U_.num);
         g.fillStyle = '#222'; g.fillRect(hxh - hr * 0.3, hy + hr * 0.82, hr * 0.6, hr * 0.12); // rear bumper
       }
       // side decal (team monogram) when the helmet is seen in profile
-      if (k > 12 && Math.abs(p.face[1]) > 0.35 && this._abbr && !U_.numHelmet) { const sd = p.face[1] * this.cam.dir > 0 ? 1 : -1, tm = p.team === 'O' ? this._abbr[0] : this._abbr[1]; if (tm) { g.font = `900 ${hr * 0.62}px Oswald, Impact, sans-serif`; g.textAlign = 'center'; g.fillStyle = U_.stripe; g.fillText(tm.slice(0, 1), hxh + sd * hr * 0.45, hy - hr * 0.05); } }
+      if (k > 12 && Math.abs(p.face[1]) > 0.35 && this._abbr && !U_.numHelmet) { const sd = p.face[1] * this.cam.dir > 0 ? 1 : -1, tm = p.team === 'O' ? this._abbr[0] : this._abbr[1]; if (tm) this.txt(g, tm.slice(0, 1), hxh + sd * hr * 0.45, hy - hr * 0.05, hr * 0.62, 900, U_.stripe); }
     }
     // selected-player marker (CFB style: ring + star above)
     if (p.isUser && !this._rp && (!this._mpView || p.ctl === this.view)) {
@@ -594,7 +605,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
         this.quad([P(bx, -w - 0.6, z0 - 0.6), P(bx, w + 0.6, z0 - 0.6), P(bx, w + 0.6, z1 + 0.6), P(bx, -w - 0.6, z1 + 0.6)], '#0c0f16');
         this.quad(q, '#0b1a33');
         const mid = P(bx, 0, (z0 + z1) / 2), s = mid.s;
-        if (M && M.board) { g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 ${2.4 * s}px Oswald, Impact, sans-serif`; g.fillText(M.board.l, mid.x - w * 0.45 * s, mid.y); g.fillText(M.board.r, mid.x + w * 0.45 * s, mid.y); g.font = `700 ${1.6 * s}px Oswald, Impact, sans-serif`; g.fillStyle = '#ffd23f'; g.fillText(M.board.c, mid.x, mid.y); }
+        if (M && M.board) { this.txt(g, M.board.l, mid.x - w * 0.45 * s, mid.y, 2.4 * s, 800, '#fff'); this.txt(g, M.board.r, mid.x + w * 0.45 * s, mid.y, 2.4 * s, 800, '#fff'); this.txt(g, M.board.c, mid.x, mid.y, 1.6 * s, 700, '#ffd23f'); }
         const sup = P(bx, 0, 0); if (sup) { g.fillStyle = '#20252f'; g.fillRect(mid.x - 0.6 * s, mid.y + w * 0.28 * s, 1.2 * s, Math.max(0, sup.y - mid.y - w * 0.28 * s)); }
       }
     }

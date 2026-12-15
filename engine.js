@@ -595,7 +595,7 @@ function endMove(S, p) {
 function passRushMove(S, p, kind, dx, dy) {
   if (p.moveCD > 0 || !p.eng) return;
   const e = p.eng, b = e.b;
-  p.moveCD = 1.0; S.ev.rushMove = kind;
+  p.moveCD = 1.0; S.ev.rushMove = kind; rushTag(S, p, b, kind === 'finesse' ? 'swim' : 'bull');
   const blk = nr(b.R.PBK);
   let chance;
   if (kind === 'finesse') chance = 0.22 + 0.55 * nr(p.R.FMV) - 0.3 * blk + (e.t < 0.7 ? 0.1 : 0) + (hasAb(p, 'finesse') ? 0.12 : 0) + p.agi * 0.1;
@@ -987,8 +987,14 @@ function maybeFlag(S, id, p, mult, o) {
 }
 // ineligible-downfield depth by rule book
 function idpLimit(S) { return S.setup.level === 'nfl' ? 1 : S.setup.level === 'hs' ? 2 : 3; }
+// animation tag (render only, no RNG, no gameplay effect): which hand-fighting move the 3D rusher shows, and from which side
+function rushTag(S, r, b, k) {
+  if (r.rushAnim && S.t - r.rushAnim.t < 0.15) return; const fac = r.face || [1, 0], side = Math.sign((b.x - r.x) * -fac[1] + (b.y - r.y) * fac[0]) || 1;
+  r.rushAnim = { k: k || ['swim', 'rip', 'club', 'bull', 'spin'][(((r.num || 0) * 31 + Math.floor(S.t * 10)) % 5 + 5) % 5], t: S.t, side };
+}
 function shed(S, e, burst) {
   const { b, r } = e;
+  if (S.phase === 'live' && !r.down && !b.down) rushTag(S, r, b, null); b.beatT = S.t;
   // beaten blocker grabs: holding (more likely for weak blockers late in the rep, near the ball)
   if (b.team === 'O' && S.kind === 'scrimmage' && e.t > 0.6 && !S.thrown && S.phase === 'live') {
     const tgt = S.carrier || qbOf(S), close = tgt && U.dist(r, tgt) < 4;
@@ -1136,7 +1142,7 @@ function tackles(S, dt) {
       // broken tackle: defender bounces off, carrier loses some momentum
       d.tackleCD = 0.8; d.stun = 0.6; d.vx = -nx * 2 * (mc / md); d.vy = -ny * 2 * (mc / md);
       if (d.move === 'dive') fall(d, 'stomach', 0.8);
-      c.vx *= 0.82; c.vy *= 0.82; S.ev.broken++;
+      c.vx *= 0.82; c.vy *= 0.82; S.ev.broken++; d.missT = S.t; c.brokeT = S.t;
       if (c.isUser) S.msgs.push('BROKEN TACKLE');
       sfx(S, 'tackle', { x: c.x, v: 0.45 });
       if (d.isUser) S.ev.missed = (S.ev.missed || 0) + 1;

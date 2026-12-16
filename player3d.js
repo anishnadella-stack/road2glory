@@ -62,6 +62,14 @@ const P3D = {
     if (G.slow > 1500) { G.slow = 0; G.ema = 22; if (G.q < 3) { G.q++; G.log.push(Math.round(now) + ' slow → q' + G.q); } }
     if (G.fast > 6000 && G.q > 0) { G.fast = 0; G.q--; G.log.push(Math.round(now) + ' fast → q' + G.q); }
   },
+  // shadow quality follows the model quality: on for High and the first two Auto steps, off for Performance / slow machines
+  shadows(h, c) {
+    const m = this.mode(), on = m === 'high' || (m === 'auto' && this.gov.q <= 1), sun = h.sun;
+    if (sun.castShadow !== on) { sun.castShadow = on; h.catcher.visible = on; }
+    if (!on) return;
+    const fx = c.x + c.dir * 16, fz = c.y;   // three (x, z) = game (x, y)
+    sun.target.position.set(fx, 0, fz); sun.position.set(fx - 30, 60, fz + 25); sun.target.updateMatrixWorld();
+  },
   nearCount() { const m = this.mode(); if (m === 'high') return 12; if (m === 'performance') return 0; return [12, 8, 4, 0][this.gov.q]; },
   dprCap() { const m = this.mode(); return m === 'performance' || (m === 'auto' && this.gov.q >= 3) ? 1 : 2; },
   // ONE WebGL renderer (one GL context) for the whole app. Its canvas is attached to whichever host is drawing; every
@@ -70,7 +78,8 @@ const P3D = {
   renderer() {
     if (this.R) return this.R;
     const R = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
-    R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.05; R.setClearColor(0x000000, 0);
+    R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 0.9;   // v27: 1.05 washed saturated uniforms (crimson read as pink) under ACES R.setClearColor(0x000000, 0);
+    R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.shadowMap.autoUpdate = true;   // real player shadows (sun only)
     R.domElement.className = 'p3d-layer'; R.domElement.style.pointerEvents = 'none';
     // image-based lighting: a small stadium environment (sky/turf gradient + light banks), prefiltered once, gives
     // helmets, facemasks, skin and fabric real reflections instead of flat plastic shading
@@ -96,10 +105,16 @@ const P3D = {
     world.matrixAutoUpdate = false; world.matrix.set(1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1); // game (x, y, z-up) -> three (x, z, y); three flips the winding for the mirrored world
     scene.add(world); scene.environment = this.env;
     scene.add(new THREE.HemisphereLight(0xdfeaff, 0x3e5a30, 0.45));
-    const sun = new THREE.DirectionalLight(0xfff3e0, 1.8); sun.position.set(-30, 60, 25); scene.add(sun);
+    const sun = new THREE.DirectionalLight(0xfff3e0, 1.8); sun.position.set(-30, 60, 25); scene.add(sun); scene.add(sun.target);
+    // the sun casts soft shadows onto a transparent catcher laid on the turf (the field itself is the 2D layer below);
+    // the shadow frustum follows the camera's focus so 24 m of field around the play gets crisp shadows
+    sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.025; sun.shadow.radius = 3;
+    Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 5, far: 160 }); sun.shadow.camera.updateProjectionMatrix();
+    const catcher = new THREE.Mesh(new THREE.PlaneGeometry(260, 160), new THREE.ShadowMaterial({ opacity: 0.34, depthWrite: false }));
+    catcher.rotation.x = -Math.PI / 2; catcher.position.set(50, 0.004, 0); catcher.receiveShadow = true; catcher.renderOrder = -1; scene.add(catcher);
     const rim = new THREE.DirectionalLight(0xbfd8ff, 0.7); rim.position.set(40, 25, -30); scene.add(rim);
     const cam = new THREE.PerspectiveCamera(40, 1, 0.3, 400);
-    h = { cv, gl: R.domElement, glStyle: style(fixed && !isNaN(z0) ? z0 : 'auto'), ov, og: ov.getContext('2d'), R, scene, world, cam, sun, w: 0, h: 0, fixed, chars: new Map(), ball: null, shown: false, off: 0 };
+    h = { cv, gl: R.domElement, glStyle: style(fixed && !isNaN(z0) ? z0 : 'auto'), ov, og: ov.getContext('2d'), R, scene, world, cam, sun, catcher, w: 0, h: 0, fixed, chars: new Map(), ball: null, shown: false, off: 0 };
     this.hosts.set(cv, h); this.ok = true; this.watch(); if (!this.owner) this.attach(h); return h;
   },
   // hand the shared WebGL canvas to host h: placed right under h's overlay, in the same parent and stacking level
@@ -248,6 +263,7 @@ const P3D = {
     }
     for (const [k, ch] of h.chars) if (!seen.has(k)) { if (ch.rig) { h.world.remove(ch.rig.root); ch.rig = null; } if (!S.P.includes(ch.p)) { this.drop(ch, h, true); h.chars.delete(k); } }
     this.ball(S, h);
+    this.shadows(h, c);
     h.R.render(h.scene, h.cam); this.frameOK();
     this.stats = { chars: n, tris, calls: h.R.info.render.calls, ms: performance.now() - t0, tri: h.R.info.render.triangles };
     return h;

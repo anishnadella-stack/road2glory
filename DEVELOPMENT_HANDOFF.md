@@ -201,6 +201,9 @@ See `data_src/GAMEPLAY_PENALTIES_CELEBRATIONS.md` for the full report (bugs, sta
 - `index.html`
 - `css/style.css`
 
+## v27 (Dec 16, 2026): player model overhaul
+See data_src/V27_PLAYER_MODEL.md. Blender changes live in tools/blender/v27.py (imported by stage2.py) and export.py (`nearest_keys`); runtime in playermodel.js (sRGB colours, skin shader, shadows) and player3d.js (shadow maps). Asset id rtg-player-v27-blender.
+
 ## v26 (Dec 15, 2026): title screen restored
 - Title screen markup and CSS are back to the v23 layout. The version tag is no longer inside `.title-screen` (any extra child there breaks its grid); it's `#gameVer` in index.html, a fixed bottom-left overlay shown only while the title screen is up (`body:has(#app:not(.hidden) .title-screen)`), text from `GAME_VERSION`.
 

@@ -1,7 +1,9 @@
-# Road to Glory: Gridiron — v26
+# Road to Glory: Gridiron — v27
 
 A College Football 26–style Road to Glory career game that runs locally in your browser.
 Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → recruiting → Early Signing Day → graduation → freshman move-in.
+**v27:** player model overhaul in Blender — athletic anatomy (MakeHuman muscle targets on arms, shoulders, legs, neck), jerseys that drape over bigger shoulder pads instead of printing muscles, smoother pants, relaxed gloved hands, a better-fitting helmet; accurate team colours on socks/sleeves/gloves and consistent skin tones; skin micro-detail; real-time player shadows. See data_src/V27_PLAYER_MODEL.md.
+
 **v25:** stadiums with real character (CBC's field: red track, aluminium bleachers and press box, tree line, the C B C hillside; horseshoe open ends, Neyland's checkerboard, Georgia's hedges, Boise's blue turf, mountains, skylines and lakes beyond the rim); smooth defensive cameras (spring-damped, speed-limited, throws eased in); user pass rushing tuned by difficulty; title screen layout fixed.
 
 **v24:** position battles are live practice periods in an indoor practice dome (QB 7-on-7, WR catch drill, HB inside run, DE pass-rush reps, LB run fits, CB man coverage, K field-goal ladder); combine drills and weight-room lifts show your 3D player running, jumping and lifting in the facility; NIL money shown on every recruiting and transfer-portal offer (scaled to public On3 / portal market data) and paid out when you sign; NFL trade requests and press conferences whose answers move coach trust, playing time and trades; your team's fees counted in weekly spending; draft projections hold from season to season unless you play poorly; dynamic difficulty when stats run past realistic paces, and harder garbage-time reps for backups; speed-shell helmets with team-coloured side marks, and muscle definition on the arms; 1 v CPU in head-to-head; version shown on the title screen.

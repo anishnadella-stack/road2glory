@@ -11,7 +11,7 @@ const PM = {
   base: (() => { try { const s = document.currentScript && document.currentScript.src; return s ? s.slice(0, s.lastIndexOf('/') + 1) : ''; } catch (e) { return ''; } })(),
   // The improved (v20 Blender) model is the only player model. A model that fails these checks is refused with a visible
   // notice (P3D.notice) instead of being drawn wrong or silently replaced. Mirrors js/assets/asset-manifest.json.
-  REQUIRE: { id: 'rtg-player-v20-blender', metaVersion: 1, sourceIncludes: 'Blender', bones: 21,
+  REQUIRE: { id: 'rtg-player-v27-blender', metaVersion: 1, sourceIncludes: 'Blender', bones: 21,
     parts: ['armsleeves', 'belt', 'body', 'chincup', 'cleats', 'eyes', 'gloves', 'helmet', 'jersey', 'mask0', 'mask1', 'mask2', 'pants', 'socks', 'straps', 'visor'],
     lod1Parts: ['armsleeves', 'body', 'cleats', 'gloves', 'helmet', 'jersey', 'mask', 'pants', 'socks'], morphs: ['african', 'asian', 'brow', 'jaw', 'lean', 'lineman', 'long', 'nose', 'power'] },
   validate(meta) {
@@ -100,7 +100,9 @@ const PM = {
     const b = rig.parts.body; if (b && b.geometry.userData.own) { const g = b.geometry; g.attributes = { color: g.attributes.color }; g.index = null; g.morphAttributes = {}; g.dispose(); }
     for (const k of rig.keys || []) this.unuse(k);
   },
-  col(c) { try { return new THREE.Color(c); } catch (e) { return new THREE.Color('#888'); } },
+  // hex colours are sRGB; materials work in linear (r149 legacy colour mode does not convert) - so team colours on the
+  // solid fabrics (socks, sleeves, gloves, mask) and the far-detail skin match the textured jersey and the near skin
+  col(c) { let k; try { k = new THREE.Color(c); } catch (e) { k = new THREE.Color('#888'); } return k.convertSRGBToLinear(); },
   aniso() { return this._an || (this._an = (P3D.hosts.values().next().value || { R: { capabilities: { getMaxAnisotropy: () => 4 } } }).R.capabilities.getMaxAnisotropy()); },
   canvasTex(w, h, paint) { const c = document.createElement('canvas'); c.width = w; c.height = h; paint(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.userData.key = this._texKey; t.encoding = THREE.sRGBEncoding; t.flipY = false; t.anisotropy = Math.min(8, this.aniso()); return t; },   // glTF UVs: origin top-left
   // fabric micro-normal (knit for jerseys/pants), tiled
@@ -237,6 +239,10 @@ const PM = {
 uniform float uMus; varying vec3 vBind;
 float segD(vec3 p, vec3 a, vec3 b, out float s, out vec3 rd) { vec3 ab = b - a; s = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0); vec3 c = a + ab * s; rd = normalize(p - c + 1e-5); return length(p - c); }
 float g1(float x, float c, float w) { float d = (x - c) / w; return exp(-d * d); }
+float hsh3(vec3 q) { q = fract(q * 0.3183099 + 0.1); q *= 17.0; return fract(q.x * q.y * q.z * (q.x + q.y + q.z)); }
+float vn3(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hsh3(i), hsh3(i + vec3(1, 0, 0)), f.x), mix(hsh3(i + vec3(0, 1, 0)), hsh3(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(hsh3(i + vec3(0, 0, 1)), hsh3(i + vec3(1, 0, 1)), f.x), mix(hsh3(i + vec3(0, 1, 1)), hsh3(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
 float musH(vec3 q) {
   vec3 p = vec3(q.x, abs(q.y), q.z); float h = 0.0, s; vec3 rd;
   vec3 S = vec3(0.008, 0.20, 1.434), E = vec3(0.06, 0.44, 1.30), Wr = vec3(0.237, 0.589, 1.154);
@@ -249,20 +255,23 @@ float musH(vec3 q) {
   vec3 t = (p - vec3(-0.035, 0.11, 1.475)) / vec3(0.05, 0.075, 0.035); h += 0.8 * exp(-dot(t, t));
   return h;
 }`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (0.86 + 0.28 * vn3(vBind * 55.0)), 0.3, 0.8);')
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= vec3(1.05, 0.99, 0.95); reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.045, 0.012, 0.006);');   // light scattered in the skin comes back warm
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-{ float Hm = musH(vBind) * 0.009 * uMus; vec3 dSx = dFdx(-vViewPosition), dSy = dFdy(-vViewPosition); vec2 dH = vec2(dFdx(Hm), dFdy(Hm));
+{ float px = length(fwidth(vBind)), near = 1.0 - smoothstep(0.0015, 0.008, px);   // pores only where a pixel is < ~2 mm (no shimmer)
+  float Hm = musH(vBind) * 0.004 * uMus + ((vn3(vBind * 160.0) - 0.5) * 0.00022 + (vn3(vBind * 950.0) - 0.5) * 0.00007) * near; vec3 dSx = dFdx(-vViewPosition), dSy = dFdy(-vViewPosition); vec2 dH = vec2(dFdx(Hm), dFdy(Hm));
   vec3 R1 = cross(dSy, normal), R2 = cross(normal, dSx); float fD = dot(dSx, R1) * faceDirection; vec3 vG = sign(fD) * (dH.x * R1 + dH.y * R2);
   if (abs(fD) > 1e-12) normal = normalize(abs(fD) * normal - vG); }`);
     };
-    m.customProgramCacheKey = () => 'mus1';
+    m.customProgramCacheKey = () => 'mus2';
     return m;
   },
-  fabric(key, color, map) { return this.mat('fab|' + key + '|' + color + '|' + (map ? map.uuid : ''), () => new THREE.MeshPhysicalMaterial({ color: map ? 0xffffff : this.col(color), map: map || null, roughness: 0.74, sheen: 0.35, sheenRoughness: 0.65, sheenColor: this.col(color).lerp(new THREE.Color('#ffffff'), 0.25), normalMap: this.knit(), normalScale: new THREE.Vector2(0.25, 0.25) })); },
+  fabric(key, color, map) { return this.mat('fab|' + key + '|' + color + '|' + (map ? map.uuid : ''), () => new THREE.MeshPhysicalMaterial({ color: map ? 0xffffff : this.col(color), map: map || null, roughness: 0.74, sheen: 0.25, sheenRoughness: 0.6, sheenColor: this.col(color).lerp(new THREE.Color('#ffffff'), 0.1), normalMap: this.knit(), normalScale: new THREE.Vector2(0.25, 0.25) })); },
   plain(key, color, rough, metal, extra) { return this.mat('pl|' + key + '|' + color + '|' + rough + '|' + metal, () => Object.assign(new THREE.MeshPhysicalMaterial({ color: this.col(color), roughness: rough, metalness: metal || 0 }), extra || {})); },
   // per-vertex face colours from the template masks (R lips, G brows, B beard area, A scalp)
   bodyColors(A) {
     const m = this.masks, n = m.count, out = new Float32Array(n * 3);
-    const sk = this.col(A.skin).convertSRGBToLinear(), hair = this.col(A.hairC).convertSRGBToLinear(), lip = sk.clone().multiply(new THREE.Color(0.78, 0.5, 0.48));
+    const sk = this.col(A.skin), hair = this.col(A.hairC), lip = sk.clone().multiply(new THREE.Color(0.78, 0.5, 0.48));
     const beard = [0, 0.32, 0.55, 0.82, 0.95][A.beard || 0], scalp = 0.55;
     for (let i = 0; i < n; i++) {
       const L = m.getX(i) * 0.75, B = Math.min(1, m.getY(i) * 1.1), Bd = m.getZ(i) * beard, Sc = m.getW(i) * scalp;
@@ -294,7 +303,7 @@ float musH(vec3 q) {
       const P = this.parts[name]; if (!P) return null;
       let geo = P.geo;
       if (name === 'body' && this.masks) { geo = new THREE.BufferGeometry(); for (const k in P.geo.attributes) geo.setAttribute(k, P.geo.attributes[k]); geo.setIndex(P.geo.index); geo.morphAttributes = P.geo.morphAttributes; geo.morphTargetsRelative = P.geo.morphTargetsRelative; geo.setAttribute('color', this.bodyColors(A)); geo.boundingSphere = P.geo.boundingSphere; geo.userData.own = true; }
-      const m = new THREE.SkinnedMesh(geo, mat); m.frustumCulled = false; m.name = name;
+      const m = new THREE.SkinnedMesh(geo, mat); m.frustumCulled = false; m.name = name; m.castShadow = !/^(eyes|straps|visor)$/.test(name);
       if (geo.morphAttributes.position) { m.morphTargetInfluences = new Array(geo.morphAttributes.position.length).fill(0); for (const k in P.dict) m.morphTargetInfluences[P.dict[k]] = w[k] || 0; }
       lift.add(m); m.bind(skel); parts[name] = m; return m;
     };
@@ -302,7 +311,7 @@ float musH(vec3 q) {
     const skinM = this.mat('skin|' + A.skin + '|' + A.hairC + '|' + (A.beard || 0) + '|' + seed, () => this.musclize(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, sheen: 0.22, sheenRoughness: 0.5, sheenColor: this.col(A.skin).lerp(new THREE.Color('#ff7a5c'), 0.5), clearcoat: 0.08, clearcoatRoughness: 0.45 }), musAmt));
     add('body', skinM);
     add('eyes', this.mat('eyes', () => new THREE.MeshPhysicalMaterial({ map: this.eyeTex, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05 })));
-    const jm = this.mat('jm|' + [uni.jersey, uni.num, uni.stripe, p.num, p.name || '', lvl].join('|'), () => new THREE.MeshPhysicalMaterial({ map: this.jerseyTex(uni, p.num, p.name, lvl), roughness: 0.7, sheen: 0.35, sheenRoughness: 0.6, sheenColor: this.col(uni.jersey).lerp(new THREE.Color('#ffffff'), 0.2), normalMap: this.knit(), normalScale: new THREE.Vector2(0.22, 0.22), side: THREE.DoubleSide }));
+    const jm = this.mat('jm|' + [uni.jersey, uni.num, uni.stripe, p.num, p.name || '', lvl].join('|'), () => new THREE.MeshPhysicalMaterial({ map: this.jerseyTex(uni, p.num, p.name, lvl), roughness: 0.7, sheen: 0.25, sheenRoughness: 0.55, sheenColor: this.col(uni.jersey).lerp(new THREE.Color('#ffffff'), 0.08), normalMap: this.knit(), normalScale: new THREE.Vector2(0.22, 0.22), side: THREE.DoubleSide }));
     add('jersey', jm);
     add('pants', this.fabric('pants', uni.pants, this.pantsTex(uni)));
     add('belt', this.plain('belt', '#151515', 0.5, 0));
@@ -333,7 +342,7 @@ float musH(vec3 q) {
     for (const b of M.bones) { const bone = new THREE.Bone(); bone.name = b; const par = M.parents[b], pj = par ? J[par] : [0, 0, 0], j = J[b]; bone.position.set(j[0] - pj[0], j[1] - pj[1], j[2] - pj[2]); (par ? bones[par] : lift).add(bone); bones[b] = bone; }
     root.updateMatrixWorld(true);
     const order = Object.values(this.parts1)[0].order, skel = new THREE.Skeleton(order.map((n) => bones[n])), lvl = ch.lvl || 'college', parts = {};
-    const add = (name, mat) => { const P = this.parts1[name]; if (!P) return; const m = new THREE.SkinnedMesh(P.geo, this.far(mat)); m.frustumCulled = false;
+    const add = (name, mat) => { const P = this.parts1[name]; if (!P) return; const m = new THREE.SkinnedMesh(P.geo, this.far(mat)); m.frustumCulled = false; m.castShadow = true;
       if (P.geo.morphAttributes.position) { m.morphTargetInfluences = new Array(P.geo.morphAttributes.position.length).fill(0); for (const k in P.dict) m.morphTargetInfluences[P.dict[k]] = w[k] || 0; }
       lift.add(m); m.bind(skel); parts[name] = m; };
     add('body', this.mat('skinF|' + A.skin, () => new THREE.MeshPhysicalMaterial({ color: this.col(A.skin).multiplyScalar(0.9), roughness: 0.55, sheen: 0.2, sheenColor: this.col(A.skin) })));

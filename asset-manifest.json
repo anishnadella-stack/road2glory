@@ -1,18 +1,18 @@
 {
- "id": "rtg-player-v20-blender",
- "note": "The improved Blender-built player model (v20). tests/assets_check.py and tools/package.py refuse any build whose model files do not match this manifest; playermodel.js refuses to render a model that fails the structural checks below.",
+ "id": "rtg-player-v27-blender",
+ "note": "The improved Blender-built player model (v20 pipeline, v27 anatomy/drape rebuild). tests/assets_check.py and tools/package.py refuse any build whose model files do not match this manifest; playermodel.js refuses to render a model that fails the structural checks below.",
  "files": {
   "player.glb": {
-   "bytes": 4742940,
-   "sha256": "1767c286da0f203b06f96ccae0246371f439546108c2f34f4da4f6e62757a6cc"
+   "bytes": 4956428,
+   "sha256": "5dc2d9f687ce346a5ba43f08edcdbe62305c89e64231bed931dfe31a97586e39"
   },
   "player_lod1.glb": {
-   "bytes": 1377556,
-   "sha256": "02956f67faec595c86977c815577840bb64dcb0dc1988bb277cf21ad2d1292f9"
+   "bytes": 1437192,
+   "sha256": "be79fde543419e5f6fa227e87de74ff6e92b6d0aa395ad3336adfdb863783ac0"
   },
   "player.json": {
-   "bytes": 8987,
-   "sha256": "42fa12a77e1e014f484fa63df1f95fbf70bd82d67907a39264b73ee5cf1cc43e"
+   "bytes": 9027,
+   "sha256": "f847255aa4f4ecb49c5d09e7fa8b89a683f74ad1e686c17ca762519cd14c3ca3"
   },
   "eye.png": {
    "bytes": 610817,

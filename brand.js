@@ -49,7 +49,7 @@ const BRANDING = {
   // apply a team's real-world uniform identity to an engine uniform object
   dress(uni, abbr, home) {
     const B = BRAND[abbr]; if (!B || !uni) return uni;
-    const u = Object.assign({}, uni); u.helmet = B.helmet; u.mask = B.mask; u.stripes = B.stripes; if (B.stripes.length) u.stripe = B.stripes[Math.floor(B.stripes.length / 2)]; u.numHelmet = !!B.numHelmet; u.abbr = abbr;
+    const u = Object.assign({}, uni); u.helmet = B.helmet; u.mask = B.mask; u.stripes = B.stripes; if (B.stripes.length) u.stripe = B.stripes[Math.floor(B.stripes.length / 2)]; u.numHelmet = !!B.numHelmet; u.abbr = abbr; u.noName = !!B.noName;   // B.noName: teams whose jerseys carry no names
     if (home && B.pants) u.pants = B.pants; return u;
   },
 };

@@ -129,6 +129,10 @@ const RN = {
     if (car && (car.slot !== 'QB' || S.runPhase || S.scrambleT != null)) {   // pursuit
       tag = 'pursuit';      const gap = Math.hypot(du.x - car.x, du.y - car.y); return blend(car.x, car.y, 0.5, 0.55, preset.back + 3 + Math.min(10, gap * 0.35), preset.h + 3 + Math.min(8, gap * 0.25));
     }
+    // v29 ball tracking: once the pass is in the air every defender (DE, LB, CB, S) gets a frame that follows the football
+    // toward its landing spot while keeping him in the shot — the spring smooths the swing from the pre-throw view
+    if (L && !S.pass.away) { tag = 'track'; const fl2 = S.pass.T ? U.clamp((S.t - S.pass.t0) / S.pass.T, 0, 1) : 1, bx = U.lerp(b.x, L.x, 0.35 + 0.4 * fl2), by = U.lerp(b.y, L.y, 0.35 + 0.4 * fl2), gp = Math.hypot(du.x - bx, du.y - by);
+      return blend(bx, by, mode === 'rush' ? 0.3 : 0.42, mode === 'rush' ? 0.35 : 0.45, preset.back + 3 + Math.min(10, gp * 0.32), preset.h + 3 + Math.min(7, gp * 0.22)); }
     // on a throw the anchor slides from the QB to the catch point over the flight (no one-frame cut to the landing spot)
     const q0 = qb || b, fl = L && S.pass.T ? U.clamp((S.t - S.pass.t0) / S.pass.T, 0, 1) : 1, e = fl * fl * (3 - 2 * fl);
     const ax = L ? U.lerp(q0.x, L.x, e) : q0.x, ay = L ? U.lerp(q0.y, L.y, e) : q0.y, gap = Math.hypot(du.x - ax, du.y - ay); tag = mode;
@@ -149,6 +153,7 @@ const RN = {
     // best-placed defender only: the one who gets to the catch point first
     const best = S.P.filter((p) => p.team === 'D' && !p.down).sort((a, c) => eta(Math.hypot(a.x - L.x, a.y - L.y), a) - eta(Math.hypot(c.x - L.x, c.y - L.y), c))[0];
     if (best === du && dMe < 4.5 && eta(dMe, du) <= Math.max(0, left) + 0.15 && dMe < dT - 0.6) return 'INTERCEPTION OPPORTUNITY';
+    if (tgt && dMe < 2.6 && left < 0.9 && Math.hypot(du.x - tgt.x, du.y - tgt.y) < 2) return 'PASS BREAKUP OPPORTUNITY';   // beaten to the spot by a step: get a hand in
     if (tgt && Math.hypot(du.x - tgt.x, du.y - tgt.y) < 2.6) return 'DEFEND PASS';
     return dMe < 5 ? 'BALL INCOMING' : null;
   },
@@ -311,8 +316,10 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       let h = null; try { h = P3D.render(S, M); } catch (err) { P3D.fault(err); }
       // the 2D figure is drawn only for a man whose 3D character failed (logged), never as a stand-in while models load
       for (const e of ents) e.k === 'a' ? this.agent(e.o) : e.k === 'p' && (!h ? PM.ready : P3D.fallback(e.o, S)) ? this.player(e.o, S) : e.k === 'b' && !h ? this.drawBall(S.ball, S) : 0;
+      this._3dOn = !!h;
       if (h) { this._g0 = this.g; this.g = g = h.og; P3D.labels(S, h); } // everything after this (icons, weather, HUD) goes on the overlay above the players
     } else { if (typeof P3D !== 'undefined') P3D.hide(this.cv); for (const e of ents) e.k === 'p' ? this.player(e.o, S) : e.k === 'a' ? this.agent(e.o) : this.drawBall(S.ball, S); }
+    if (!use3 || !this._3dOn) this.drawFlags(S);
     // QB receiver icons
     if (RN.meOf(S) && RN.meOf(S).slot === 'QB' && S.kind === 'scrimmage' && !S.thrown && S.play.type === 'pass') {
       QB_KEYS.forEach((slot, i) => {
@@ -384,6 +391,14 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       const sh = [sx + side * bw * (pad - 0.12), shY + 0.06 * k];
       let hand = [sh[0] + side * 0.16 * k, sh[1] + 0.55 * k - side * armSw * 0.6];
       if (o.armsUp) hand = [sh[0] + side * 0.25 * k, sh[1] - 0.55 * k];
+      // officials: the flag throw (cocked overhead, then released forward) and the foul signals
+      if (o.throwK != null && side > 0) { const q = o.throwK, a2 = -2.6 + 2.2 * Math.min(1, q * 1.4); hand = [sh[0] + Math.cos(a2) * 0.6 * k * side, sh[1] + Math.sin(a2) * 0.6 * k]; if (q < 0.45) { g.fillStyle = '#ffd21a'; g.beginPath(); g.arc(hand[0], hand[1] - 0.04 * k, 0.09 * k, 0, 6.283); g.fill(); } }
+      if (o.sig === 'roll') { const w = (o.sigT || 0) * 9 + (side > 0 ? Math.PI : 0); hand = [sx + side * 0.05 * k + Math.cos(w) * 0.12 * k, sh[1] + 0.3 * k + Math.sin(w) * 0.12 * k]; }
+      if (o.sig === 'hips') hand = [sh[0] + side * 0.08 * k, sh[1] + 0.62 * k];
+      if (o.sig === 'grab') hand = [sx - side * 0.12 * k, sh[1] + 0.32 * k];
+      if (o.sig === 'push') hand = [sh[0] + side * 0.05 * k, sh[1] + 0.05 * k + 0.08 * k * Math.sin((o.sigT || 0) * 6)];
+      if (o.sig === 'chop') hand = side > 0 ? [sh[0] + 0.1 * k, sh[1] - 0.6 * k + 0.25 * k * Math.abs(Math.sin((o.sigT || 0) * 5))] : [sh[0] - 0.1 * k, sh[1] + 0.2 * k];
+      if (o.sig === 'wave' && side > 0) hand = [sh[0] + 0.62 * k, sh[1] - 0.05 * k];
       if (o.stiff && side > 0) hand = [sh[0] + 0.62 * k, sh[1] - 0.02 * k];
       if (o.carry && side < 0) hand = [sh[0] + 0.12 * k, sh[1] + 0.32 * k];
       const elbow = [(sh[0] + hand[0]) / 2 + side * 0.08 * k, (sh[1] + hand[1]) / 2];
@@ -657,6 +672,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     this.hype = Math.max(0, this.hype - dt * 0.35);
     const live = S.phase === 'live';
     const dir = 1; // offense attacks +x in engine coordinates
+    this.refFlags(S);
     for (const a of this.agents) {
       let tx = a.x, ty = a.y, spd = a.spd || 3;
       if (a.kind === 'bench') { tx = U.clamp(a.hx + (bx - 50) * 0.12, 30, 70) + Math.sin(this.t * 0.3 + a.seed) * 0.8; ty = a.hy; if (this.hype > 0.5) ty = a.hy - Math.sign(a.hy) * 1.2; spd = 2.5; }
@@ -682,6 +698,25 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       a.x += a.vx * dt; a.y += a.vy * dt; a.ph += Math.hypot(a.vx, a.vy) * dt * 2.3;
       if (a.vz || a.z > 0) { a.vz -= PHY.G * dt; a.z = Math.max(0, a.z + a.vz * dt); if (a.z === 0) a.vz = 0; }
     }
+  },
+  // officials and penalty flags: the official who saw it throws the flag (from where he actually stands), and once the
+  // play is dead the referee gives the foul's signal
+  SIG: { fs: 'roll', imot: 'roll', ishift: 'roll', iform: 'roll', enc: 'hips', nzi: 'hips', doff: 'hips', oh: 'grab', dh: 'grab', icon: 'push', hc: 'grab', dpi: 'push', opi: 'push', rtp: 'chop', ur: 'chop', urO: 'chop', fm: 'chop', fmO: 'chop', uc: 'chop', dog: 'roll', iuhD: 'chop', iuhO: 'chop' },
+  refFlags(S) {
+    const L = S.flagObjs || [], refs = this.agents.filter((a) => a.kind === 'ref'), t = S.t || 0; if (!refs.length) return;
+    const orig = this._flagO = this._flagO && this._flagO.S === S ? this._flagO : { S, m: {} };
+    for (const r of refs) { r.throwK = null; r.sig = null; }
+    for (const f of L) {
+      const key = f.t0.toFixed(3) + ':' + (f.id || f.spin);
+      let o = orig.m[key];
+      if (!o) { let a = refs.find((r) => r.role === f.who) || null, bd = 1e9; if (!a) for (const r of refs) { const d = Math.hypot(r.x - f.tx, r.y - f.ty); if (d < bd) { bd = d; a = r; } } o = orig.m[key] = { a, x: a.x, y: a.y, ox: f.tx, oy: f.ty }; }
+      if (t < f.t0 + 0.05) { o.x = o.a.x; o.y = o.a.y; }   // released from his hand
+      // a flag is tossed up toward the foul and lands a few yards from the official, not thrown across the field
+      const dd = Math.hypot(o.ox - o.x, o.oy - o.y) || 1, reach = Math.min(dd, Math.max(7.5, dd - 3.5));
+      f.fx = o.x; f.fy = o.y; f.fz = 1.9; f.tx = o.x + (o.ox - o.x) / dd * reach; f.ty = o.y + (o.oy - o.y) / dd * reach; f.T = 0.7 + reach * 0.02;
+      const k = (t - f.t0 + 0.25) / 0.55; if (k >= 0 && k <= 1) o.a.throwK = k;
+    }
+    if (L.length && S.phase === 'dead' && S.deadT > 0.6 && S.flags && S.flags.length) { const R0 = refs.find((r) => r.role === 'R') || refs[0]; R0.sig = this.SIG[S.flags[0].id] || 'wave'; }
   },
   trackCol(M) { const V = (M && M.venue) || {}; if (V.indoor) return null; if (V.track !== undefined) return V.track; return M && M.level === 'hs' ? '#a8503b' : null; },
   // what you see above the rim / past an open end: tree line (high school fields), mountains, a city skyline, a lake;
@@ -761,7 +796,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     else if (a.kind === 'coach') this.human(s.x, s.y, k, Object.assign(base, { shirt: a.c1, pants: '#c9b48a', headset: true, cap: a.c2, shoes: '#333' }));
     else if (a.kind === 'photo') this.human(s.x, s.y, k, Object.assign(base, { shirt: '#1c1c1c', pants: '#2a2a2a', camera: true, cap: '#444' }));
     else if (a.kind === 'cheer') this.human(s.x, s.y, k, Object.assign(base, { shirt: a.c1, pants: a.c2, skirt: true, socks: '#fff', shoes: '#fff', armsUp: a.z > 0.1 || this.hype > 0.3, pom: a.c2, hair: '#5a3a1a', h: 1.75 }));
-    else if (a.kind === 'ref') this.human(s.x, s.y, k, Object.assign(base, { shirt: '#f4f4f4', refStripes: true, pants: '#111', cap: '#fff', socks: '#111' }));
+    else if (a.kind === 'ref') this.human(s.x, s.y, k, Object.assign(base, { shirt: '#f4f4f4', refStripes: true, pants: '#111', cap: '#fff', socks: '#111', throwK: a.throwK, sig: a.sig, sigT: this.t }));
     else if (a.kind === 'chain') {
       this.human(s.x, s.y, k, Object.assign(base, { shirt: '#ff8a00', pants: '#222' }));
       const top = this.proj(a.x, a.y, 2.6); if (top) { g.strokeStyle = '#ff8a00'; g.lineWidth = Math.max(1.5, 0.06 * k); g.beginPath(); g.moveTo(top.x + 0.25 * k, top.y); g.lineTo(top.x + 0.25 * k, s.y); g.stroke(); g.fillStyle = a.role === 'box' ? '#ffd23f' : '#ff8a00'; g.fillRect(top.x + 0.05 * k, top.y - 0.25 * k, 0.4 * k, 0.3 * k); }
@@ -829,6 +864,20 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
           if (this.hype > 0.4 && seed % 3 === 0) { g.strokeStyle = col; g.lineWidth = Math.max(1, 0.08 * k); g.beginPath(); g.moveTo(p.x - 0.2 * k, p.y - 0.8 * k); g.lineTo(p.x - 0.35 * k, p.y - 1.35 * k); g.moveTo(p.x + 0.2 * k, p.y - 0.8 * k); g.lineTo(p.x + 0.35 * k, p.y - 1.35 * k); g.stroke(); }
         }
       }
+    }
+  },
+  // 2D penalty flags (the 3D layer draws its own): a yellow cloth on its arc, then lying at the spot
+  drawFlags(S) {
+    const L = S.flagObjs; if (!L || !L.length) return; const g = this.g, t = S.t || 0;
+    for (const f of L) {
+      const k0 = (t - f.t0) / f.T; if (k0 < 0) continue; const e = Math.min(1, k0), P = { x: U.lerp(f.fx, f.tx, e), y: U.lerp(f.fy, f.ty, e), z: Math.max(0.03, U.lerp(f.fz, 0.03, e) + 5.6 * e * (1 - e)), fly: k0 < 1 };
+      const s = this.proj(P.x, P.y, P.z); if (!s) continue; const k = Math.max(4, s.s * 0.22);
+      if (P.fly) { const sh = this.proj(P.x, P.y, 0); if (sh) { g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(sh.x, sh.y, k * 0.5, k * 0.18, 0, 0, 6.283); g.fill(); } }
+      g.save(); g.translate(s.x, s.y); g.rotate(P.fly ? t * f.spin : f.spin * 0.2);
+      g.fillStyle = '#ffd21a'; g.strokeStyle = 'rgba(80,60,0,0.6)'; g.lineWidth = 1;
+      if (P.fly) { g.beginPath(); g.moveTo(-k * 0.5, -k * 0.5); g.quadraticCurveTo(0, -k * 0.5 + Math.sin(t * 20) * k * 0.3, k * 0.5, -k * 0.4); g.lineTo(k * 0.4, k * 0.5); g.quadraticCurveTo(0, k * 0.4, -k * 0.5, k * 0.5); g.closePath(); }
+      else { g.beginPath(); g.ellipse(0, 0, k * 0.55, k * 0.22, 0, 0, 6.283); }
+      g.fill(); g.stroke(); g.restore();
     }
   },
   ballShadow(b) { const s = this.proj(b.x, b.y, 0); if (!s || b.st === 'held') return; const g = this.g; g.fillStyle = 'rgba(0,0,0,0.38)'; g.beginPath(); g.ellipse(s.x, s.y, 0.2 * s.s, 0.06 * s.s, 0, 0, Math.PI * 2); g.fill(); },
@@ -905,7 +954,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
           if (q0 && q1) { g.save(); g.strokeStyle = 'rgba(255,210,63,.55)'; g.lineWidth = 3; g.setLineDash([6, 8]); g.beginPath(); g.moveTo(q0.x, q0.y); g.lineTo(q1.x, q1.y); g.stroke(); g.restore(); } }
       } }
     { const me = RN.meOf(S), call = me && me.team === 'D' && S.kind === 'scrimmage' && !S.replaying ? this.ballCall(S, me) : null;
-      if (call) { const p = this.proj(me.x, me.y, 2.9); if (p) { const col = call[0] === 'I' ? '#3ddc84' : call[0] === 'D' ? '#ffd23f' : '#ff9f1c'; g.font = '900 15px Oswald, Impact'; const w = g.measureText(call).width + 18; g.fillStyle = col; g.beginPath(); g.roundRect ? g.roundRect(p.x - w / 2, p.y - 24, w, 22, 11) : g.rect(p.x - w / 2, p.y - 24, w, 22); g.fill(); g.fillStyle = '#10131c'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(call, p.x, p.y - 13); g.font = '700 11px Oswald, Impact'; g.fillStyle = '#fff'; g.fillText(call[0] === 'I' ? '↓ PLAY THE BALL  ·  J PICK' : call[0] === 'D' ? '↓ PLAY THE BALL  ·  L SWAT' : '↓ PLAY THE BALL', p.x, p.y + 6); } } }
+      if (call) { const p = this.proj(me.x, me.y, 2.9); if (p) { const col = call[0] === 'I' ? '#3ddc84' : call[0] === 'D' ? '#ffd23f' : call[0] === 'P' ? '#5ab4ff' : '#ff9f1c'; g.font = '900 15px Oswald, Impact'; const w = g.measureText(call).width + 18; g.fillStyle = col; g.beginPath(); g.roundRect ? g.roundRect(p.x - w / 2, p.y - 24, w, 22, 11) : g.rect(p.x - w / 2, p.y - 24, w, 22); g.fill(); g.fillStyle = '#10131c'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(call, p.x, p.y - 13); g.font = '700 11px Oswald, Impact'; g.fillStyle = '#fff'; g.fillText(call[0] === 'I' ? '↓ PLAY THE BALL  ·  J PICK' : call[0] === 'D' ? '↓ PLAY THE BALL  ·  L SWAT' : '↓ PLAY THE BALL', p.x, p.y + 6); } } }
     // catch-timing meter (50/50 balls): ring closes on the catch point — press ↓ as it locks
     const cm = S.cm, meCm = cm && cm.owner && cm.owner === RN.meOf(S);
     if (meCm && S.pass && S.pass.land && S.t - cm.tArr < 0.6) {

@@ -2,6 +2,18 @@
 
 This file records the state of the master franchise/career redevelopment prompt: what works now, what is partly done, what is missing, and what the next session should build first. Every item marked **Done** was exercised by an automated browser or Node test (see "Testing").
 
+## v29 (Dec 16, 2026): identity, ball, contact physics, penalties you can see, coin toss
+- **Names:** `PM.jerseyTex` prints the nameplate at every level (the HS exclusion was the bug); `uni.noName` (from `BRANDING`, `B.noName`) turns it off for teams that wear no names. Names come from the roster system (verified with tests/names.py and tests/identity.py).
+- **Skin:** near and far LODs share `skinTint`, roughness 0.56, no clearcoat, so tone no longer shifts with distance.
+- **Football:** `P3D.ball` builds a LatheGeometry prolate spheroid with a canvas texture (`footballTex`): pebbled leather, 4 seams, lace + 8 cross-stitches, stripes for college/HS. Hand-change blend (0.16 s) so handoffs/catches never teleport; tumble for laterals/loose balls; juggle while bobbled.
+- **Toss / exchanges (engine.js):** the toss is `lateral(S, qb, rb, { toss: true })` — ball state `lat`, `S.carrier` null in flight, possession only on `latCheck` catch; a missed toss bounces off the back and lands `loose` (fumble). `exchangeFails()` gives handoffs a small CAR/weather/backfield-pressure fumble chance.
+- **Contact (tackles):** `pw()` = mass x strength; moves apply only to the first defender; stiff arm scales with size ratio and loses 40% per repeat; truck uses sqrt(size) x momentum; spin/juke vs defender AGI; `c.load` (broken tackles this play) makes each next one harder; user-QB bonus cut to 0.04-0.05. Tackle kinds (`S.tk.kind`/`d.tkKind`): shoulder, hit, wrap, drag, open, low, gang, dive. Bobble (`c.bob`), peanut punch (`d.move === 'strip'`, AI uses it as the second man in), fumble scramble with dives.
+- **Pass interference:** `coverContact()` from the collision solver records real contact (who initiated, playing the ball or not, before arrival); `piCall()` flags DPI/OPI from it; pre-throw contact beyond 5 yds feeds illegal contact / holding in `liveFouls`. Headless: ~1% DPI per pass attempt.
+- **Penalty presentation:** `throwFlag()` (engine) + `RN.refFlags()` (render): the official who saw it throws a yellow flag from where he stands; the offender acts out the foul (`p.foulAct`: lurch, jump, grab, arm, push, shove); the referee signals after the whistle (`RN.SIG`). 3D flag in `P3D.flags`, 2D in `RN.drawFlags`. Dead ball held until the flag lands.
+- **Camera:** defensive cam tracks the ball in the air for every defender (`tag 'track'`); `ballCall` adds PASS BREAKUP OPPORTUNITY.
+- **MP:** coin toss phase (`G.phase === 'coin'`, `MP.coinResolve`, `COINFX` overlay on both screens, CPU calls/chooses in 1vCPU); animation tags, flags and laterals synced in meta; lateral flights get their own frame code. Kick-return log now names the receiving team.
+- Tests: tests/sim29.js (headless tosses/runs/passes), tests/phys29.js (contact), tests/v29vis.py (3D toss, false start flag, coin), mpmix.py / cpu.py updated for the coin toss.
+
 ## v20 (Dec 14, 2026): Blender-built player models
 Full report, diagnosis, reference log: `data_src/V20_PLAYER_MODEL_BLENDER.md`.
 - **Players come from one Blender template.** Every player is the MakeHuman CC0 base mesh plus equipment, built and rigged in Blender (bpy 4.5 LTS) by `tools/blender/*.py`.

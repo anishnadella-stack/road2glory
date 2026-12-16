@@ -98,6 +98,13 @@ const A3 = {
     if (rusher) { crouchT = Math.max(crouchT, 0.32); blockT = 0.45; leanX = 0.18; }
     if (opp) { crouchT = Math.max(crouchT, 0.34); blockT = 1; }
     if (p.move === 'hit' || p.move === 'truck') crouchT = Math.max(crouchT, 0.3);
+    // v29 one-shots: the foul itself (false-start lurch, a jump into the neutral zone, a flinch), a strip punch, a pass breakup, a bobble
+    const fAct = p.foulAct && p.foulT != null && S.t - p.foulT < 0.8 && S.t >= p.foulT ? p.foulAct : null, fk = fAct ? (S.t - p.foulT) / 0.8 : 0;
+    if (fAct === 'lurch' || fAct === 'jump') crouchT = Math.max(crouchT, 0.42 * (1 - fk));
+    if (fAct === 'flinch') crouchT = Math.max(crouchT, 0.25);
+    const punch = p.punchT != null && S.t - p.punchT < 0.35 && S.t >= p.punchT && !p.down;
+    const pbu = p.pbu && S.t - p.pbu.t < 0.5 && S.t >= p.pbu.t ? p.pbu : null;
+    const bobble = p.bob != null && S.ball.holder === p && !p.down;
     // open-field tackling: break down in front of the ball carrier
     const car = S.carrier; let carD = 99;
     if (car && car !== p && car.team !== p.team && live && !p.down) { carD = Math.hypot(car.x - p.x, car.y - p.y); if (carD < 3.2) crouchT = Math.max(crouchT, 0.3 * (1 - carD / 3.2) + 0.12); }
@@ -105,7 +112,7 @@ const A3 = {
     let ballT = null;
     if (S.ball.st === 'air' && S.pass && !S.pass.away && p.slot !== 'QB' && !p.down) { const L = S.pass.land, tl = S.pass.t0 + S.pass.T - S.t; if (tl < 0.75 && Math.hypot(L.x - p.x, L.y - p.y) < 2.8) { catchT = 1; if (Math.hypot(S.ball.x - p.x, S.ball.y - p.y) < 1.7) ballT = S.ball; } }
     const holds = S.ball.holder === p && S.ball.st !== 'air';
-    if (holds && p.slot !== 'QB') tuckT = 1;
+    if (holds && p.slot !== 'QB' && !(p.bob != null)) tuckT = 1;
     const qbHold = holds && p.slot === 'QB' && !S.thrown && live;
     // ---- smoothed parameters ----
     const crouch = this.sm(ch, 'crouch', crouchT, 7, dt), block = this.sm(ch, 'block', blockT, 9, dt), catchW = this.sm(ch, 'catchW', catchT, 12, dt), tuck = this.sm(ch, 'tuck', tuckT, 10, dt);
@@ -138,6 +145,10 @@ const A3 = {
     const missed = p.missT != null && S.t - p.missT < 0.5 && !p.down;
     if (p.move === 'juke') rollAdd += U.clamp(vl * 0.06, -0.3, 0.3);
     if (p.move === 'truck') leanAdd += 0.35;
+    if (fAct === 'lurch') leanAdd += 0.45 * Math.sin(Math.PI * Math.min(1, fk * 2.2));   // fires out early, catches himself
+    if (fAct === 'jump') leanAdd += 0.3 * Math.sin(Math.PI * Math.min(1, fk * 1.8));
+    if (fAct === 'flinch') leanAdd -= 0.18 * Math.sin(Math.PI * Math.min(1, fk * 2.5));
+    if (punch) leanAdd += 0.2;
     sm.yawOff = yawOff; ch.yawOff = yawOff;
     // ---- torso lean, bank, twist ----
     let lean = leanX + st.lean + run * 0.2 + sprint * 0.12 + U.clamp(sm.acc * 0.03, -0.15, 0.32) + crouch * 0.95 + (threePt ? 0.5 : 0) + leanAdd + (back ? 0.12 : 0);
@@ -248,6 +259,15 @@ const A3 = {
       const tk = S.tk && S.tk.d && (S.tk.d === p || (S.ev && S.ev.assists && S.ev.assists.includes(p)));
       if (tk && p.down && sm.fall < 1 && car) { const cl = this.toLocal(this.v(), car.x, car.y, 0, X); T = this.v(cl.x + 0.12, cl.y + 0.2 * sg, 0.95); ikW = 1 - this.ease(sm.fall) * 0.4; }   // wrap-up / gang tackle
       if (p.move === 'stiff' && !right) { let near = null, nd = 2.4; for (const d of S.P) if (d.team !== p.team && !d.down) { const q = Math.hypot(d.x - p.x, d.y - p.y); if (q < nd) { nd = q; near = d; } } T = near ? this.toLocal(this.v(), near.x, near.y, (near.hin || 73) / 36 * 0.93, X) : this.v(0.75, 0.25, CH.z); ikW = 1; }
+      const reachTo = (gx, gy, gz, w, dx = 0) => { const bl = this.toLocal(this.v(), gx, gy, gz, X), tgt = this.v(bl.x + dx, bl.y + 0.08 * sg, bl.z), dd = this.v().subVectors(tgt, SH), Lr = (C.lU + C.lF) * 0.95; T = dd.length() > Lr ? dd.setLength(Lr).add(SH) : tgt; ikW = w; };
+      const fo = fAct && p.foulOn && !p.down ? p.foulOn : null, fh = fo ? (fo.hin || 73) / 36 : 0;
+      if (fo && (fAct === 'grab' || fAct === 'push' || fAct === 'shove')) reachTo(fo.x, fo.y + 0.12 * sg, fh * (fAct === 'grab' ? 0.72 : 0.8), Math.sin(Math.PI * Math.min(1, fk * 1.6)));   // both hands into the jersey / the shove
+      if (fo && fAct === 'arm' && !right) reachTo(fo.x, fo.y, fh * 0.82, Math.sin(Math.PI * Math.min(1, fk * 1.6)));   // arm bar across the receiver
+      if (punch && right && S.carrier && S.carrier !== p) { const c0 = S.carrier, k = (S.t - p.punchT) / 0.35; reachTo(S.ball.x, S.ball.y, U.lerp(1.25, 0.8, k), 1); }   // peanut punch: fist driven down through the ball
+      if (pbu) { const k = (S.t - pbu.t) / 0.5, w = Math.sin(Math.PI * Math.min(1, k * 1.4)), bz = pbu.z != null ? pbu.z : 1.8;
+        if (pbu.kind === 'high' || pbu.kind === 'pick') reachTo(pbu.x != null ? pbu.x : S.ball.x, pbu.y != null ? pbu.y : S.ball.y, bz + 0.15, w);
+        else if (pbu.kind === 'punch' ? right : !right) reachTo(pbu.x != null ? pbu.x : S.ball.x, pbu.y != null ? pbu.y : S.ball.y, bz - 0.1 * k, w, 0.15 * k); }
+      if (bobble) { const k = (S.t - p.bob) * 9; reachTo(S.ball.x, S.ball.y, 1.15 + 0.12 * Math.abs(Math.sin(k)), 1); }   // both hands chasing the ball
       if (catchT && catchW > 0.05 && S.ball.st === 'air') {   // hands to the ball: reach along the line to it, close the hands on it when it arrives
         const bl = this.toLocal(this.v(), S.ball.x, S.ball.y, S.ball.z || 1.2, X), tgt = this.v(bl.x - 0.05, bl.y + 0.08 * sg, bl.z), dd = this.v().subVectors(tgt, SH), Lr = (C.lU + C.lF) * 0.92;
         T = dd.length() > Lr ? dd.setLength(Lr).add(SH) : tgt; ikW = catchW; pole.set(-0.25, 0.35 * sg, -1);
@@ -274,6 +294,8 @@ const A3 = {
       if (downB && sm.fall >= 0.6) { if (downB.arm > 0.75) { oU = V(0.4, 0.12 * sg, -0.9); oF = V(0.25, 0.05 * sg, -0.97); } else if (downB.lie === 'back' && downB.a > 1) { oU = V(-0.2, 0.9 * sg, 0.35); oF = V(-0.3, 0.7 * sg, 0.6); } }
       if (p.move === 'dive' && !p.down) { oU = V(0.95, 0.2 * sg, 0.25); oF = V(1, 0.1 * sg, 0.15); }
       if (p.move === 'truck' && right) { oU = V(0.55, -0.35, -0.3); oF = V(0.45, 0.6, 0.55); }
+      if ((p.move === 'hit' && !p.down) || (p.tkKind === 'shoulder' && p.down && sm.fall < 0.6)) { oU = V(0.35, 0.25 * sg, -0.9); oF = V(0.6, -0.55 * sg, 0.55); }   // shoulder leads, forearms tight to the chest
+      if (fAct === 'jump' && !p.down && fk < 0.6) { oU = V(0.75, 0.2 * sg, -0.4); oF = V(0.9, 0.1 * sg, -0.1); }   // hands fire out into the neutral zone
       const ovT = oU ? 1 : 0, ovk = 's' + s, i0 = right ? 3 : 0, au = sm.ovU, af = sm.ovF, f = 1 - Math.exp(-(fresh ? 1e3 : 16) * dt);
       sm[ovk] = (sm[ovk] || 0) + (ovT - (sm[ovk] || 0)) * (1 - Math.exp(-(fresh ? 1e3 : 12) * dt));
       if (oU) { oU.normalize(); oF.normalize(); for (let i = 0; i < 3; i++) { au[i0 + i] += (oU.getComponent(i) - au[i0 + i]) * f; af[i0 + i] += (oF.getComponent(i) - af[i0 + i]) * f; } }

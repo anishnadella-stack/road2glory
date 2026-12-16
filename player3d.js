@@ -263,6 +263,7 @@ const P3D = {
     }
     for (const [k, ch] of h.chars) if (!seen.has(k)) { if (ch.rig) { h.world.remove(ch.rig.root); ch.rig = null; } if (!S.P.includes(ch.p)) { this.drop(ch, h, true); h.chars.delete(k); } }
     this.ball(S, h);
+    this.flags(S, h);
     this.shadows(h, c);
     h.R.render(h.scene, h.cam); this.frameOK();
     this.stats = { chars: n, tris, calls: h.R.info.render.calls, ms: performance.now() - t0, tri: h.R.info.render.triangles };
@@ -289,21 +290,76 @@ const P3D = {
   // remove a character's rigs from the scene and free what is his alone (skeleton bone texture, colour buffer, per-player materials)
   drop(ch, h, dispose) { for (const k in ch.built) { const r = ch.built[k]; if (!r) continue; if (r.root.parent) r.root.parent.remove(r.root); if (dispose) PM.release(r); } if (dispose) ch.built = {}; ch.rig = null; },
   // the football: held balls ride in the carrier's hand, passes and kicks fly on their arc with a spiral
+  // the football: regulation prolate shape (about 28 cm tip to tip, 18 cm across), pebbled leather in four panels with
+  // seams, a lace with 8 cross-stitches, and the white stripes college / high-school balls carry (NFL balls have none)
+  footballTex(stripes) {
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; const g = cv.getContext('2d');
+    // u runs tip to tip, v around the ball (lathe UVs)
+    g.fillStyle = '#5a2a14'; g.fillRect(0, 0, 512, 256);
+    for (let i = 0; i < 9000; i++) { const x = Math.random() * 512, y = Math.random() * 256, s = Math.random(); g.fillStyle = s < 0.5 ? 'rgba(0,0,0,0.13)' : 'rgba(255,200,150,0.07)'; g.fillRect(x, y, 1.6, 1.6); }   // pebble grain
+    g.strokeStyle = 'rgba(25,10,4,0.85)'; g.lineWidth = 2.2;
+    for (const v of [0, 64, 128, 192]) { g.beginPath(); g.moveTo(0, v + 0.5); g.lineTo(512, v + 0.5); g.stroke(); }   // four panel seams
+    if (stripes) { g.fillStyle = '#f3efe6'; for (const u of [0.235, 0.765]) g.fillRect(u * 512 - 9, 0, 18, 256); }
+    // the lace sits over one seam, along the middle half of the ball
+    g.fillStyle = '#f4f2ec'; g.fillRect(150, 58, 212, 12);
+    for (let k = 0; k < 8; k++) { const x = 168 + k * 25; g.fillRect(x, 46, 7, 36); }
+    g.fillStyle = 'rgba(0,0,0,0.25)'; for (let k = 0; k < 8; k++) g.fillRect(168 + k * 25 + 7, 46, 1.5, 36);
+    const t = new THREE.CanvasTexture(cv); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return t;
+  },
   ball(S, h) {
     if (!this._ball) {
-      const g = new THREE.SphereGeometry(0.1, 20, 14); g.scale(1.62, 1, 1);
-      const m = new THREE.MeshStandardMaterial({ color: new THREE.Color('#6b3414'), roughness: 0.55 }); const ball = new THREE.Mesh(g, m);
-      const lace = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.012, 0.006), new THREE.MeshStandardMaterial({ color: 0xf5f5f5, roughness: 0.6 })); lace.position.set(0, 0, 0.1); ball.add(lace);
-      for (const sx of [-1, 1]) { const st = new THREE.Mesh(new THREE.TorusGeometry(0.098, 0.006, 4, 24), new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.6 })); st.rotation.y = Math.PI / 2; st.position.x = sx * 0.1; st.scale.set(1, 0.9, 0.9); ball.add(st); }
+      const L = 0.14, R = 0.086, pts = [];   // half-length, max radius
+      for (let i = 0; i <= 24; i++) { const x = -L + (2 * L * i) / 24, t = Math.abs(x) / L; pts.push(new THREE.Vector2(Math.max(0.002, R * Math.pow(1 - t * t, 0.78)), x)); }
+      const g = new THREE.LatheGeometry(pts, 32); g.rotateZ(-Math.PI / 2);   // long axis -> x
+      this._ballMats = { nfl: new THREE.MeshStandardMaterial({ map: this.footballTex(false), roughness: 0.62, metalness: 0 }), ncaa: new THREE.MeshStandardMaterial({ map: this.footballTex(true), roughness: 0.62, metalness: 0 }) };
+      const ball = new THREE.Mesh(g, this._ballMats.ncaa); ball.castShadow = true;
       ball.frustumCulled = false; ball.matrixAutoUpdate = false; this._ball = ball;
     }
     const b = S.ball, ball = h.ball || (h.ball = this._ball.clone()); if (ball.parent !== h.world) h.world.add(ball);
+    ball.material = (S.setup && S.setup.level) === 'nfl' ? this._ballMats.nfl : this._ballMats.ncaa;   // never loses its material between scenes
     let pos = new THREE.Vector3(b.x, b.y, Math.max(0.1, b.z || 0.1)), q = new THREE.Quaternion();
     const H = b.holder && (b.st === 'held' || b.st === 'dead') ? h.chars.get(this.key(b.holder, S)) : null;
     if (H && H.rig && H.rig.root.visible) { const hand = H.rig.bones.handR; hand.updateMatrixWorld(true); const v = new THREE.Vector3(0.03, 0, -0.06).applyMatrix4(hand.matrixWorld); pos = v.applyMatrix4(h.world.matrix.clone().invert()); q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.atan2(b.holder.face[1], b.holder.face[0])); }
     else if (b.st === 'air' && (b.vx || b.vy)) { const v = new THREE.Vector3(b.vx || 0, b.vy || 0, b.vz || 0).normalize(); q.setFromUnitVectors(new THREE.Vector3(1, 0, 0), v); q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (S.t || 0) * 30)); }
+    if (H && b.holder.bob != null) { const k = ((S.t || 0) - b.holder.bob) * 11; pos.z += 0.11 * Math.abs(Math.sin(k)); q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.sin(k) * 0.9)); }   // juggled
+    else if ((b.st === 'lat' || b.st === 'loose') && (b.vx || b.vy || b.vz)) { const sp = Math.hypot(b.vx || 0, b.vy || 0, b.vz || 0); if (sp > 0.4) { q.setFromUnitVectors(new THREE.Vector3(1, 0, 0), new THREE.Vector3(b.vx || 0, b.vy || 0, b.vz || 0).normalize()); q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (S.t || 0) * (b.st === 'loose' ? 14 : 8))); } }
+    // a change of hands (handoff, catch, pickup) never teleports the ball: blend from where it was drawn over ~0.16 s
+    const bt = S.t || 0, hk = b.holder || null;
+    if (h._bHold !== hk) { if (h._bPos && h._bT != null && bt >= h._bT && bt - h._bT < 0.2 && h._bPos.distanceTo(pos) < 3.5) { h._bFrom = h._bPos.clone(); h._bQ = h._bQc.clone(); h._bBl = bt; } h._bHold = hk; }
+    if (h._bFrom && h._bBl != null) { const k = (bt - h._bBl) / 0.16; if (k >= 0 && k < 1) { const e = k * k * (3 - 2 * k); pos.lerpVectors(h._bFrom, pos, e); q.slerpQuaternions(h._bQ, q, e); } else h._bFrom = null; }
+    (h._bPos || (h._bPos = new THREE.Vector3())).copy(pos); (h._bQc || (h._bQc = new THREE.Quaternion())).copy(q); h._bT = bt;
     ball.matrix.compose(pos, q, new THREE.Vector3(1, 1, 1)); ball.matrixWorldNeedsUpdate = true;
     ball.visible = !S.noBall && b.st !== 'gone';
+  },
+  // penalty flags: a weighted yellow cloth thrown by the official, fluttering on its arc, then lying bunched on the turf
+  flagPos(f, t) {   // game coords of a thrown flag at time t (null before it's thrown)
+    const k = (t - f.t0) / f.T; if (k < 0) return null; const e = Math.min(1, k);
+    return { x: U.lerp(f.fx, f.tx, e), y: U.lerp(f.fy, f.ty, e), z: Math.max(0.03, U.lerp(f.fz, 0.03, e) + 4 * 1.4 * e * (1 - e)), k: e, fly: k < 1 };
+  },
+  flags(S, h) {
+    const L = S.flagObjs || [], pool = h.flagM || (h.flagM = []);
+    if (!this._flagGeo) {
+      const g = new THREE.PlaneGeometry(0.55, 0.55, 4, 4); this._flagGeo = g; this._flagBase = Float32Array.from(g.attributes.position.array);
+      this._flagMat = new THREE.MeshStandardMaterial({ color: 0xffcc00, roughness: 0.7, side: THREE.DoubleSide, emissive: 0x554000 });
+      this._flagW = new THREE.SphereGeometry(0.045, 8, 6);
+    }
+    while (pool.length < L.length) { const m = new THREE.Group(), cl = new THREE.Mesh(this._flagGeo.clone(), this._flagMat), w = new THREE.Mesh(this._flagW, this._flagMat); w.position.set(0, -0.18, 0); cl.castShadow = true; m.add(cl, w); m.userData.cl = cl; pool.push(m); }
+    const t = S.t || 0;
+    pool.forEach((m, i) => {
+      const f = L[i], P = f && this.flagPos(f, t);
+      if (!P) { if (m.parent) m.parent.remove(m); return; }
+      if (m.parent !== h.world) h.world.add(m);
+      m.position.set(P.x, P.y, P.z);
+      const pos = m.userData.cl.geometry.attributes.position, a = pos.array, base = this._flagBase;
+      if (P.fly) {   // tumbling, cloth streaming behind the weight
+        m.rotation.set(t * f.spin, t * f.spin * 0.6, t * 3);
+        for (let j = 0; j < a.length; j += 3) { const u = base[j], v = base[j + 1]; a[j] = u; a[j + 1] = v; a[j + 2] = Math.sin(t * 22 + u * 9 + v * 5) * 0.05 * (v + 0.2); }
+      } else {   // landed: flat and a little bunched, weight on top
+        m.rotation.set(0, 0, f.spin);
+        for (let j = 0; j < a.length; j += 3) { const u = base[j], v = base[j + 1]; a[j] = u * 0.85; a[j + 1] = v * 0.7; a[j + 2] = 0.02 * Math.abs(Math.sin(u * 13 + v * 7)); }
+      }
+      pos.needsUpdate = true;
+    });
   },
   drawn(p, S) { const h = this.hosts.get(RN.cv), ch = h && h.chars.get(this.key(p, S)); return !!(ch && ch.rig && ch.p === p && ch.rig.root.visible); },
   // nameplates (back of the jersey is on the model) and the user's marker stay on the 2D overlay

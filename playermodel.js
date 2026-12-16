@@ -116,7 +116,7 @@ const PM = {
   // sleeve islands v .71..0.99 along the arm, u .02..48 (left) and .52..98 (right), shoulder top at the island centre.
   // The game world is mirrored when it is handed to three.js, so text is painted mirrored.
   jerseyTex(uni, num, name, lvl) {
-    const key = ['jt', uni.jersey, uni.num, uni.stripe, uni.numOutline, num, name || '', lvl].join('|');
+    const key = ['jt', 'n2', uni.jersey, uni.num, uni.stripe, uni.numOutline, num, uni.noName ? '' : name || '', lvl].join('|');
     this._texKey = key; return this.mat(key, () => this.canvasTex(1024, 1024, (g, W, H) => {
       g.fillStyle = uni.jersey; g.fillRect(0, 0, W, H);
       const Y = (v) => (1 - v) * H, X = (u) => u * W;
@@ -126,7 +126,17 @@ const PM = {
       // regulation numerals (NCAA 1-4-5-c / NFHS 1-5-1): at least 8 in front, 10 in back. 1 px ~ 1.1 mm on this layout
       text(0.25, 0.345, 1, String(num), 258, 0.84);                        // front ~8.2 in
       text(0.75, 0.37, 1, String(num), 312, 0.84);                         // back ~9.9 in
-      if (name && lvl !== 'hs') text(0.75, 0.535, 1, String(name).toUpperCase().slice(0, 12), 44, 0.9);
+      // nameplate: the roster last name above the back number, every level (CBC included) unless the uniform has
+      // no names (uni.noName, from the team's branding). ~2.75 in letters, condensed to fit between the shoulders
+      if (name && !uni.noName) {
+        const nm = String(name).toUpperCase().replace(/[^A-Z0-9 .'-]/g, '').slice(0, 14), size = 62;
+        g.font = `700 ${size}px Oswald, 'Arial Narrow', Impact, sans-serif`;
+        const wpx = g.measureText(nm).width * 0.86 + nm.length * size * 0.06, fit = Math.min(1, (W * 0.3) / Math.max(1, wpx));
+        g.save(); g.translate(X(0.75), Y(0.54)); g.scale(-0.86 * fit, 1); g.font = `700 ${size}px Oswald, 'Arial Narrow', Impact, sans-serif`;
+        g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+        if ('letterSpacing' in g) g.letterSpacing = Math.round(size * 0.06) + 'px';
+        g.lineWidth = size * 0.1; g.strokeStyle = uni.numOutline || uni.stripe || '#000'; g.strokeText(nm, 0, 0); g.fillStyle = uni.num; g.fillText(nm, 0, 0); g.restore();
+      }
       for (const x0 of [0.02, 0.52]) {
         g.fillStyle = uni.stripe || uni.num;
         for (const [v0, v1] of [[0.905, 0.922], [0.934, 0.951]]) g.fillRect(X(x0), Y(v1), X(0.46), Y(v0) - Y(v1));   // straight sleeve stripes
@@ -274,10 +284,18 @@ float clothH(vec3 q) {
     const k = 1 - Math.exp(-14 * dt), tg = D.t;
     const liftL = ss(0.05, 0.85, lz), liftR = ss(0.05, 0.85, rz), reach = ss(0.35, 0.85, (lx + rx) / 2) * (1 - Math.max(liftL, liftR));
     const carry = sm ? sm.tuck : 0, catchW = sm ? sm.catchW : 0, block = sm ? sm.block : 0, cele = p && p.celeb ? 1 : 0;
-    const want = { liftL, liftR, openL: Math.max(catchW, block * 0.7, cele), openR: Math.max(catchW, block * 0.7, cele) * (1 - carry), fistL: 0, fistR: Math.max(carry, p && p.pose === 'stiff' ? 1 : 0) };
+    const want = { liftL, liftR, openL: Math.max(catchW, block * 0.7, cele), openR: Math.max(catchW, block * 0.7, cele) * (1 - carry), fistL: 0, fistR: Math.max(carry, p && p.punchT != null && S && S.t - p.punchT < 0.4 ? 1 : 0) };
+    if (p && p.move === 'stiff') want.openL = 1;   // stiff arm: open palm into the facemask
+    if (p && p.foulAct === 'grab' && S && S.t - p.foulT < 0.9) { want.fistL = want.fistR = 0.85; want.openL = want.openR = 0; }   // fistfuls of jersey
     for (const n in want) { tg[n] = (tg[n] || 0) + (want[n] - (tg[n] || 0)) * k; }
     for (const [mesh, key, i] of D.keys) mesh.morphTargetInfluences[i] = tg[key] || 0;
     if (D.cloth) { const sp = p ? Math.hypot(p.vx || 0, p.vy || 0) : 0; D.cloth.value.set(tg.liftL, tg.liftR, reach, (t || 0)); if (D.flut) D.flut.value = U.clamp((sp - 3) / 6, 0, 1); }
+  },
+  // the warm light-scattering response shared by near and far skin (so both detail levels read the same tone)
+  SKIN_TINT: 'reflectedLight.directDiffuse *= vec3(1.05, 0.99, 0.95); reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.045, 0.012, 0.006);',
+  skinTint(m) {
+    m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + this.SKIN_TINT); };
+    m.customProgramCacheKey = () => 'skinF1'; return m;
   },
   // muscle definition on the skin: a height field over the bind pose (deltoid cap, biceps/triceps with the groove
   // between them, forearm mass and a vein, traps), turned into shading with screen-space bump mapping, so it
@@ -328,8 +346,8 @@ float tatInk(vec3 q) {
   return clamp(ink, 0.0, 1.0);
 }`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n{ float ink = tatInk(vBind); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.05, 0.065), ink * 0.82); }');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (0.86 + 0.28 * vn3(vBind * 55.0)), 0.3, 0.8);')
-        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= vec3(1.05, 0.99, 0.95); reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.045, 0.012, 0.006);');   // light scattered in the skin comes back warm
+      sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (0.9 + 0.2 * vn3(vBind * 55.0)), 0.44, 0.74);')
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + this.SKIN_TINT);   // light scattered in the skin comes back warm
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 { float px = length(fwidth(vBind)), near = 1.0 - smoothstep(0.0015, 0.008, px);   // pores only where a pixel is < ~2 mm (no shimmer)
   float Hm = musH(vBind) * 0.004 * uMus + ((vn3(vBind * 160.0) - 0.5) * 0.00022 + (vn3(vBind * 950.0) - 0.5) * 0.00007) * near; vec3 dSx = dFdx(-vViewPosition), dSy = dFdy(-vViewPosition); vec2 dH = vec2(dFdx(Hm), dFdy(Hm));
@@ -381,7 +399,7 @@ float tatInk(vec3 q) {
       lift.add(m); m.bind(skel); parts[name] = m; return m;
     };
     const musAmt = U.clamp(0.6 + (w.power || 0) * 0.55 + (w.lean || 0) * 0.35 - (w.lineman || 0) * 0.3 + (p.isUser ? 0.15 : 0), 0.3, 1.4);
-    const skinM = this.mat('skin|' + A.skin + '|' + A.hairC + '|' + (A.beard || 0) + '|' + seed, () => this.musclize(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, sheen: 0.22, sheenRoughness: 0.5, sheenColor: this.col(A.skin).lerp(new THREE.Color('#ff7a5c'), 0.5), clearcoat: 0.08, clearcoatRoughness: 0.45 }), musAmt, A.tat ? [A.tat, A.tatSide || 1, A.tatSeed || 0] : null));
+    const skinM = this.mat('skin|' + A.skin + '|' + A.hairC + '|' + (A.beard || 0) + '|' + seed, () => this.musclize(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.56, sheen: 0.22, sheenRoughness: 0.5, sheenColor: this.col(A.skin).lerp(new THREE.Color('#ff7a5c'), 0.5) }), musAmt, A.tat ? [A.tat, A.tatSide || 1, A.tatSeed || 0] : null));
     add('body', skinM);
     add('eyes', this.mat('eyes', () => new THREE.MeshPhysicalMaterial({ map: this.eyeTex, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05 })));
     const jm = this.mat('jm|' + [uni.jersey, uni.num, uni.stripe, p.num, p.name || '', lvl].join('|'), () => this.clothify(new THREE.MeshPhysicalMaterial({ map: this.jerseyTex(uni, p.num, p.name, lvl), roughness: 0.7, sheen: 0.25, sheenRoughness: 0.55, sheenColor: this.col(uni.jersey).lerp(new THREE.Color('#ffffff'), 0.08), normalMap: this.knit(), normalScale: new THREE.Vector2(0.22, 0.22), side: THREE.DoubleSide })));
@@ -423,7 +441,7 @@ float tatInk(vec3 q) {
     const add = (name, mat) => { const P = this.parts1[name]; if (!P) return; const m = new THREE.SkinnedMesh(P.geo, this.far(mat)); m.frustumCulled = false; m.castShadow = true;
       if (P.geo.morphAttributes.position) { m.morphTargetInfluences = new Array(P.geo.morphAttributes.position.length).fill(0); for (const k in P.dict) m.morphTargetInfluences[P.dict[k]] = w[k] || 0; }
       lift.add(m); m.bind(skel); parts[name] = m; };
-    add('body', this.mat('skinF|' + A.skin, () => new THREE.MeshPhysicalMaterial({ color: this.col(A.skin).multiplyScalar(0.9), roughness: 0.55, sheen: 0.2, sheenColor: this.col(A.skin) })));
+    add('body', this.mat('skinF|' + A.skin, () => this.skinTint(new THREE.MeshPhysicalMaterial({ color: this.col(A.skin), roughness: 0.56, sheen: 0.22, sheenRoughness: 0.5, sheenColor: this.col(A.skin).lerp(new THREE.Color('#ff7a5c'), 0.5) }))));   // same tone + response as the near skin: no shift when a player changes detail level
     add('jersey', this.mat('jm|' + [uni.jersey, uni.num, uni.stripe, p.num, p.name || '', lvl].join('|') + '|far', () => new THREE.MeshPhysicalMaterial({ map: this.jerseyTex(uni, p.num, p.name, lvl), roughness: 0.7, sheen: 0.3, sheenColor: this.col(uni.jersey), side: THREE.DoubleSide })));
     add('pants', this.fabric('pants', uni.pants, this.pantsTex(uni))); add('socks', this.fabric('socks', uni.socks || uni.jersey));
     add('cleats', this.plain('cleat', A.cleat || '#111', 0.4, 0.02, { clearcoat: 0.4 }));

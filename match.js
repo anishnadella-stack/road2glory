@@ -259,7 +259,8 @@ const MATCH = {
       r.endX = endX;
     }
     // ----- user credit -----
-    const st = r.stats, sh = typeof DEPTH !== 'undefined' ? DEPTH.share(this.C) : 1; // WR3 sees fewer targets than WR1
+    const gv = userUnit ? CAREER.paceGov(this.C).f || 0 : 0;   // record pace: the sim schemes against you too
+    const st = r.stats, sh = (typeof DEPTH !== 'undefined' ? DEPTH.share(this.C) : 1) / (1 + 0.5 * gv) * (M.role && M.role !== 'starter' ? 0.8 : 1); // WR3 sees fewer targets than WR1
     if (userUnit) {
       if (pos === 'QB') {
         if (pass) { if (sack) st.sacked = 1; else { st.passAtt = 1; if (comp) { st.comp = 1; st.passYds = r.yards; if (r.td) st.passTD = 1; } if (int) st.int = 1; } }
@@ -276,7 +277,8 @@ const MATCH = {
         if (!pass && r.yards >= 4 && U.chance(0.08 + 0.16 * nrr(R2.RBK))) st.pancakes = 1;
         if (!sack && U.chance(0.1 + 0.1 * nrr(R2.PBK + R2.RBK - 60))) st.keyBlocks = 1;
       } else if (pos === 'DE') {
-        if (sack && U.chance(0.4 * sh)) { st.sacks = 1; st.tackles = 1; }
+        const R2 = this.C.player.ratings, rush = nrr(Math.max(R2.PMV || 50, R2.FMV || 50));   // an elite edge gets ~30% of his team's sacks
+        if (sack && U.chance((0.12 + 0.2 * rush) * sh)) { st.sacks = 1; st.tackles = 1; }
         else if (!inc && !int && !r.td && U.chance(0.1)) { st.tackles = 1; if (r.yards < 0) st.tfl = 1; }
       } else if (pos === 'LB') {
         if (int && U.chance(0.18)) st.ints = 1;
@@ -598,8 +600,16 @@ const MATCH = {
     };
     if (((this.C.pro && this.C.pro.perks && this.C.pro.perks.mind) || (this.C.perks && this.C.perks.cmind)) && s.pulse) s.pulse.v *= 0.6;
     // record-pace governor: a QB on pace for an absurd TD season sees defenses built entirely around him
-    const gov = this.pos() === 'QB' && us ? CAREER.paceGov(this.C) : null;
-    if (gov && gov.f > 0) { s.diff = Object.assign({}, s.diff, { pd: (s.diff.pd || 1) * (1 + 0.35 * gov.f), ai: (s.diff.ai || 0) + 3 * gov.f }); s.keyed = Math.min(0.9, (s.keyed || 0) + 0.15 * gov.f); }
+    const gov = CAREER.paceGov(this.C), pos = this.pos(), mine = us !== this.isDefUser();   // only when your unit is on the field
+    if (gov && gov.f > 0 && mine) {
+      s.diff = Object.assign({}, s.diff, { pd: (s.diff.pd || 1) * (1 + (pos === 'QB' || pos === 'WR' || pos === 'CB' ? 0.35 : 0.12) * gov.f), ai: (s.diff.ai || 0) + 3 * gov.f });
+      if (pos === 'QB') s.keyed = Math.min(0.9, (s.keyed || 0) + 0.15 * gov.f);
+      if (pos === 'DE' || pos === 'LB') s.focusUser = Math.min(1, 0.6 * gov.f);
+      if (pos === 'WR' || pos === 'HB') s.targetBias = Math.max(0, (s.targetBias || 0) - 0.15 * gov.f);
+    }
+    // backups get no free lunch: rotation and garbage-time snaps are played against the other team's motivated depth,
+    // and the coaches don't scheme for you
+    if (M.role && M.role !== 'starter' && mine) { s.diff = Object.assign({}, s.diff, { user: (s.diff.user || 0) - 3, ai: (s.diff.ai || 0) + 2, pd: (s.diff.pd || 1) * 1.08 }); s.targetBias = (s.targetBias || 0) * 0.5; }
     // defensive front + adjustments: yours when you're on defense, otherwise the AI subs by the offense's personnel
     if (kind === 'scrimmage' && play) { if (this.isDefUser() && this._dst) { s.defForm = this._dst.form; s.adj = Object.assign({}, this._dst.adj); } else s.defForm = CALLER.defForm(M, s.defCall, play); }
     if (kind !== 'scrimmage') { s.offR = M.ourR; s.defR = M.oppR; s.offCol = cbc; s.defCol = opp; s.userSide = 'O'; s.hashY = 0; s.offUni = this.uniFor(M.usCol, M.home); s.defUni = this.uniFor(M.oppCol, !M.home); }

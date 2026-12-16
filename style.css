@@ -518,3 +518,24 @@ em.up{color:var(--ok);font-style:normal}em.dn{color:var(--bad);font-style:normal
 .lk-row{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:5px}
 .lk-sw{width:26px;height:26px;border-radius:50%;border:2px solid #22304d;cursor:pointer}.lk-sw.on{border-color:#ffd23f;box-shadow:0 0 0 2px #ffd23f55}
 .lk-b{background:#0d1423;color:#aab3c5;border:1px solid #22304d;padding:3px 8px;font:600 11px Oswald,sans-serif;cursor:pointer}.lk-b.on{background:#ffd23f;color:#141820}
+/* practice-facility position battle (v24) */
+.prac-hud{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:30;background:rgba(10,14,24,.86);border:1px solid #22304d;border-radius:6px;padding:8px 14px;text-align:center;min-width:340px;color:#e8ecf4;pointer-events:none}
+.prac-hud .ph-k{font:700 10px Oswald,sans-serif;letter-spacing:.12em;color:#8a93a6}.prac-hud b{display:block;font:700 16px Oswald,sans-serif;letter-spacing:.04em}
+.prac-hud .ph-reps{display:flex;gap:5px;justify-content:center;margin:6px 0}.prac-hud .ph-reps i{width:14px;height:14px;border-radius:50%;border:2px solid #3c4660}
+.prac-hud .ph-reps i.ok{background:#3ddc84;border-color:#3ddc84}.prac-hud .ph-reps i.no{background:#ff4d6d;border-color:#ff4d6d}.prac-hud .ph-reps i.cur{border-color:#ffd23f}
+.prac-hud .ph-goal{font:700 12px Oswald,sans-serif;color:#ffd23f}.prac-hud small{display:block;font-size:12px;margin-top:3px}
+#match.practice #scorebug,#match.practice #playclock,#match.practice #keyhint,#match.practice #banner{display:none!important}
+/* NIL offers (v24) */
+.rtable.nilcol .rh,.rtable.nilcol .rr{grid-template-columns:1.5fr .7fr .9fr .9fr 1fr 1.2fr}
+.rtable .nilv b{display:block;color:#3ddc84;font-family:Oswald,sans-serif}.rtable .nilv small{display:block;font-size:10.5px;color:var(--dim)}
+.hat .nil-o{display:block;font-style:normal;font:700 14px Oswald,sans-serif;color:#3ddc84;margin-top:4px}
+@media (max-width:900px){.rtable.nilcol .rr{grid-template-columns:1fr 1fr}}
+/* press conferences + trades (v24) */
+.story.press .pq{font-size:17px;font-style:italic;color:#e8ecf4;border-left:3px solid #ffd23f;padding-left:12px;margin:10px 0 14px}
+.choices.col{flex-direction:column;align-items:stretch}.choices.col .btn{text-align:left;white-space:normal}
+.card.trade .hats{margin:10px 0}
+/* drills on the 3D field (v24): the arcade meter becomes a compact bottom panel */
+#modal:has(.arc3d){background:transparent;backdrop-filter:none;align-items:flex-end;pointer-events:none}
+.mbox.arc3d{pointer-events:auto;width:min(760px,96vw);margin:0 auto 14px;background:rgba(10,14,24,.88);backdrop-filter:blur(3px);padding:10px 14px}
+.mbox.arc3d #arcCv{height:110px;width:100%}.mbox.arc3d h2{font-size:20px;margin:0}.mbox.arc3d p.dim{margin:4px 0;font-size:12px}
+.t-ver{position:absolute;right:18px;bottom:14px;font:700 13px/1 Oswald,Impact,sans-serif;letter-spacing:.12em;color:rgba(255,255,255,.55);z-index:3;pointer-events:none}

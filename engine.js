@@ -64,10 +64,11 @@ function createPlay(setup) {
   S.deUser = !!(S.user && S.user.role === 'DE' && S.user.team === 'D' && S.kind === 'scrimmage');
   if (S.deUser) { S.user.maxSpd *= 1.08; S.user.acc *= 1.12; }
   if (setup.mp) { // head-to-head: one controller on each side of the ball
-    if (S.user) { S.user.ctl = setup.mp.off; S.user.camDir = 1; }
+    const cpu = setup.mp.cpu;   // 1 v CPU: the computer's side has no human man (its QB / kicker / defender runs on AI)
+    if (S.user) { if (cpu && setup.mp.off === cpu) { S.user.isUser = false; S.user = null; } else { S.user.ctl = setup.mp.off; S.user.camDir = 1; } }
     const want = S.kind === 'scrimmage' ? setup.mp.defSlot : S.kind === 'kickoff' ? 'KR' : S.kind === 'punt' ? 'PR' : setup.mp.defSlot || 'R0';
-    const d = want && (S.P.find((p) => p.team === 'D' && p.slot === want) || S.P.find((p) => p.team === 'D' && p.role === 'LB'));
-    if (d) { d.isUser = true; d.ctl = setup.mp.def; d.camDir = -1; S.user2 = d; if (d.role === 'DE') { d.maxSpd *= 1.05; d.acc *= 1.08; } }
+    const d = want && (!cpu || setup.mp.def !== cpu) && (S.P.find((p) => p.team === 'D' && p.slot === want) || S.P.find((p) => p.team === 'D' && p.role === 'LB') || (!S.user ? S.P.find((p) => p.team === 'D') : null));
+    if (d) { d.isUser = true; d.ctl = setup.mp.def; d.camDir = -1; if (S.user) S.user2 = d; else { S.user = d; S.deUser = d.role === 'DE' && S.kind === 'scrimmage'; } if (d.role === 'DE') { d.maxSpd *= 1.05; d.acc *= 1.08; } }
   }
   return S;
 }
@@ -846,11 +847,13 @@ function aiQB(S, p, dt) {
   const pressure = nearestOpp(S, p);
   if (pressure.d < 2.4) S.ev.pressure = true;
   // AI throw decision (not used when user is QB)
-  const hold = S.deUser ? 0.6 : 0;
+  const hold = (S.deUser ? 0.6 : 0) + (S.setup.qbHold || 0);   // qbHold: pass-rush drills give the rusher time to win the rep
   if (!p.isUser && !S.thrown && te > play.drop + hold) {
     const lim = 1.9 - Math.min(1.1, (te - play.drop - hold) * (S.deUser ? 0.4 : 0.6)) - (pressure.d < 2 ? (S.deUser ? 0.5 : 0.8) : 0);
     let order = play.read.slice(); if (play.routes.RB && play.routes.RB !== 'block') order.push('RB');
     const userTgt = S.user && S.user.team === 'O' && order.includes(S.user.slot) ? S.user.slot : null;
+    // practice drills: every ball goes to one receiver (your WR, or the man you're covering) once his route is up
+    if (S.setup.forceTarget && !S.thrown) { const ft = S_get(S, S.setup.forceTarget, 'O'); if (ft && !ft.down && (te > play.drop + 0.85 || pressure.d < 1.5)) { throwPass(S, p, ft, 0.78, [0, 0]); return [0, 0, false]; } return [...toward(p, p.x, p.y, 0.3), false]; }
     if (userTgt && S.setup.targetBias && !S.biasDone) { S.biasDone = true; if (U.chance(S.setup.targetBias)) order = [userTgt, ...order.filter((s) => s !== userTgt)]; }
     const miss = 0.22 * (1 - nr(p.R.AWR)) * (S.setup.gameday ? 1.3 : 1);
     if (S.setup.gameday && !S._gdLim) { S._gdLim = true; S.gdForce = U.chance(0.25); } // forces a throw into a tight window
@@ -1103,7 +1106,9 @@ function updateBlocks(S, dt) {
     const powB = (0.45 + 0.55 * b.str) * (0.6 + 0.4 * bs) * (b.stun > 0 ? 0.3 : 1) * (S.setup.chem != null && S.user && b.team === S.user.team && S.carrier === S.user ? 1 + (S.setup.chem - 50) * 0.005 : 1); // teammates block harder for a player they believe in
     // pass pro decays the longer the QB holds it: the pocket collapses (2.5s+ is borrowed time)
     const hold = !run && r.team === 'D' && !S.thrown ? Math.max(0, S.t - (S.snapT || 0) - 2.5) : 0;
-    const net = powR - powB + hold * 0.16;
+    // a rusher the offense is game-planning for (record pace) sees slide protection / a chip: he's worked by two men
+    const focus = r.isUser && r.team === 'D' && S.setup.focusUser ? S.setup.focusUser : 0;
+    const net = powR - powB * (1 + 0.55 * focus) + hold * 0.16;
     // push along goal + slide laterally
     const px = -gy, py = gx;
     const latWant = r.isUser ? 0 : (U.rand() < 0.5 ? 0 : 0);

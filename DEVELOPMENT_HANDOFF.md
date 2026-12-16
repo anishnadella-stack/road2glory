@@ -201,6 +201,17 @@ See `data_src/GAMEPLAY_PENALTIES_CELEBRATIONS.md` for the full report (bugs, sta
 - `index.html`
 - `css/style.css`
 
+## v24 (Dec 15, 2026): live practice, NIL offers, press & trades, helmets, 1 v CPU
+- **practice.js** (new): position battles run as live reps in "<team> Indoor Practice Facility" (dome walls/ceiling in render.js `domeSky`/`domeWalls`). `PRACTICE.run(C, done, {n, kicker, combine})` is also used for extra reps (arcade.js `practice`) and the Combine position workout (nfl.js). DE battle is easier (+4/week, rival grows slower, threshold 8).
+- **drill3d.js** (new): combine/weight-room arcades keep their meters as a bottom panel (`.mbox.arc3d`) while DRILL3D drives the 3D player (run/jump/lift poses). A token guards stale teardown.
+- **nil.js** NIL market model (`hsOffer`, `portalOffer`, `takeDeal` → `C.nilDeal`), recruiting table NIL column, portal offers; `STAFF.weekly` feeds WEEKLY OUT (college + NFL MONEY tab).
+- **press.js** (new): `TRADE` (request, deadline week 9, suitors, executes and rebuilds the schedule) and `PRESS` (benched / losing streak / big game / coach fired / trade pressers with trust, chemistry, bench and trade effects).
+- **college.js** draft projection blends last season and is floored at last season-end score −2.5 unless the new season averages < 64 over 3+ games.
+- **career.js/match.js/engine.js** `PACE_CAPS` pace governor scales AI/pass defense and the DE rush focus when season paces pass record levels; backups get harder snaps; sim sack credit reduced.
+- **playermodel.js**: `shapeHelmet` sculpts the shell at load (longer oval, front flap, centre rib, rear shelf); `helmetMat` projects a team monogram/number decal over the ear in the shader (bind-space, UV-independent); shell painted in true colours; `musclize` adds bind-space muscle bump shading to the skin. No model files changed (asset manifest untouched). `BRANDING.dress` now sets `uni.abbr`.
+- **mp.js**: PLAY VS CPU (`startCpu`, `cpuPick`, `CPUC` coach); engine mp block skips the CPU side's human man (`setup.mp.cpu`). Dead `puntMeter` removed.
+- `GAME_VERSION` in util.js is shown on the title screen: bump it with every pushed update.
+
 ## v23 (Dec 15, 2026): special teams, defense, clock, 1v1 parity
 - **Rendering guard:** `PM.REQUIRE` + `js/assets/asset-manifest.json` + `tools/assets_check.py` (package.py refuses to build if it fails). The governor never drops to 2D; a bad pose isolates one character (`ch.err`), repeated faults pause with a visible notice (`P3D.notice/fault/retry`). Portraits (`P3D.portrait`) render the 3D model off-screen for cards, depth charts and battles; `APPEAR.player` picks it.
 - **Identity:** `js/jersey.js` (JERSEY rules + audit, TEAMROSTER full/special units), `js/numbers_data.js` (verified NFL numbers, built by `data_src/numbers/build_numbers.py`), audit at `data_src/numbers/audit_report.json`. AI ratings are seeded by roster `ap`. Sub-package slots NB / DIME / DOLLAR / LB4 / DL5 / DL6 come from the depth chart.

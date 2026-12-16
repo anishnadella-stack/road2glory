@@ -286,7 +286,7 @@ const P3D = {
     if (H && H.rig && H.rig.root.visible) { const hand = H.rig.bones.handR; hand.updateMatrixWorld(true); const v = new THREE.Vector3(0.03, 0, -0.06).applyMatrix4(hand.matrixWorld); pos = v.applyMatrix4(h.world.matrix.clone().invert()); q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.atan2(b.holder.face[1], b.holder.face[0])); }
     else if (b.st === 'air' && (b.vx || b.vy)) { const v = new THREE.Vector3(b.vx || 0, b.vy || 0, b.vz || 0).normalize(); q.setFromUnitVectors(new THREE.Vector3(1, 0, 0), v); q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (S.t || 0) * 30)); }
     ball.matrix.compose(pos, q, new THREE.Vector3(1, 1, 1)); ball.matrixWorldNeedsUpdate = true;
-    ball.visible = b.st !== 'gone';
+    ball.visible = !S.noBall && b.st !== 'gone';
   },
   drawn(p, S) { const h = this.hosts.get(RN.cv), ch = h && h.chars.get(this.key(p, S)); return !!(ch && ch.rig && ch.p === p && ch.rig.root.visible); },
   // nameplates (back of the jersey is on the model) and the user's marker stay on the 2D overlay

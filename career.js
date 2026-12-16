@@ -94,7 +94,7 @@ const CAREER = {
   async title() {
     IN.active = false;
     const saves = await SAVE.list(); const latest = saves.filter((s) => s.data && s.data.kind !== 'franchise').sort((a, b) => (b.data._savedAt || '').localeCompare(a.data._savedAt || ''))[0];
-    UI.render(`<div class="title-screen live">
+    UI.render(`<div class="title-screen live"><div class="t-ver" title="Game version">${GAME_VERSION}</div>
       <div class="t-logo"><div class="t-kicker">HS · COLLEGE · NFL</div><h1>ROAD TO<br>GLORY</h1></div>
       <div class="t-menu">
         ${latest ? `<button class="t-btn hot" id="tContinue"><i>▶</i><span>CONTINUE<small>${U.esc(latest.data._meta.name)} · ${latest.data._meta.pos}</small></span></button>` : ''}
@@ -235,6 +235,7 @@ const CAREER = {
     const s = COLLEGE_BY[abbr] || COLLEGE_BY.MIZ, P = C.player;
     for (const k of POSITIONS[P.pos].key) P.ratings[k] = Math.min(99, P.ratings[k] + 2); // a senior season of development
     C.startAt = 'college'; C.recruit.committed = s.abbr;
+    { const sc = (typeof SCHOOLS !== 'undefined' && SCHOOLS.find((x) => x.abbr === s.abbr)) || s, st = C.recruit.schools && C.recruit.schools[s.abbr]; if (!walk && st && st.offered) NIL.takeDeal(C, s.abbr, NIL.hsOffer(C, sc, st.interest)); }
     C.signed = { abbr: s.abbr, name: s.name, c1: s.c1, c2: s.c2, p: s.p, walkOn: !!walk || s.p > P.stars + 2 };
     C.college = { school: s.name, abbr: s.abbr, year: 'Freshman', roommate: U.pick(FIRST) + ' ' + U.pick(LAST) };
     UI.closeModal && UI.closeModal(); COLLEGE.begin(C);
@@ -409,10 +410,12 @@ const CAREER = {
     const rows = SCHOOLS.map((s) => ({ s, st: C.recruit.schools[s.abbr] })).sort((a, b) => (b.st.offered - a.st.offered) || (b.st.interest - a.st.interest));
     const canVisit = C.phase === 'hs-season' || C.phase === 'hs-offseason';
     return `<div class="card"><h4>MY RECRUITMENT</h4><p class="dim">Recruit score <b>${rs}</b> (${U.stars(this.starsFor(rs))}) · Official visits used ${C.recruit.visits}/5${C.recruit.visitThisWeek ? ' · visit booked this week' : ''} · Committed: <b>${C.recruit.committed ? SCHOOLS.find((x) => x.abbr === C.recruit.committed).name : '—'}</b></p>
-      <div class="rtable"><div class="rh"><span>School</span><span>Prestige</span><span>Interest</span><span>Status</span><span></span></div>
+      <p class="dim">NIL offers are first-season packages (school revenue share + collective money), sized to the 2025-26 market for your star rating and position. A program has to offer before it puts money on the table.</p>
+      <div class="rtable nilcol"><div class="rh"><span>School</span><span>Prestige</span><span>Interest</span><span>Status</span><span>NIL offer</span><span></span></div>
       ${rows.map(({ s, st }) => `<div class="rr"><span><i style="background:${s.c1};border-color:${s.c2}"></i><b>${s.name}</b><small>${s.mi} mi · Academics ${'A+ABCD'[5 - s.ac] || 'B'}</small></span>
         <span class="gold">${U.stars(Math.min(5, s.p - (s.p > 5 ? 1 : 0)))}</span><span><div class="bar"><div style="width:${st.interest}%"></div></div>${Math.round(st.interest)}</span>
         <span>${C.recruit.committed === s.abbr ? '<em class="commit">COMMITTED</em>' : st.offered ? '<em class="offer">OFFERED</em>' : rs >= this.reqScore(s.p) ? 'Watching' : 'Need ' + this.reqScore(s.p) + ' RS'}${st.visited ? ' · visited' : ''}</span>
+        <span class="nilv">${st.offered ? (() => { const o = NIL.hsOffer(C, s, st.interest); return `<b>${NIL.fmt(o.total)}</b><small>${NIL.fmt(o.rev)} rev share · ${NIL.fmt(o.nil)} NIL</small>`; })() : '<small class="dim">—</small>'}</span>
         <span>${canVisit && !st.visited && st.interest >= 40 && C.recruit.visits < 5 && !C.recruit.visitThisWeek ? `<button class="btn sm" data-visit="${s.abbr}">Official visit</button>` : ''}
         ${st.offered && C.recruit.committed !== s.abbr ? `<button class="btn sm gold" data-commit="${s.abbr}">Commit</button>` : ''}${C.recruit.committed === s.abbr ? '<button class="btn sm ghost" data-decommit="1">Decommit</button>' : ''}</span></div>`).join('')}</div></div>`;
   },
@@ -547,14 +550,23 @@ const CAREER = {
     });
   },
   // passing-TD pace governor: ~60 is a college ceiling (50 in the NFL); the closer you push it, the more defenses sell out to stop you
+  // Record-pace governor (every position): when you're on pace for a season nobody has ever had at this level, the rest
+  // of the schedule game-plans for you — better opponents' effort, double teams / slide protection, coverage rolled
+  // your way. f: 0 = normal, ~1 = record pace, up to 1.6.
+  PACE_CAPS: {   // roughly the single-season records (NFL / FBS)
+    QB: { k: 'passTD', nfl: 55, col: 60, n: 'TD passes' }, HB: { k: 'rushYds', nfl: 2105, col: 2628, n: 'rushing yards' }, WR: { k: 'recYds', nfl: 1964, col: 2211, n: 'receiving yards' },
+    DE: { k: 'sacks', nfl: 22.5, col: 24, n: 'sacks' }, LB: { k: 'tackles', nfl: 214, col: 211, n: 'tackles' }, CB: { k: 'ints', nfl: 14, col: 14, n: 'interceptions' },
+  },
   paceGov(C) {
     const g = (C.stats && C.stats.games) || []; if (g.length < 2) return { f: 0 };
-    const td = g.reduce((a, x) => a + ((x.st && x.st.passTD) || 0), 0);
+    const P = this.PACE_CAPS[C.player.pos]; if (!P) return { f: 0 };
+    let tot = g.reduce((a, x) => a + ((x.st && x.st[P.k]) || 0), 0);
+    if (C.player.pos === 'LB') { const sk = g.reduce((a, x) => a + ((x.st && x.st.sacks) || 0), 0); tot = Math.max(tot, sk / 22 * 214); }   // a pass-rushing backer is governed on sacks too
     const n = ((C.season && C.season.schedule) || []).filter((x) => x.t !== 'bye').length || 12;
-    const pace = td / g.length * n, cap = C.level === 'nfl' ? 50 : 60;
-    const f = U.clamp((Math.max(td, pace) - cap * 0.75) / (cap * 0.35), 0, 1.6);
-    if (f > 0.3 && C.season && !C.season.govNote) { C.season.govNote = true; this.news(`<b>SCOUTING:</b> You're on pace for ${Math.round(pace)} TD passes. Every defense left on the schedule is building its game plan around you.`); }
-    return { f, pace, td, cap };
+    const pace = tot / g.length * n, cap = C.level === 'nfl' ? P.nfl : P.col;
+    const f = U.clamp((Math.max(tot, pace) - cap * 0.72) / (cap * 0.35), 0, 1.6);
+    if (f > 0.3 && C.season && !C.season.govNote) { C.season.govNote = true; this.news(`<b>SCOUTING:</b> You're on pace for ${Math.round(pace)} ${P.n}. Every opponent left on the schedule is building its game plan around you.`); }
+    return { f, pace, td: tot, cap };
   },
   // prices climb with your OVR, your years in, and every repeat purchase (investments stay at face value)
   priceOf(C, it) {

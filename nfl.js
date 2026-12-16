@@ -95,7 +95,8 @@ const NFL = {
     const C = this.C, D = this.DRILLS.find((d) => d.id === id);
     const def = id === 'pos' ? Object.assign({}, ARCADE.REPS[C.player.pos]) : Object.assign({ title: D.name }, D.def);
     def.kicker = 'NFL COMBINE'; def.title = D.name + (id === 'pos' ? ' · ' + ARCADE.REPS[C.player.pos].title : '');
-    ARCADE.run(def, COLLEGE_BY[C.col.abbr].c1, ({ score }) => {
+    const live = id === 'pos' && typeof PRACTICE !== 'undefined' && PRACTICE.DRILLS[C.player.pos] && C.col;   // position drills: live reps in the Combine dome
+    (live ? (k) => PRACTICE.run(C, (r) => { UI.show('app'); k({ score: Math.min(100, Math.round(100 * r.me / Math.max(1, r.n * 0.75))) }); }, { n: 5, combine: true, kicker: 'POSITION DRILLS' }) : (k) => ARCADE.run(def, COLLEGE_BY[C.col.abbr].c1, k))(({ score }) => {
       const v = this.combineResult(C, id, score), cb = C.pro.combine; cb[id] = v; cb[id + 'S'] = score;
       let adj = (score - 55) / 45 * 0.45;
       if (id === 'forty' && ['WR', 'CB', 'HB'].includes(C.player.pos)) adj += U.clamp((4.5 - v) * 4, -1.2, 1.2);
@@ -250,6 +251,9 @@ const NFL = {
     const gap = Math.round((eff - this.incumbent(C)) * 10) / 10, old = C.pro.depth;
     const bd = BATTLE.depth(C, gap); C.pro.rank = DEPTH.rank(C, gap, bd);
     C.pro.depth = DEPTH.depthOf(C, C.pro.rank); if (C.pro.depth === '3rd String' && !(gap >= -9 || C.pro.exp > 0 || C.pro.round)) C.pro.depth = 'Practice Squad';
+    // off-character calls driven by the press room: benched for a week after calling the coach out; the start handed back to a loyal vet
+    if (C.pro.benchedWk > 0 && C.pro.depth === 'Starter') C.pro.depth = 'Backup';
+    else if (C.pro.coachNod && C.pro.depth === 'Backup' && gap > -4) { C.pro.depth = 'Starter'; C.pro.coachNod = 0; }
     C.pro.gap = gap;
     if (!quiet && old !== C.pro.depth) CAREER.release(C.pro.depth === 'Starter' ? `${C.player.first} ${C.player.last} named the ${this.team(C).name}' starting ${C.player.pos}` : `${this.team(C).name} shuffle depth chart at ${C.player.pos}`, `${C.player.last} is listed as ${C.pro.depth.toLowerCase()} on this week's depth chart.`, null, 'team');
     return gap;
@@ -394,6 +398,7 @@ const NFL = {
     if (d.act === 'nsim') return this.sim();
     if (d.act === 'nbye' && BATTLE.pending(C)) return BATTLE.compete(C, () => this.bye());
     if (d.act === 'nbye') return this.bye();
+    if (d.trade) return TRADE.click(C, d.trade);
     if (d.buy) return this.buy(d.buy);
     if (d.plan) { const [k, dv] = d.plan.split(':'); const tot = Object.values(C.plan).reduce((a, b2) => a + b2, 0); const nv = C.plan[k] + +dv; if (nv >= 0 && (dv < 0 || tot < 30)) C.plan[k] = nv; SAVE.autosave(C); return this.hub('plan'); }
     return CAREER.hubClick(e);
@@ -415,7 +420,7 @@ const NFL = {
     const div = this.divStandings(C, T.conf, T.div);
     return `<div class="grid2">${main}${BATTLE.card(C)}${ROSTERS.card(C)}
       <div class="card"><h4>${T.conf} ${T.div.toUpperCase()}</h4><div class="rtable">${div.map((r, i) => `<div class="rr st ${r.a === T.abbr ? 'me' : ''}"><span><i style="background:${NFL_BY[r.a].c1}"></i><b>${i + 1}. ${NFL_BY[r.a].city} ${NFL_BY[r.a].name}</b></span><span>${r.w}-${r.l}</span><span>${r.pf}-${r.pa}</span></div>`).join('')}</div></div>
-      <div class="card"><h4>STATUS</h4><p>Depth: <b>${C.pro.depth}</b> (gap ${C.pro.gap >= 0 ? '+' : ''}${C.pro.gap})${C.pro.injury ? ' · <b class="dn">Injured ' + C.pro.injury + ' wk</b>' : ''}<br>Active boosts: ${(C.pro.boosts || []).map((b) => b.name + ' (' + b.games + ')').join(', ') || 'none'}</p>${CAREER.meters()}</div>
+      ${typeof TRADE !== 'undefined' ? TRADE.card(C) : ''}<div class="card"><h4>STATUS</h4><p>Depth: <b>${C.pro.depth}</b> (gap ${C.pro.gap >= 0 ? '+' : ''}${C.pro.gap})${C.pro.injury ? ' · <b class="dn">Injured ' + C.pro.injury + ' wk</b>' : ''}<br>Active boosts: ${(C.pro.boosts || []).map((b) => b.name + ' (' + b.games + ')').join(', ') || 'none'}</p>${CAREER.meters()}</div>
       <div class="card newsfeed"><h4>NEWS & PRESS</h4><div class="news">${CAREER.newsHTML(8)}</div></div></div>`;
   },
   rec(C, a) { if (a === C.pro.team) { const s = C.season, t = C.nfl.teams[a]; return { a, w: s.w, l: s.l, pf: t.pf, pa: t.pa, dw: t.dw, dl: t.dl, cw: t.cw, cl: t.cl, r: t.r }; } const t = C.nfl.teams[a]; return Object.assign({ a }, t); },
@@ -448,9 +453,16 @@ const NFL = {
     return `<div class="grid2"><div class="card"><h4>CURRENT CONTRACT · ${this.tname(k.team)}</h4><div class="dvg"><div><small>YEARS LEFT</small><b>${k.left}</b><span>of ${k.years}${k.option && !k.optionUsed ? ' + option' : ''}</span></div><div><small>AVG / YEAR</small><b>${this.money(k.apy)}</b><span>${(k.apy / cap * 100).toFixed(2)}% of cap</span></div><div><small>TOTAL</small><b>${this.money(k.total)}</b><span>${Math.round(k.guar * 100)}% guaranteed</span></div></div>
         <p>${k.rookie ? 'Rookie-scale deal. Extensions are allowed after your third season.' : k.tag ? 'Franchise tag (one year).' : 'Veteran contract.'}</p>
         <h4>MARKET VALUE</h4><p>Your agent's estimate for a new deal today: <b>${this.money(mk)}/yr</b> (OVR ${CAREER.ovr(C)}, age ${C.pro.age}).</p></div>
-      <div class="card"><h4>MONEY</h4><p>Cash on hand: <b>${this.money(C.pro.cash)}</b><br>Career earnings (gross): <b>${this.money(C.pro.earned)}</b><br>Endorsements this season: <b>${this.money(C.pro.endorse || 0)}</b></p>
+      <div class="card"><h4>MONEY</h4>${this.weeklyMoney()}<p>Cash on hand: <b>${this.money(C.pro.cash)}</b><br>Career earnings (gross): <b>${this.money(C.pro.earned)}</b><br>Endorsements this season: <b>${this.money(C.pro.endorse || 0)}</b></p>
         <p class="hint">${y} salary cap ${this.money(cap)}${NFLM.capProjected(y) ? ' (projected — the published 2026 cap is $301.2M; later years assume +5.5%/yr)' : ' (published)'}. Take-home is estimated at ~${Math.round(TAKE_HOME * 100)}% of gross after taxes and agent fees.</p>
         <div class="row"><button class="btn" data-tab="shop">Go to the Shop</button></div></div></div>`;
+  },
+  // weekly in / out during the season (18 checks): take-home pay and endorsements in; Your Team out
+  weeklyMoney() {
+    const C = this.C, pr = C.pro, k = pr.contract, sal = k && k.left > 0 ? (k.total - k.bonus) / k.years / 18 : 0, end = (pr.endorse || 0) / 18;
+    const tw = STAFF.weekly(C, { salary: sal }), take = TAKE_HOME + STAFF.fx(C, 'take'), inn = sal * take + end;
+    return `<div class="dvg"><div><small>WEEKLY IN</small><b>${this.money(inn)}</b><span>pay after tax ${this.money(sal * take)}${end ? ' + endorsements' : ''}</span></div><div><small>WEEKLY OUT</small><b>${this.money(tw.total)}</b><span>your team</span></div><div><small>NET / WEEK</small><b class="${inn - tw.total < 0 ? 'dn' : ''}">${this.money(inn - tw.total)}</b><span>in season</span></div></div>
+      ${tw.items.length ? `<p class="dim">Your Team each week: ${tw.items.map((x) => U.esc(x.name) + ' ' + this.money(x.amt)).join(' · ')}</p>` : ''}`;
   },
   tab_staff() { return STAFF.tab(this.C); },
   tab_shop() {
@@ -565,6 +577,7 @@ const NFL = {
     BATTLE.week(C, played ? grade : null, C.week.drill);
     this.depthEval(C);
     s.gi++;
+    if (typeof TRADE !== 'undefined') { TRADE.week(C); PRESS.afterGame(C, M, grade, win, oldDepth); }
     if (g.t === 'po') note = this.afterPlayoffGame(C, g, win);
     else if (s.gi >= s.schedule.length && !s.po) note = this.toPlayoffs(C);
     if (!s.over) STORY.queue(C, 'nfl', U.chance(0.45) ? 2 : 1);
@@ -580,7 +593,7 @@ const NFL = {
     CAREER.release(`${me.name} ${win ? 'beat' : 'fall to'} the ${NFL_BY[g.o].name} ${Math.max(M.score.us, M.score.them)}-${Math.min(M.score.us, M.score.them)}`,
       played ? `${C.player.first} ${C.player.last} (${pos}) finished with ${CAREER.statLine(pos, M.stats) || 'limited stats'}. The ${me.name} are ${s.w}-${s.l}.` : `${C.player.last} was inactive. The ${me.name} are ${s.w}-${s.l}.`, CUTSCENE.quote(grade, me.name + ' head coach'));
     const nx = !s.over && s.schedule[s.gi] && s.schedule[s.gi].o ? this.tname(s.schedule[s.gi].o) : null;
-    document.getElementById('cont').onclick = () => { this.tab = 'home'; if (M.liveSnaps) CUTSCENE.coachMeeting(C, { grade, line: played ? CAREER.statLine(pos, M.stats) : '', next: nx }, () => this.route()); else this.route(); };
+    document.getElementById('cont').onclick = () => { if (typeof PRESS !== 'undefined' && PRESS.pending(C)) return PRESS.show(C, () => document.getElementById('cont').click()); this.tab = 'home'; if (M.liveSnaps) CUTSCENE.coachMeeting(C, { grade, line: played ? CAREER.statLine(pos, M.stats) : '', next: nx }, () => this.route()); else this.route(); };
   },
 
   // ================= PLAYOFFS =================
@@ -688,6 +701,12 @@ const NFL = {
   offseason() {
     const C = this.C, pr = C.pro, s = C.season, P = C.player;
     if ((s.newAwards || []).length && !s.awShown) { s.awShown = true; const T0 = this.team(C); return AWARDS.show(s.newAwards, P.first + ' ' + P.last + ' · ' + T0.name, T0.c1, () => this.offseason()); }
+    if (typeof TRADE !== 'undefined' && pr.tradeReq && ['pending', 'offseason'].includes(pr.tradeReq.status)) TRADE.offseason(C);
+    if (typeof TRADE !== 'undefined' && pr.tradeReq && pr.tradeReq.status === 'offers') {   // settle the trade before anything else this offseason
+      UI.render(`<div class="page post"><div class="kicker">OFFSEASON · TRADE REQUEST</div><h2>WHERE TO NEXT?</h2>${TRADE.card(C)}</div>`);
+      UI.app().onclick = (e) => { const b2 = e.target.closest('[data-trade]'); if (!b2) return; const v = b2.dataset.trade; if (v === 'stay') { pr.tradeReq = { status: 'withdrawn', year: pr.year }; } else TRADE.exec(C, v); SAVE.autosave(C); this.offseason(); };
+      return;
+    }
     if (!pr.off) pr.off = this.develop(C);
     const O = pr.off, k = pr.contract, T = this.team(C);
     const ovr = CAREER.ovr(C);
@@ -839,8 +858,8 @@ STORY_POOL.push(
     c: [{ t: 'Sign it', fx: (C, X) => { C.pro.cash += X.v * TAKE_HOME; C.pro.earned += X.v; FX.life(C, 'brand', 6); return 'Brand +6'; } }, { t: 'Hold out for a signature shoe', fx: (C) => { if (CAREER.ovr(C) >= 88 && U.chance(0.5)) { C.pro.cash += 2 * TAKE_HOME; C.pro.earned += 2; FX.life(C, 'brand', 12); return 'SIGNATURE SHOE! Brand +12'; } return 'They walked away.'; } }] },
   { id: 'n_hurt', lvl: 'nfl', cond: (C) => C.pro.depth === 'Starter', t: 'PLAY THROUGH IT?', b: () => 'Your knee is swollen after Sunday. The doctors say you can play — it just might get worse.',
     c: [{ t: 'Sit a week', fx: (C) => { C.pro.injury = Math.max(C.pro.injury, 1); FX.life(C, 'energy', 20); return 'You will miss one game.'; } }, { t: 'Play', fx: (C) => { if (U.chance(0.25)) { FX.attr(C, 'SPD', -2); FX.attr(C, 'AGI', -1); return 'It got worse. SPD −2, AGI −1'; } FX.life(C, 'coachTrust', 4); return 'Tough as nails. Trust +4'; } }] },
-  { id: 'n_coach', lvl: 'nfl', cond: (C) => C.season.l >= C.season.w + 3, once: true, t: 'COACHING CHANGE', b: (C) => `The ${NFL.team(C).name} fired their head coach midseason. An interim coach takes over and says every job is open.`,
-    c: [{ t: 'Win his trust in practice (play the drill)', arcade: 'NEW COACH', fx: (C, X, sc) => { C.life.coachTrust = 50 + (sc - 50) * 0.4; return 'Trust reset to ' + Math.round(C.life.coachTrust); } }, { t: 'Request a trade', fx: (C) => { C.pro.tradeReq = true; FX.life(C, 'coachTrust', -10); return 'Trade requested. Trust −10'; } }] },
+  { id: 'n_coach', lvl: 'nfl', cond: (C) => C.season.l >= C.season.w + 3, once: true, t: 'COACHING CHANGE', b: (C) => { C.season.coachFired = true; return `The ${NFL.team(C).name} fired their head coach midseason. An interim coach takes over and says every job is open.`; },
+    c: [{ t: 'Win his trust in practice (play the drill)', arcade: 'NEW COACH', fx: (C, X, sc) => { C.life.coachTrust = 50 + (sc - 50) * 0.4; return 'Trust reset to ' + Math.round(C.life.coachTrust); } }, { t: 'Request a trade', fx: (C) => { if (TRADE.can(C)) TRADE.request(C); return 'Trade requested. Trust −10, chemistry −8'; } }] },
   { id: 'n_contract_year', lvl: 'nfl', cond: (C) => C.pro.contract && C.pro.contract.left === 1, once: true, t: 'CONTRACT YEAR', b: () => 'Everyone knows it\'s a contract year. Your agent says every snap is a negotiation.',
     c: [{ t: 'Extra work: drill (play it)', arcade: 'CONTRACT YEAR', fx: (C, X, sc) => sc >= 70 ? 'The front office noticed.' : 'Keep grinding.' }, { t: 'Don\'t think about money', fx: (C) => { FX.life(C, 'coachTrust', 3); return 'Trust +3'; } }] },
   { id: 'n_probowl', lvl: 'nfl', cond: (C) => C.season.gi >= 10 && C.season.gi <= 14 && C.season.gradeAvg >= 75, once: true, t: 'PRO BOWL VOTING', b: () => 'Fan voting for the Pro Bowl Games is open. The team\'s social channels want to push your campaign.',

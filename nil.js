@@ -34,6 +34,33 @@ const NIL = {
     c.deals = c.deals || []; c.offers = c.offers || []; c.invest = c.invest || 0; c.revShare = c.revShare || 0;
     C.boosts = C.boosts || []; C.perks = C.perks || {}; C.owned = C.owned || {};
   },
+  // ---------- NIL OFFERS (recruiting + transfer portal) ----------
+  // Calibrated to 2025-26 reporting: On3 high-school NIL valuations (top-5 HS QBs ~$1M, QBs 6-10 ~$540K, top WRs ~$360K,
+  // top EDGEs ~$240K) and the 2026 transfer-portal price ranges by position (CBS Sports: QB avg $1.5-2.5M / high $3.5M+,
+  // WR avg $500-800K, EDGE avg $600K-1M, CB avg $400-700K, LB avg $250-500K, RB avg $400-700K, specialists $50-200K).
+  // Packages blend school revenue share (House settlement cap $20.5M across a whole athletic department) with
+  // collective / third-party NIL. Group of Five and FCS budgets are a fraction of the Power Four's.
+  MKT_POS: { QB: 3.3, WR: 1.2, DE: 1.0, HB: 0.85, CB: 0.95, LB: 0.75, OL: 0.9, K: 0.25 },
+  MKT_PORTAL: { QB: [875e3, 2e6, 3.6e6], HB: [250e3, 550e3, 1.1e6], WR: [400e3, 650e3, 1.6e6], DE: [400e3, 800e3, 1.4e6], LB: [200e3, 375e3, 750e3], CB: [250e3, 550e3, 950e3], OL: [400e3, 750e3, 1.1e6], K: [60e3, 100e3, 180e3] },
+  tierF(p) { return p >= 6 ? 1.25 : p >= 5 ? 1 : p >= 4 ? 0.75 : p >= 3 ? 0.4 : p >= 2 ? 0.22 : 0.1; },
+  rnd(seed) { let h = 2166136261; for (const ch of seed) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return ((h >>> 0) % 1000) / 1000; },   // stable per player+school (offers don't flicker)
+  hsOffer(C, s, interest) {
+    const stars = CAREER.starsFor(CAREER.recruitScore(C)), base = { 5: 300e3, 4: 120e3, 3: 28e3, 2: 6e3 }[stars] || 2e3;
+    const pos = this.MKT_POS[C.player.pos] || 0.8, j = 0.85 + this.rnd(C.player.first + C.player.last + s.abbr) * 0.3;
+    const v = base * pos * this.tierF(s.p) * (0.85 + (interest || 50) / 330) * j;
+    const total = Math.max(1500, Math.round(v / 5000) * 5000 || Math.round(v / 500) * 500), rev = s.p >= 4 ? 0.6 : 0.35;
+    return { total, rev: Math.round(total * rev / 500) * 500, nil: total - Math.round(total * rev / 500) * 500, stars };
+  },
+  portalOffer(C, t, proj) {
+    const ovr = CAREER.ovr(C), R = this.MKT_PORTAL[C.player.pos] || [200e3, 400e3, 800e3];
+    const v0 = ovr >= 86 ? U.lerp(R[1], R[2], U.clamp((ovr - 86) / 8, 0, 1)) : ovr >= 76 ? U.lerp(R[0], R[1], (ovr - 76) / 10) : R[0] * U.clamp((ovr - 60) / 16, 0.15, 1);
+    const role = proj === 'Projected starter' ? 1 : proj === 'Competition for starter' ? 0.7 : 0.4, j = 0.88 + this.rnd(C.player.last + t.abbr + C.calYear) * 0.24;
+    const total = Math.round(v0 * this.tierF(t.p) * role * j / 5000) * 5000, rev = t.p >= 4 ? 0.55 : 0.35;
+    return { total, rev: Math.round(total * rev / 5000) * 5000, nil: total - Math.round(total * rev / 5000) * 5000 };
+  },
+  offerTag(o, short) { return o && o.total ? (short ? this.fmt(o.total) + '/yr' : this.fmt(o.total) + '/yr NIL (' + this.fmt(o.rev) + ' rev share + ' + this.fmt(o.nil) + ' collective)') : 'No NIL offer'; },
+  // the package you signed is paid in your first season there (weekly), on top of anything your role earns
+  takeDeal(C, abbr, o) { if (!o || !o.total) return; C.nilDeal = { abbr, total: o.total, rev: o.rev, nil: o.nil, seasons: 1 }; },
   // school revenue-share (direct pay from the athletic department) — set each season from your role
   season(C) {
     this.ensure(C); const c = C.col, t = COLLEGE_BY[c.abbr], ovr = CAREER.ovr(C);
@@ -42,6 +69,7 @@ const NIL = {
     const q = U.clamp((ovr - 66) / 14, 0.2, 1.7);
     const role = c.depth === 'Starter' ? 1 : c.year >= 2 && c.depth === 'Backup' ? 0.18 : 0;
     c.revShare = Math.round(base * posF * q * role / 500) * 500;
+    const dl = C.nilDeal; if (dl && dl.abbr === c.abbr && dl.seasons > 0) { dl.seasons--; if (dl.total > c.revShare) { c.revShare = dl.total; CAREER.news(`<b>NIL:</b> Your signed package with ${t.name} kicks in — ${this.fmt(dl.total)} this season (paid weekly).`); return; } }
     if (c.revShare) CAREER.news(`<b>NIL:</b> ${t.name} offers you a revenue-share agreement worth ${this.fmt(c.revShare)} this season (paid weekly).`);
   },
   // weekly costs: food/phone/gas/books for everyone; a walk-on with no scholarship also pays tuition + housing
@@ -69,11 +97,11 @@ const NIL = {
     const job = this.JOBS.find((j) => j.id === (c.job || 'none')) || this.JOBS[0];
     if (job.pay) { inc += 0; c.cash += job.pay; L.energy -= job.e; C.player.sp = Math.max(0, C.player.sp - job.sp); lines.push(`<b>Job:</b> ${job.name} +${this.fmt(job.pay)} (−${job.e} energy)`); }
     const ag = typeof STAFF !== 'undefined' ? STAFF.fx(C, 'nil') : 0; if (ag && inc > 0) { const gain = inc * ag, fee = (inc + gain) * 0.1; inc = inc + gain - fee; lines.push(`<b>NIL agent:</b> +${this.fmt(gain)} negotiated, ${this.fmt(fee)} fee`); }
-    if (typeof STAFF !== 'undefined') STAFF.week(C);
+    const paid0 = c.staffPaid || 0; if (typeof STAFF !== 'undefined') STAFF.week(C); const ret = (c.staffPaid || 0) - paid0;
     const tax = inc * NIL_TAX, exp = this.expenses(C);
     c.cash += inc - tax - exp; c.nil = (c.nil || 0) + inc;
     if (C.owned.ccar) L.energy += 2; if (C.perks.cnutri) L.energy += 3; if (C.perks.cgym) C.player.sp += 1;
-    lines.unshift(`<b>Money:</b> NIL & rev-share ${this.fmt(inc)} − taxes set aside ${this.fmt(tax)} − living costs ${this.fmt(exp)} → balance ${this.fmt(c.cash)}`);
+    lines.unshift(`<b>Money:</b> NIL & rev-share ${this.fmt(inc)} − taxes set aside ${this.fmt(tax)} − living costs ${this.fmt(exp)}${ret ? ' − your team ' + this.fmt(ret) : ''} → balance ${this.fmt(c.cash)}`);
     if (c.cash < 0) { L.energy -= 4; L.coachTrust -= 0.5; lines.push('You are in the red: money stress is costing you sleep (−4 energy). Pick up an NIL deal or spend less.'); }
     // new offers
     if (c.offers.length < 3 && U.chance(0.25 + Math.min(0.45, L.brand / 160) + (c.depth === 'Starter' ? 0.15 : 0))) { const o = this.genOffer(C); c.offers.push(o); lines.push(`<b>NIL offer:</b> ${o.brand} — open the NIL & Money tab.`); }
@@ -119,8 +147,10 @@ const NIL = {
   tab(C) {
     this.ensure(C); const c = C.col, own = C.owned;
     const row = (it) => { const pr = Math.round(CAREER.priceOf(C, it)), owned = it.once && own[it.id], can = c.cash >= pr && !owned; return `<div class="shop-i ${it.kind}"><div><b>${it.name}</b><small>${it.d}</small></div><span>${this.fmt(pr)}</span>${owned ? '<em class="offer">OWNED</em>' : `<button class="btn sm ${can ? 'gold' : 'ghost'}" data-cbuy="${it.id}" ${can ? '' : 'disabled'}>Buy</button>`}</div>`; };
+    const nilWk = (C.life.brand >= 40 ? (C.life.brand - 35) * 12 * (0.5 + COLLEGE_BY[c.abbr].p * 0.1) : 0) + c.deals.reduce((a, d) => a + d.pay, 0), tw = typeof STAFF !== 'undefined' ? STAFF.weekly(C, { nil: nilWk }) : { items: [], total: 0 };
     const wkInc = (C.life.brand >= 40 ? (C.life.brand - 35) * 12 * (0.5 + COLLEGE_BY[c.abbr].p * 0.1) : 0) + c.revShare / 12 + c.deals.reduce((a, d) => a + d.pay, 0);
-    return `<div class="grid2"><div class="card"><h4>BANK ACCOUNT</h4><div class="dvg"><div><small>BALANCE</small><b class="${c.cash < 0 ? 'dn' : ''}">${this.fmt(c.cash)}</b></div><div><small>WEEKLY IN</small><b>${this.fmt(wkInc)}</b><span>before taxes</span></div><div><small>WEEKLY OUT</small><b>${this.fmt(this.expenses(C))}</b><span>living costs</span></div></div>
+    return `<div class="grid2"><div class="card"><h4>BANK ACCOUNT</h4><div class="dvg"><div><small>BALANCE</small><b class="${c.cash < 0 ? 'dn' : ''}">${this.fmt(c.cash)}</b></div><div><small>WEEKLY IN</small><b>${this.fmt(wkInc)}</b><span>before taxes</span></div><div><small>WEEKLY OUT</small><b>${this.fmt(this.expenses(C) + tw.total)}</b><span>living ${this.fmt(this.expenses(C))}${tw.total ? ' + your team ' + this.fmt(tw.total) : ''}</span></div></div>
+        ${tw.items.length ? `<p class="dim">Your Team each week: ${tw.items.map((x) => U.esc(x.name) + ' ' + this.fmt(x.amt)).join(' · ')}</p>` : ''}
         <p>NIL earned so far: <b>${this.fmt(c.nil)}</b> · Invested: <b>${this.fmt(c.invest)}</b> · School revenue share: <b>${c.revShare ? this.fmt(c.revShare) + '/season' : 'none yet'}</b></p>
         <p class="hint">${c.revShare ? '' : 'Schools pay revenue share to players who earn a role. Win the starting job (or be a contributor as an upperclassman) to get one. '}About ${Math.round(NIL_TAX * 100)}% of NIL income is set aside for taxes. Your brand drives the size of offers.</p>
         <h4>ACTIVE DEALS (${c.deals.length}/3)</h4>${c.deals.map((d) => `<div class="shop-i boost"><div><b>${U.esc(d.brand)}</b><small>${d.left} week${d.left === 1 ? '' : 's'} left · −${d.e} energy/week${d.perf ? ' · bonus ' + this.fmt(d.perf) + ' for a B+ game' : ''}</small></div><span>${this.fmt(d.pay)}/wk</span><span></span></div>`).join('') || '<p class="dim">No active deals.</p>'}

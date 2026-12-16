@@ -400,6 +400,7 @@ const COLLEGE = {
     for (const a of A) if (/HEISMAN|Award|All-American/.test(a)) CAREER.release(`${C.player.first} ${C.player.last} earns ${a.replace(/^\d{4} /, '')}`, `${me.name}'s ${C.player.pos} closes the ${yr} season with ${CAREER.statLine(C.player.pos, C.stats.season)}.`, null, 'team');
     s.finalRank = this.rank(C, me.abbr);
     for (const k in C.stats.season) C.col.career[k] = /Lng$|fgLong/.test(k) ? Math.max(C.col.career[k] || 0, C.stats.season[k]) : (C.col.career[k] || 0) + C.stats.season[k];
+    { const g = s.grades || []; const avg = g.length ? g.reduce((x, y) => x + y, 0) / g.length : null; const dp = this.draftProj(C); C.col.projHold = { score: dp.score, label: dp.label, year: yr }; if (avg != null) C.col.lastAvg = avg; }   // remembered across the offseason
     C.col.history.push({ year: yr, school: me.abbr, cls: this.yearName(C) + (s.redshirt && s.gp <= 4 ? ' (redshirt)' : ''), w: s.w, l: s.l, st: C.stats.season, note: s.champion ? 'National champs' : s.confChamp ? 'Conf champs' : s.finalRank ? 'Final #' + s.finalRank : '' });
     C.phase = 'col-offseason';
   },
@@ -407,10 +408,15 @@ const COLLEGE = {
   // 4 seasons of eligibility inside a 5-year window; a 5th season is available via redshirt or a one-time 5-in-5 waiver
   exhausted(C) { return C.col.seasons + 1 >= 5; },
   usedFour(C) { const keepsYear = C.season.redshirt && C.season.gp <= 4; return !keepsYear && C.col.year >= 4; },
+  // Projection = talent + body of work. This season's grades blend with last season's average (weight 4 games), so the
+  // offseason or a slow first week can't wipe out a good year. A projection earned last season only falls more than a
+  // round if you're actually playing poorly now (season average under 64).
   draftProj(C) {
-    const avgAll = C.col.history.length || C.season.grades.length ? [...C.season.grades].reduce((a, b) => a + b, 0) / Math.max(1, C.season.grades.length) : 60;
+    const g = C.season.grades || [], n = g.length, cur = n ? g.reduce((a, b) => a + b, 0) / n : null, prev = C.col.lastAvg;
+    const avgAll = cur != null && prev != null ? (cur * n + prev * 4) / (n + 4) : cur != null ? (n >= 3 ? cur : (cur * n + 68 * (3 - n)) / 3) : prev != null ? prev : 60;
     const aw = C.col.awards.filter((a) => /All-American|HEISMAN|Award/.test(a)).length;
-    const score = CAREER.ovr(C) + (avgAll - 70) * 0.25 + (C.col.draftBuzz || 0) * 0.4 + aw * 1.5 + (C.col.depth === 'Starter' ? 1 : -3) + (this.team(C).p <= 2 ? -2.5 : 0);
+    let score = CAREER.ovr(C) + (avgAll - 70) * 0.25 + (C.col.draftBuzz || 0) * 0.4 + aw * 1.5 + (C.col.depth === 'Starter' ? 1 : -3) + (this.team(C).p <= 2 ? -2.5 : 0);
+    const H = C.col.projHold; if (H && !(cur != null && n >= 3 && cur < 64)) score = Math.max(score, H.score - 2.5);
     const label = score >= 88 ? 'RD 1' : score >= 85 ? 'RD 2' : score >= 82 ? 'RD 3' : score >= 79 ? 'RD 4' : score >= 76 ? 'RD 5' : score >= 73 ? 'RD 6' : score >= 70 ? 'RD 7' : 'UDFA';
     return { score, label };
   },
@@ -474,12 +480,14 @@ const COLLEGE = {
   portal() {
     const C = this.C, me = this.team(C), ovr = CAREER.ovr(C);
     const cands = COLLEGES.filter((t) => t.abbr !== me.abbr && Math.abs(t.p - me.p) <= 2).sort(() => Math.random() - 0.5).slice(0, 7).map((t) => {
-      const inc = 61 + t.p * 3.3; const diff = ovr + 1 - inc; return { t, proj: diff >= 0 ? 'Projected starter' : diff >= -5 ? 'Competition for starter' : 'Depth', diff };
+      const inc = 61 + t.p * 3.3; const diff = ovr + 1 - inc, proj = diff >= 0 ? 'Projected starter' : diff >= -5 ? 'Competition for starter' : 'Depth'; return { t, proj, diff, o: NIL.portalOffer(C, t, proj) };
     }).sort((a, b) => b.t.p - a.t.p);
+    this._portal = cands;
     UI.render(`<div class="page signing"><div class="kicker">TRANSFER PORTAL · ${C.calYear + 1}</div><h2>SCHOOLS INTERESTED IN YOU</h2><p class="lead">You can transfer and play immediately. Your coach trust and chemistry reset at a new school.</p>
-      <div class="hats">${cands.map(({ t, proj }) => `<button class="hat" data-to="${t.abbr}" style="--c1:${t.c1};--c2:${t.c2}"><div class="cap"><span>${t.abbr}</span></div><b>${t.name}</b><small>${CONF_NAMES[t.conf]} · ${proj}</small></button>`).join('')}</div>
+      <div class="hats">${cands.map(({ t, proj, o }) => `<button class="hat" data-to="${t.abbr}" style="--c1:${t.c1};--c2:${t.c2}"><div class="cap"><span>${t.abbr}</span></div><b>${t.name}</b><small>${CONF_NAMES[t.conf]} · ${proj}</small><em class="nil-o">${NIL.fmt(o.total)}/yr</em><small class="dim">${NIL.fmt(o.rev)} rev share · ${NIL.fmt(o.nil)} NIL</small></button>`).join('')}</div>
+      <p class="dim">Portal packages follow the 2026 market for your position and level of play; Group of Five budgets run well below the Power Four. Staying puts you back on your current school's revenue share.</p>
       <div class="row"><button class="btn ghost" id="stay">Withdraw — stay at ${me.name}</button></div></div>`);
-    UI.app().onclick = (e) => { const b = e.target.closest('[data-to]'); if (b) { CAREER.news('You transferred to ' + COLLEGE_BY[b.dataset.to].name + '.'); this.nextYear(b.dataset.to); } else if (e.target.id === 'stay') this.nextYear(); };
+    UI.app().onclick = (e) => { const b = e.target.closest('[data-to]'); if (b) { const pk = (this._portal || []).find((x) => x.t.abbr === b.dataset.to); if (pk) NIL.takeDeal(C, b.dataset.to, pk.o); CAREER.news('You transferred to ' + COLLEGE_BY[b.dataset.to].name + (pk && pk.o.total ? ' on a ' + NIL.fmt(pk.o.total) + ' NIL package' : '') + '.'); this.nextYear(b.dataset.to); } else if (e.target.id === 'stay') this.nextYear(); };
   },
   declare() {
     const C = this.C, v = this.draftValue(C);

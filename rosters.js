@@ -127,7 +127,8 @@ const BATTLE = {
     const rivalGame = 65 + (b.ovr - 70) * 0.6 + U.gauss() * 7, cp = C.week && C.week.comp;
     // skipping the competition period hands the rival the week's reps
     const d = ((grade != null ? grade : 58) - rivalGame) * 0.8 + (ovr - b.ovr) * 1.4 + (trust - 50) * 0.1 + (drill ? 3 : 0) + (cp ? 0 : -10) + U.gauss() * 4;
-    b.pts = U.clamp(b.pts + d, -100, 100); b.ovr += U.chance(0.4) ? 1 : 0; b.weeks--;
+    const de = C.player.pos === 'DE'; const d2 = d + (de ? 4 : 0);
+    b.pts = U.clamp(b.pts + d2, -100, 100); b.ovr += U.chance(de ? 0.25 : 0.4) ? 1 : 0; b.weeks--;
     b.log.push(Math.round(d + (cp ? cp.d : 0)));
     if (b.weeks > 0) return { d, done: false };
     const won = b.pts >= 0; b.result = won ? 'won' : 'lost';
@@ -138,7 +139,7 @@ const BATTLE = {
   },
   // depth while the battle is live (co-starters until the meter tips), then the result sticks unless the gap gets big
   depth(C, gap) {
-    const b = C.battle; if (b && b.for !== 'Scholarship') return b.pts >= 14 ? 'Starter' : 'Backup';
+    const b = C.battle; if (b && b.for !== 'Scholarship') return b.pts >= (C.player.pos === 'DE' ? 8 : 14) ? 'Starter' : 'Backup';
     const d = C.battleDone; if (!d || d.for === 'Scholarship' || d.season !== (C.season && C.season.year)) return null;
     if (d.result === 'won' && gap > -4) return 'Starter';
     if (d.result === 'lost' && gap < 4) return 'Backup';
@@ -162,18 +163,23 @@ const BATTLE = {
     // tighter windows at higher levels and harder settings
     const hard = (nfl ? 0.9 : 1) * ({ Freshman: 1.15, Varsity: 1.05, 'All-American': 0.95, Heisman: 0.88 }[C.settings && C.settings.difficulty] || 1);
     const def = Object.assign({}, base, { kicker: 'POSITION BATTLE · COMPETITION PERIOD', sub: base.line, win: base.win ? base.win * hard : undefined, spd: base.spd ? base.spd / hard : (base.type === 'catch' ? 1.1 / hard : undefined) });
-    const n = def.rounds || def.n, coach = nfl ? 'Position coach' : (C.col && C.col.coach ? C.col.coach.hc : 'Position coach');
+    const PDx = typeof PRACTICE !== 'undefined' && PRACTICE.ok(C) ? PRACTICE.DRILLS[P.pos] : null;
+    if (PDx) Object.assign(def, { title: PDx.title, line: PDx.line, goal: PDx.goal, unit: PDx.unit, kicker: 'POSITION BATTLE · ' + PRACTICE.facility(C).toUpperCase() });
+    const n = PDx ? PDx.n : def.rounds || def.n, coach = nfl ? 'Position coach' : (C.col && C.col.coach ? C.col.coach.hc : 'Position coach');
     const port = (seed, name, sub) => `<div class="who">${APPEAR.portrait(seed, { c1, c2, num: '', size: 96 })}<b>${U.esc(name)}</b><small>${sub}</small></div>`;
-    UI.modal(`<div class="story"><div class="kicker">${U.esc(tn.toUpperCase())} · COMPETITION PERIOD · WEEK ${b.total - b.weeks + 1} OF ${b.total}</div><h2>${U.esc(def.title)}</h2>
+    UI.modal(`<div class="story"><div class="kicker">${U.esc(PDx ? PRACTICE.facility(C).toUpperCase() : tn.toUpperCase())} · COMPETITION PERIOD · WEEK ${b.total - b.weeks + 1} OF ${b.total}</div><h2>${U.esc(def.title)}</h2>
       <div class="comp-scene">${port(P.ap != null ? P.ap : APPEAR.seedFor(P.first, P.last), P.first + ' ' + P.last, 'You · ' + CAREER.ovr(C) + ' OVR')}<div class="bt-vs">VS</div>${port(APPEAR.hash(b.rival), b.rival, (b.tag || 'Incumbent') + ' · ' + b.ovr + ' OVR')}</div>
       <div class="comp-coach">${APPEAR.portrait(APPEAR.hash(tn + 'coach'), { c1: '#222', c2: c1, size: 64, helmet: false })}<p><b>${U.esc(coach)}:</b> "${U.esc(def.line)}"</p></div>
       <div class="comp-bar">THE BAR: ${def.goal} OF ${n} ${def.unit.toUpperCase()} · YOU GO FIRST</div>
       <div class="choices"><button class="btn gold" data-m="go">LET'S GO</button><button class="btn ghost" data-m="skip">Skip it (the rival gets the reps)</button></div></div>`, (m) => {
       UI.closeModal();
       if (m !== 'go') { C.week.comp = { skipped: true, d: -8 }; b.pts = U.clamp(b.pts - 8, -100, 100); CAREER.news(`<b>BATTLE:</b> You sat out the competition period. ${U.esc(b.rival)} took every first-team rep.`); SAVE.autosave(C); return done && done(); }
-      ARCADE.run(def, c1, ({ score, raw }) => {
-        const mine = raw == null ? Math.round(score / 100 * n) : raw;
-        const p = U.clamp(0.6 + (b.ovr - 75) * 0.014 + (nfl ? 0.04 : 0), 0.38, 0.93); let rv = 0; for (let i = 0; i < n; i++) if (Math.random() < p) rv++;
+      const live = typeof PRACTICE !== 'undefined' && PRACTICE.ok(C), PD = live ? PRACTICE.DRILLS[P.pos] : null;
+      if (PD) { def.goal = PD.goal; def.unit = PD.unit; }
+      const n2 = PD ? PD.n : n;
+      (live ? (cb) => PRACTICE.run(C, (r) => { UI.show('app'); cb({ raw: r.me }); }) : (cb) => ARCADE.run(def, c1, cb))(({ score, raw }) => {
+        const n = n2, mine = raw == null ? Math.round(score / 100 * n) : raw;
+        const p = live ? U.clamp(PD.goal / PD.n + (b.ovr - 75) * 0.01 + (nfl ? 0.03 : 0), 0.2, 0.88) : U.clamp(0.6 + (b.ovr - 75) * 0.014 + (nfl ? 0.04 : 0), 0.38, 0.93); let rv = 0; for (let i = 0; i < n; i++) if (Math.random() < p) rv++;
         const met = mine >= def.goal, d = Math.round((mine - rv) * 5 + (met ? 6 : -7));
         b.pts = U.clamp(b.pts + d, -100, 100); C.week.comp = { me: mine, rv, n, d, met };
         C.life.coachTrust = U.clamp(C.life.coachTrust + (met && mine >= rv ? 3 : met ? 1 : -3), 0, 100);

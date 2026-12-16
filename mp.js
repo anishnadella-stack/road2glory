@@ -165,6 +165,7 @@ const MP = {
         <div class="mp-seg" id="mpLen"><button data-q="180">3 MIN</button><button data-q="300" class="on">5 MIN</button><button data-q="480">8 MIN</button></div>
         <button class="t-btn hot" id="mpHost"><i>▶</i><span>HOST ONLINE<small>Get a code for your friend</small></span></button>
         <div class="mp-join"><input id="mpCode" maxlength="5" placeholder="CODE" autocomplete="off"><button class="t-btn" id="mpJoin"><i>⇢</i><span>JOIN</span></button></div>
+        <button class="t-btn" id="mpCpu"><i>🤖</i><span>PLAY VS CPU<small>1 v CPU · same rules, no opponent needed</small></span></button>
         <button class="t-btn" id="mpBack"><i>←</i><span>BACK</span></button>
         <div class="mp-msg" id="mpMsg"></div>
       </div></div>`);
@@ -175,6 +176,7 @@ const MP = {
     $('mpBal').onclick = (e) => { const b = e.target.closest('[data-b]'); if (!b) return; this.bal = b.dataset.b; $('mpBal').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); };
     $('mpLen').onclick = (e) => { const b = e.target.closest('[data-q]'); if (!b) return; this.qlen = +b.dataset.q; $('mpLen').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); };
     $('mpBack').onclick = () => CAREER.title();
+    $('mpCpu').onclick = () => this.startCpu();
     $('mpHost').onclick = async () => {
       const code = MPNET.code(); msg(`Starting… `);
       try { await this.connect(code, 'host', true); msg(`CODE <b class="mp-code">${code}</b><br><small>Waiting for your opponent…</small>`); }
@@ -193,8 +195,15 @@ const MP = {
   },
   // second tab opened with ?mp=CODE joins the local game automatically
   autoJoin() { const code = new URLSearchParams(location.search).get('mp'); if (!code) return false; this.connect(code.toUpperCase(), 'guest', false); return true; },
+  // 1 v CPU: the host plays against a computer coach. No network: a null transport, and side B's calls, kicks,
+  // returns and penalty decisions are made by CPUC (below); B's men on the field are all AI.
+  startCpu() {
+    this.cpu = 'B'; this.role = 'host'; this.code = 'CPU'; this.vin = new VInput(); this.picks = {}; this.ended = false; this.welcomed = true;
+    this.T = { kind: 'cpu', send() { }, bin() { }, close() { } };
+    this.teamPick();
+  },
   async connect(code, role, online) {
-    this.role = role; this.code = code; this.vin = new VInput(); this.picks = {};
+    this.cpu = null; this.role = role; this.code = code; this.vin = new VInput(); this.picks = {};
     const h = {
       onMsg: (m) => this.onMsg(m), onBin: (b) => this.onBin(b),
       onOpen: () => { if (role === 'guest') this.helloLoop(); },
@@ -260,11 +269,27 @@ const MP = {
     };
     document.getElementById('mpReady').onclick = () => {
       if (!this.myPick) return; document.getElementById('mpReady').disabled = true; document.getElementById('mpReady').textContent = 'WAITING…';
+      if (this.cpu) return this.cpuPick();
       if (this.role === 'host') { this.picks.A = this.myPick; this.sendLobby(); this.maybeStart(); } else this.send({ t: 'pick', abbr: this.myPick });
     };
     document.getElementById('mpQuit').onclick = () => this.leave();
     const lg = document.getElementById('mpLg'); if (lg) lg.onclick = (e) => { const b = e.target.closest('[data-f]'); if (!b) return; lg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); document.querySelectorAll('.mp-team').forEach((x) => { x.style.display = b.dataset.f === 'all' || x.dataset.lg === b.dataset.f ? '' : 'none'; }); };
     this.paintPicks();
+  },
+  // 1 v CPU lobby: first READY locks your team, the second locks the CPU's (or RANDOM picks a fair opponent)
+  cpuPick(random) {
+    const L = MPT.list(this.level), btn = document.getElementById('mpReady');
+    if (!this.picks.A) {
+      this.picks.A = this.myPick; this.myPick = null; this.paintPicks();
+      const k = document.querySelector('.mp-head .kicker'); if (k) k.textContent = 'NOW PICK THE CPU\'S TEAM';
+      document.querySelectorAll('.mp-team').forEach((x) => x.classList.remove('on'));
+      btn.disabled = true; btn.textContent = 'READY';
+      if (!document.getElementById('mpRand')) { const r = document.createElement('button'); r.className = 'btn ghost'; r.id = 'mpRand'; r.textContent = 'RANDOM OPPONENT'; btn.after(r); r.onclick = () => this.cpuPick(true); }
+      return;
+    }
+    let b = this.myPick;
+    if (random || !b) { const me = MPT.get(this.level, this.picks.A), pool = L.filter((t) => t.key !== this.picks.A && Math.abs(t.ovr - me.ovr) <= 5); b = U.pick(pool.length ? pool : L.filter((t) => t.key !== this.picks.A)).key; }
+    this.picks.B = b; this.paintPicks(); this.maybeStart();
   },
   sendLobby() { this.send({ t: 'lobby', picks: this.picks }); this.paintPicks(); },
   paintPicks() {
@@ -292,7 +317,7 @@ const MP = {
     this.choices = {}; this.ended = false;
     this.enterGame(); this.push(); this.nextPhase();
   },
-  push() { this.send({ t: 'state', G: this.G }); this.onState(); },
+  push() { this.send({ t: 'state', G: this.G }); this.onState(); if (this.cpu) CPUC.poke(this); },
   log(s) { const G = this.G; G.log.push(s); if (G.log.length > 30) G.log.shift(); },
   give(team, ballOn) { const G = this.G; G.poss = team; G.ballOn = U.clamp(Math.round(ballOn), 1, 99); G.down = 1; G.toGo = Math.min(10, 100 - G.ballOn); G.mark = G.ballOn + G.toGo; G.hashY = 0; G.clockRunning = false; if (G.ot) this.otPossEnd(); },
   // what each side has to decide right now
@@ -384,7 +409,8 @@ const MP = {
     let ctl = null, last = performance.now(), fT = 0, started = false; this._celOn = true;
     const start = (id) => { if (started) return; started = true; this._celWait = null; const lib = CELEB.libFor(lvl); const c = lib.find((x) => x.id === id) || lib[0]; ctl = CELEB.start(S, scorer, c.id, lvl);
       const pen = (c.pen || 0) * (lvl === 'nfl' ? 0.5 : 1); if (pen && U.chance(pen)) { G.koAdj = { team: side, yds: -15 }; this.log('🚩 Unsportsmanlike conduct (celebration) · 15 yards on the kickoff'); this.toastAll('🚩 FLAG: excessive celebration — 15 yards on the kickoff'); } };
-    if (side === 'B') { this.send({ t: 'celebMenu', level: lvl }); this._celWait = start; this.flash(G.teams.B.abbr + ' CELEBRATING'); } else this.celebMenu(lvl, start);
+    if (side === 'B' && this.cpu) { this.flash(G.teams.B.abbr + ' CELEBRATING'); const lib = CELEB.libFor(lvl); start(U.pick(lib).id); }
+    else if (side === 'B') { this.send({ t: 'celebMenu', level: lvl }); this._celWait = start; this.flash(G.teams.B.abbr + ' CELEBRATING'); } else this.celebMenu(lvl, start);
     const t0 = performance.now();
     const loop = (now) => {
       if (this.ended) return; const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -427,7 +453,7 @@ const MP = {
       offCol: [TO.c1, TO.c2], defCol: [TD.c1, TD.c2], offAbbr: TO.abbr, defAbbr: TD.abbr, offUni: this.uni(TO, off === 'A'), defUni: this.uni(TD, def === 'A'),
       userSide: 'O', firstDownX: G.mark, wind: { x: 0, y: 0 }, diff: { ai: 0, user: 0, pd: 1 }, level: G.level, targetBias: 0,
       weather: null, pulse: { v: 0.35, vsUser: false }, rosters: { O: ro, D: rd }, disc: typeof PEN !== 'undefined' && PEN.teamDisc ? { O: PEN.teamDisc(TO.abbr), D: PEN.teamDisc(TD.abbr) } : null, keyed: kind === 'scrimmage' && play ? PLAYLOCK.keyed(this.lockG(off), play) * 0.6 : 0,
-      mp: { off: this.ctlOf(off), def: this.ctlOf(def), defSlot: defSlot || (kind === 'fg' || kind === 'pat' ? 'R0' : kind === 'kickoff' ? 'KR' : kind === 'punt' ? 'PR' : 'LB2') },
+      mp: { cpu: this.cpu || null, off: this.ctlOf(off), def: this.ctlOf(def), defSlot: defSlot || (kind === 'fg' || kind === 'pat' ? 'R0' : kind === 'kickoff' ? 'KR' : kind === 'punt' ? 'PR' : 'LB2') },
     };
     if (kind === 'kickoff' || kind === 'punt') s.ret = this._ret || (kind === 'punt' ? 'PRM' : 'RM');
     if (kind === 'scrimmage' && this._dsel) { s.defForm = DEF_FORMS[this._dsel.form] ? this._dsel.form : undefined; s.adj = this._dsel.adj || {}; }
@@ -526,7 +552,7 @@ const MP = {
     const o = { offAbbr: G.teams[off].abbr, defAbbr: G.teams[def].abbr };
     let settled = false; const go = (k) => { if (settled) return; settled = true; clearTimeout(this._penT); this._penWait = null; this.afterPlayApply(this.penFinal(R, k)); };
     this.send({ t: 'pen', pen: R.pen, chooser: can ? chooser : null, o });
-    if (can && chooser === 'B') { PEN.show(R, false, () => {}, Object.assign({ auto: 2600 }, o)); this._penWait = go; this._penT = setTimeout(() => go(null), 25000); }   // the guest decides (coach's pick if he doesn't)
+    if (can && chooser === 'B') { PEN.show(R, false, () => {}, Object.assign({ auto: 2600 }, o)); this._penWait = go; this._penT = setTimeout(() => go(null), this.cpu ? 1800 : 25000); }   // the guest decides (coach's pick if he doesn't)
     else PEN.show(R, !!(can && chooser === 'A'), go, o);
   },
   penFinal(R, k) {
@@ -744,7 +770,7 @@ const MP = {
     // between plays: show the field at the current spot
     const G = this.G, fake = createPlay(Object.assign(this.mkSetupSafe(), {}));
     let last = performance.now(); RN.follow(fake, 0, true);
-    const loop = (now) => { this._idle = requestAnimationFrame(loop); const dt = Math.min(0.05, (now - last) / 1000); last = now; RN.follow(fake, dt); RN.draw(fake, this.fieldInfo()); if (this.role === 'guest' && !this._meter) this.sendInput(); };
+    const loop = (now) => { this._idle = requestAnimationFrame(loop); const dt = Math.min(0.05, (now - last) / 1000); last = now; RN.follow(fake, dt); RN.draw(fake, this.fieldInfo()); if (this.role === 'guest') this.sendInput(); };
     this._idle = requestAnimationFrame(loop);
   },
   mkSetupSafe() {
@@ -824,20 +850,7 @@ const MP = {
     const cards = DEF_CALLS.filter((d) => d.cat === st.cat).map((d) => DEFART.card(d, st.form, slot, st.adj)).join('');
     return `${pr}${DEFART.controls(st, slotTabs)}<div class="ps-grid dgrid">${cards}</div>`;
   },
-  // two-press punt meter: power, then accuracy (sweet spot in the middle)
-  puntMeter(c) {
-    const el = document.getElementById('presnap');
-    el.innerHTML = `<div class="mp-punt"><h3>PUNT</h3><div class="pm-bar"><i id="pmFill"></i><em></em></div><p id="pmTxt">SPACE: power</p></div>`;
-    let stage = 0, t = 0, power = 0, last = performance.now(); IN.flush(); this._meter = true;
-    const loop = (now) => {
-      const dt = (now - last) / 1000; last = now; t += dt;
-      const v = (Math.sin(t * (stage ? 4.2 : 3)) + 1) / 2, fill = document.getElementById('pmFill'); if (!fill) return;
-      fill.style.width = (v * 100).toFixed(0) + '%';
-      if (IN.p('Space')) { IN.flush(); if (stage === 0) { power = v; stage = 1; t = 0; document.getElementById('pmTxt').textContent = 'SPACE: accuracy (middle)'; } else { this._meter = false; this.decide({ k: 'punt', power, acc: v }); return; } }
-      requestAnimationFrame(loop);
-    };
-    requestAnimationFrame(loop);
-  },
+
   confirmLeave() { UI.modal(`<h2>LEAVE GAME?</h2><div class="choices"><button class="btn" data-m="stay">Keep playing</button><button class="btn ghost" data-m="leave">Leave</button></div>`, (m) => { UI.closeModal(); if (m === 'leave') this.leave(); }); },
   final() {
     stopIdle(this); cancelAnimationFrame(this.raf); const G = this.G, T = G.teams, me = this.mySide(), won = G.score[me] > G.score[this.other(me)];
@@ -848,6 +861,58 @@ const MP = {
       <table class="mp-box">${row('yds', 'Total yards')}${row('pass', 'Passing')}${row('rush', 'Rushing')}${row('fd', 'First downs')}${row('int', 'INTs thrown')}${row('fum', 'Fumbles lost')}${row('sacks', 'Sacks')}${row('pen', 'Penalties')}${(G.stats.A.fakes || G.stats.B.fakes) ? row('fakes', 'Fakes called') + row('fakesOK', 'Fakes converted') : ''}</table>
       <div class="choices">${this.role === 'host' ? '<button class="btn gold" data-m="again">REMATCH</button>' : ''}<button class="btn ghost" data-m="leave">Leave</button></div></div>`, (m) => { UI.closeModal(); if (m === 'again') this.rematch(); else this.leave(); });
   },
-  rematch() { if (this.role !== 'host') return; UI.closeModal(); this.inGame = false; stopIdle(this); UI.show('app'); this.pickShown = false; this.picks = {}; this.myPick = null; this.S = null; this.send({ t: 'welcome', level: this.level, qlen: this.qlen }); this.teamPick(); },
+  rematch() { if (this.role !== 'host') return; UI.closeModal(); this.inGame = false; stopIdle(this); UI.show('app'); this.pickShown = false; this.picks = {}; this.myPick = null; this.S = null; this.ended = false; if (!this.cpu) this.send({ t: 'welcome', level: this.level, qlen: this.qlen }); this.teamPick(); },
 };
 function stopIdle(M) { if (M._idle) cancelAnimationFrame(M._idle); M._idle = 0; }
+
+// ---------------------------------------------------------------------- CPU coach (1 v CPU)
+// Calls plays like a sensible coordinator: down & distance, field position, score and clock. It never peeks at
+// your call. Its players run on the engine's normal AI.
+const CPUC = {
+  poke(MP) {
+    clearTimeout(this._t); const G = MP.G; if (!G || MP.live || MP.ended || G.phase === 'over') return;
+    const need = MP.needs(MP.cpu); if (need === 'wait' || MP.choices[MP.cpu]) return;
+    this._t = setTimeout(() => { if (MP.G !== G || MP.live || MP.ended) return; const c = this.call(MP, need); if (c) MP.choice(MP.cpu, c); }, 650 + Math.random() * 900);
+  },
+  call(MP, need) {
+    const G = MP.G, me = MP.cpu, you = MP.other(me), diff = G.score[me] - G.score[you], late = G.q >= 4 && G.clock <= 240, endHalf = G.q === 2 && G.clock <= 60;
+    if (need === 'ko') return { k: 'ko', onside: late && diff < 0 && diff >= -16 && G.clock <= 150 ? 1 : 0 };
+    if (need === 'ret') return { k: 'ret', ret: U.pick(RET_CALLS).id };
+    if (need === 'pat') return G.q >= 4 && [-2, -5, -10, -9, 1].includes(diff) ? { k: 'two' } : { k: 'xp' };
+    if (need === 'def') return this.def(MP);
+    if (need === 'off' || need === 'off2') return this.off(MP, need === 'off2', diff, late, endHalf);
+    return null;
+  },
+  off(MP, two, diff, late, endHalf) {
+    const G = MP.G, toGoal = 100 - G.ballOn, fgYds = toGoal + 17, hurry = (late && diff < 0) || endHalf ? 1 : 0;
+    if (!two && G.down === 4) {
+      const must = late && diff < 0 && (diff < -3 || fgYds > 52);
+      if (!must) {
+        if (fgYds <= 52 && !(late && diff < -3)) return { k: 'fg', hurry };
+        if (!(G.toGo <= 2 && G.ballOn >= 45) && !(G.toGo === 1 && G.ballOn >= 35)) return { k: 'punt', hurry };
+      }
+    }
+    if (!two && endHalf && fgYds <= 50 && G.clock <= 8) return { k: 'fg', hurry: 1 };
+    const LG = MP.lockG(MP.cpu), ok = (p) => !p.hail && p.st !== 'punt' && !p.fake && !(LG && PLAYLOCK.reason(LG, p));
+    let cats;
+    if (two || toGoal <= 5) cats = ['goal', 'run', 'pass', 'pa'];
+    else if (hurry) cats = ['pass', 'pass', 'screen'];
+    else if (G.toGo >= 8) cats = ['pass', 'pass', 'pass', 'pa', 'screen', 'run'];
+    else if (G.toGo <= 3) cats = ['run', 'run', 'run', 'pa', 'pass', 'rpo'];
+    else cats = ['run', 'pass', 'pass', 'pa', 'rpo', 'run'];
+    if (late && diff < -8 && G.clock < 30 && toGoal > 45 && PLAYLOCK.hailOK && PLAYLOCK.hailOK(G)) { const h = PLAYS.find((p) => p.hail); if (h) return { k: 'play', id: h.id, flip: 0, hurry: 1 }; }
+    if (Math.random() < 0.025 && !two) cats.push('trick');
+    for (let i = 0; i < 6; i++) { const cat = U.pick(cats), list = PLAYS.filter((p) => (cat === 'pa' ? p.cat === 'pa' : p.cat === cat) && ok(p)); if (list.length) return { k: 'play', id: U.pick(list).id, flip: Math.random() < 0.5 ? 1 : 0, hurry }; }
+    const any = PLAYS.filter(ok); return { k: 'play', id: (U.pick(any) || PLAYS[0]).id, flip: 0, hurry };
+  },
+  def(MP) {
+    const G = MP.G, toGoal = 100 - G.ballOn, late = G.q >= 4 && G.clock <= 120 && G.score[MP.cpu] > G.score[MP.other(MP.cpu)];
+    let form = 'NICKEL', cats = ['zone', 'zone', 'man', 'match', 'blitz'];
+    if (toGoal <= 4 || G.toGo <= 1) { form = 'GL'; cats = ['goal', 'goal', 'blitz']; }
+    else if (G.toGo <= 3) { form = U.pick(['43', '34']); cats = ['man', 'blitz', 'blitz', 'zone']; }
+    else if (G.toGo >= 10) { form = U.pick(['NICKEL', 'DIME']); cats = ['zone', 'zone', 'match', 'man', 'blitz']; }
+    if (late) { form = 'PREV'; cats = ['prevent', 'zone']; }
+    for (let i = 0; i < 6; i++) { const cat = U.pick(cats), list = DEF_CALLS.filter((d) => d.cat === cat); if (list.length) return { k: 'def', id: U.pick(list).id, slot: 'LB2', pr: 'PRM', form: DEF_FORMS[form] ? form : 'NICKEL', adj: {} }; }
+    return { k: 'def', id: 'C3', slot: 'LB2', pr: 'PRM', form: 'NICKEL', adj: {} };
+  },
+};

@@ -38,6 +38,15 @@ const STAFF = {
     let ret = 0; for (const s in H) { const it = this.list(C).find((x) => x.id === H[s]); if (it && it.retainer) ret += it.retainer / (C.level === 'nfl' ? 18 : 13); }
     if (ret) { k.cash = (k.cash || 0) - ret; k.staffPaid = (k.staffPaid || 0) + ret; }
   },
+  // what Your Team costs per week, itemized (retainers + fees on the money they touch) — shown in WEEKLY OUT
+  weekly(C, inc) {
+    const H = this.hired(C), nfl = C.level === 'nfl', items = [];
+    for (const s in H) { const it = this.list(C).find((x) => x.id === H[s]); if (!it) continue;
+      if (it.retainer) items.push({ name: it.name, amt: it.retainer / (nfl ? 18 : 13) });
+      if (it.fee) { const base = it.id === 'marketing' ? (C.pro && C.pro.endorse ? C.pro.endorse / 18 : 0) : it.slot === 'agent' ? (nfl ? (inc.salary || 0) : (inc.nil || 0) * (1 + (it.fx.nil || 0))) : 0; if (base) items.push({ name: it.name + ' (' + Math.round(it.fee * 100) + '%)', amt: base * it.fee }); }
+    }
+    return { items, total: items.reduce((a, x) => a + x.amt, 0) };
+  },
   season(C) { // advisor returns at season end
     const k = C.level === 'nfl' ? C.pro : C.col, r = this.fx(C, 'invest'); if (k && r && k.cash > 0) { const g = k.cash * r * U.rand(0.4, 1.6); k.cash += g; CAREER.news(`<b>Financial advisor:</b> your portfolio returned ${this.money(C, g)} this season.`); }
   },

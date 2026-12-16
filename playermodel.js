@@ -49,6 +49,7 @@ const PM = {
       });
       const bg = this.parts.body.geo; this.masks = bg.attributes.color ? bg.attributes.color : null; if (this.masks) bg.deleteAttribute('color');
       const bad = this.validate(meta); if (bad.length) throw new Error('player model failed validation: ' + bad.slice(0, 3).join('; '));
+      for (const P of [this.parts.helmet, this.parts1.helmet]) if (P) this.shapeHelmet(P.geo);
       this.meta = meta; this.ready = true; if (typeof P3D !== 'undefined') P3D.notice(null);
     })().catch((e) => { console.error('player model unavailable', e); this.failed = true; this.failReason = String(e && e.message || e); this.loading = null; if (typeof P3D !== 'undefined') P3D.notice('The 3D player models could not be loaded (' + this.failReason + ').'); });
     return this.loading;
@@ -135,11 +136,126 @@ const PM = {
     return this.mat(key, () => this.canvasTex(512, 256, (g, W, H) => { g.fillStyle = uni.pants; g.fillRect(0, 0, W, H);
       if (uni.pstripe) { g.fillStyle = uni.pstripe; for (const u of [0.375, 0.625]) g.fillRect(u * W - 7, 0, 14, H); } }));
   },
+  // the shell is painted in true colours (material colour stays white): base, centre stripes, a side mark on each
+  // ear (team monogram badge, or numbers where the team wears them), rubber front/rear bumpers. UV layout of the
+  // Blender shell: u runs ear to ear across the crown, v runs front (top of the map) to back.
+  helmetKey(uni) { return [uni.helmet, uni.stripe || '', (uni.stripes || []).join(','), uni.abbr || '', uni.numHelmet ? 1 : 0, uni.hnum || ''].join('|'); },
   helmetTex(uni) {
-    const key = 'ht|' + uni.helmet + '|' + (uni.stripe || '');
-    return this.mat(key, () => this.canvasTex(512, 256, (g, W, H) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+    const key = 'ht|' + this.helmetKey(uni);
+    return this.mat(key, () => this.canvasTex(1024, 1024, (g, W, H) => {
+      g.fillStyle = uni.helmet || '#888'; g.fillRect(0, 0, W, H);
       const st = uni.stripes && uni.stripes.length ? uni.stripes : uni.stripe ? [uni.stripe] : [];
-      st.forEach((s, i) => { g.fillStyle = s; g.fillRect(W / 2 - st.length * 9 + i * 18, 0, 16, H); }); }));
+      st.forEach((s, i) => { g.fillStyle = s; g.fillRect(W / 2 - st.length * 15 + i * 30, 0, 28, H); });
+      const c2 = uni.stripe && uni.stripe.toLowerCase() !== String(uni.helmet).toLowerCase() ? uni.stripe : uni.num || '#ffffff';
+      const ink = (a) => { const c = String(a || '#000').replace('#', ''); const n = parseInt(c.length === 3 ? c.replace(/./g, '$&$&') : c, 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000; };
+      const mark = (u, rot) => {
+        g.save(); g.translate(u * W, 0.58 * H); g.rotate(rot);
+        if (uni.numHelmet && uni.hnum != null) {   // number-side helmets (e.g. Alabama)
+          g.font = '900 150px Oswald, Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 12; g.strokeStyle = c2 === '#ffffff' ? '#111' : '#fff'; g.strokeText(String(uni.hnum), 0, 0); g.fillStyle = c2; g.fillText(String(uni.hnum), 0, 0);
+        } else if (uni.abbr) {
+          const sh = typeof BRANDING !== 'undefined' && BRANDING.SHAPES ? Object.values(BRANDING.SHAPES)[BRANDING.hash(uni.abbr) % 5] : null;
+          if (sh && typeof Path2D !== 'undefined') { g.save(); g.scale(2.0, 2.0); g.translate(-50, -50); const P2 = new Path2D(sh); g.fillStyle = c2; g.fill(P2); g.lineWidth = 5; g.strokeStyle = ink(c2) > 140 ? 'rgba(0,0,0,.55)' : 'rgba(255,255,255,.85)'; g.stroke(P2); g.restore(); }
+          const t = String(uni.abbr).replace(/_N$/, '').slice(0, 4), fs = t.length > 3 ? 64 : t.length > 2 ? 84 : 104;
+          g.font = `900 ${fs}px Oswald, Impact, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = ink(c2) > 140 ? (ink(uni.helmet) < 140 ? uni.helmet : '#111') : '#ffffff'; g.fillText(t, 0, 4);
+        }
+        g.restore();
+      };
+      void mark;   // side marks are projected onto the shell by helmetMat (UV-independent, sits over the ear like the real thing)
+      g.fillStyle = '#1b1b1d'; const rr = (x, y, w, h) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, h / 2); else g.rect(x, y, w, h); g.fill(); };
+      rr(W * 0.44, H * 0.205, W * 0.12, H * 0.022);   // front bumper (above the mask)
+      rr(W * 0.43, H * 0.885, W * 0.14, H * 0.03);    // rear bumper
+    }));
+  },
+  // modern speed-shell silhouette sculpted from the template shell (bind pose: +x front, z up): a longer oval,
+  // a raised front flap over the brow, a centre rib down the crown, and the flared rear shelf. Done once at load.
+  shapeHelmet(geo) {
+    if (!geo || geo.userData.shaped) return; geo.userData.shaped = true;
+    const a = geo.attributes.position, c = [0.035, 0, 1.80], sm = (e0, e1, v) => { const t = U.clamp((v - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); }, gs = (v, m, w) => Math.exp(-(((v - m) / w) ** 2));
+    for (let i = 0; i < a.count; i++) {
+      let x = a.getX(i); const y = a.getY(i), z = a.getZ(i);
+      x = c[0] + (x - c[0]) * 1.05;
+      const dx = x - c[0], dz = z - c[2], r = Math.hypot(dx, y, dz) || 1;
+      const flap = sm(0.10, 0.15, x) * gs(z, 1.865, 0.03) * gs(y, 0, 0.05);           // front flap / bumper
+      const rib = gs(y, 0, 0.016) * sm(1.83, 1.88, z) * (1 - 0.6 * sm(0.12, 0.16, x)); // raised centre rib
+      const shelf = sm(-0.04, -0.08, x) * gs(z, 1.755, 0.03);                          // rear shelf
+      const panel = gs(Math.abs(y), 0.05, 0.012) * sm(1.84, 1.89, z) * 0.5;            // seams of the top vent panels
+      x += 0.011 * flap - 0.009 * shelf; const k = (0.0038 * rib - 0.0016 * panel) / r;
+      a.setXYZ(i, x + dx * k, y + y * k, z + dz * k + 0.004 * flap);
+    }
+    a.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere();
+  },
+  // shell side mark, transparent canvas: team monogram (or number) in the secondary colour with a white inline
+  // and dark keyline: an original mark in the team's colours, never a copied logo
+  decalTex(uni) {
+    const key = 'hd|' + this.helmetKey(uni);
+    return this.mat(key, () => this.canvasTex(512, 512, (g, W, H) => {
+      g.clearRect(0, 0, W, H);
+      const hel = uni.helmet || '#333';
+      const lum = (a) => { const c = String(a || '#000').replace('#', ''); const n = parseInt(c.length === 3 ? c.replace(/./g, '$&$&') : c, 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000; };
+      const ab = String(uni.abbr || '').replace(/_N$/, ''), h = typeof BRANDING !== 'undefined' ? BRANDING.hash(ab) : 0;
+      const txt = uni.numHelmet && uni.hnum != null ? String(uni.hnum) : ab.length <= 2 ? ab : ab[0];
+      if (!txt) return;
+      const serif = !uni.numHelmet && h % 3 === 0, fs = txt.length > 1 ? 300 : 420;
+      g.font = serif ? `bold ${fs}px Georgia, 'Times New Roman', serif` : `900 ${h % 2 ? 'italic ' : ''}${fs}px Oswald, Impact, sans-serif`;
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+      // the mark's colour: the team's accent (a coloured stripe or trim that isn't the shell, white or silver), white otherwise
+      const neutral = (c) => { const s = String(c || '').toLowerCase(); if (!s || s === String(hel).toLowerCase()) return true; const n = parseInt(s.replace('#', '').replace(/^(.)(.)(.)$/, '$1$1$2$2$3$3'), 16), r = n >> 16, gg = (n >> 8) & 255, b = n & 255; return Math.max(r, gg, b) - Math.min(r, gg, b) < 28; };
+      const cand = [...(uni.stripes || []), uni.stripe, uni.trim, uni.num, uni.jersey, uni.pants].filter((c) => c && !neutral(c) && Math.abs(lum(c) - lum(hel)) > 30);
+      const fill = uni.numHelmet ? (lum(hel) > 160 ? '#111' : '#ffffff') : cand[0] || (lum(hel) > 160 ? '#111' : '#ffffff');
+      const inl = lum(fill) > 200 ? (lum(hel) > 140 ? '#111' : hel) : lum(hel) > 200 ? '#111' : '#ffffff';
+      const X = W / 2, Y = H / 2 + 10;
+      g.lineWidth = 58; g.strokeStyle = 'rgba(0,0,0,.4)'; g.strokeText(txt, X, Y);   // keyline
+      g.lineWidth = 36; g.strokeStyle = inl; g.strokeText(txt, X, Y);                // inline (white on dark shells)
+      g.lineWidth = 12; g.strokeStyle = fill; g.strokeText(txt, X, Y); g.fillStyle = fill; g.fillText(txt, X, Y);   // fat letter
+    }));
+  },
+  helmetMat(uH, lvl) {
+    return this.mat('helm|' + this.helmetKey(uH) + '|' + lvl, () => {
+      const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: this.helmetTex(uH), roughness: uH.metal ? 0.22 : lvl === 'nfl' ? 0.2 : 0.3, metalness: uH.metal ? 0.6 : 0.05, clearcoat: 1, clearcoatRoughness: lvl === 'nfl' ? 0.03 : 0.08, sheen: 0.15, sheenColor: new THREE.Color('#ffffff') });
+      const dec = this.decalTex(uH);
+      m.onBeforeCompile = (sh) => {
+        sh.uniforms.uDec = { value: dec };
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHB;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHB = position;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uDec; varying vec3 vHB;')
+          .replace('#include <map_fragment>', `#include <map_fragment>
+{ float sy = abs(vHB.y); if (sy > 0.072) { vec2 q = vec2((vHB.x - 0.048) * (vHB.y > 0.0 ? 1.0 : -1.0), vHB.z - 1.832) / 0.118 + 0.5;
+  if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) { vec4 d = texture2D(uDec, vec2(q.x, 1.0 - q.y)); diffuseColor.rgb = mix(diffuseColor.rgb, d.rgb, d.a * smoothstep(0.072, 0.085, sy)); } } }`);
+      };
+      m.customProgramCacheKey = () => 'helmdec1';
+      return m;
+    });
+  },
+  // muscle definition on the skin: a height field over the bind pose (deltoid cap, biceps/triceps with the groove
+  // between them, forearm mass and a vein, traps), turned into shading with screen-space bump mapping, so it
+  // follows the skinned arm in any pose. amt scales with the player's build.
+  musclize(m, amt) {
+    m.extensions = Object.assign(m.extensions || {}, { derivatives: true });
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uMus = { value: amt };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBind;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBind = transformed;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+uniform float uMus; varying vec3 vBind;
+float segD(vec3 p, vec3 a, vec3 b, out float s, out vec3 rd) { vec3 ab = b - a; s = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0); vec3 c = a + ab * s; rd = normalize(p - c + 1e-5); return length(p - c); }
+float g1(float x, float c, float w) { float d = (x - c) / w; return exp(-d * d); }
+float musH(vec3 q) {
+  vec3 p = vec3(q.x, abs(q.y), q.z); float h = 0.0, s; vec3 rd;
+  vec3 S = vec3(0.008, 0.20, 1.434), E = vec3(0.06, 0.44, 1.30), Wr = vec3(0.237, 0.589, 1.154);
+  float d = segD(p, S, E, s, rd); vec3 ax = normalize(E - S), fw = normalize(vec3(1.0, 0.0, 0.0) - ax * ax.x), ou = normalize(cross(ax, fw));
+  float f = dot(rd, fw), o = dot(rd, ou), on = 1.0 - smoothstep(0.075, 0.105, d);
+  h += on * (g1(s, 0.58, 0.2) * smoothstep(-0.3, 0.8, f) + 0.8 * g1(s, 0.42, 0.24) * smoothstep(-0.3, 0.8, -f) + 1.1 * g1(s, 0.06, 0.13) * (0.55 + 0.45 * abs(o)) - 0.55 * g1(f, 0.0, 0.16) * g1(s, 0.55, 0.22) - 0.4 * g1(s, 0.2, 0.05) * (0.5 + 0.5 * abs(o)));
+  d = segD(p, E, Wr, s, rd); ax = normalize(Wr - E); fw = normalize(vec3(0.0, 0.0, 1.0) - ax * ax.z); ou = normalize(cross(ax, fw));
+  f = dot(rd, fw); o = dot(rd, ou); on = 1.0 - smoothstep(0.06, 0.09, d);
+  h += on * (0.9 * g1(s, 0.24, 0.2) * (0.6 + 0.4 * smoothstep(-0.5, 0.8, o)) - 0.25 * g1(s, 0.78, 0.18) + 0.2 * g1(o, 0.35 + 0.25 * s, 0.09) * smoothstep(0.15, 0.4, s) * (1.0 - smoothstep(0.75, 0.95, s)));
+  vec3 t = (p - vec3(-0.035, 0.11, 1.475)) / vec3(0.05, 0.075, 0.035); h += 0.8 * exp(-dot(t, t));
+  return h;
+}`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{ float Hm = musH(vBind) * 0.009 * uMus; vec3 dSx = dFdx(-vViewPosition), dSy = dFdy(-vViewPosition); vec2 dH = vec2(dFdx(Hm), dFdy(Hm));
+  vec3 R1 = cross(dSy, normal), R2 = cross(normal, dSx); float fD = dot(dSx, R1) * faceDirection; vec3 vG = sign(fD) * (dH.x * R1 + dH.y * R2);
+  if (abs(fD) > 1e-12) normal = normalize(abs(fD) * normal - vG); }`);
+    };
+    m.customProgramCacheKey = () => 'mus1';
+    return m;
   },
   fabric(key, color, map) { return this.mat('fab|' + key + '|' + color + '|' + (map ? map.uuid : ''), () => new THREE.MeshPhysicalMaterial({ color: map ? 0xffffff : this.col(color), map: map || null, roughness: 0.74, sheen: 0.35, sheenRoughness: 0.65, sheenColor: this.col(color).lerp(new THREE.Color('#ffffff'), 0.25), normalMap: this.knit(), normalScale: new THREE.Vector2(0.25, 0.25) })); },
   plain(key, color, rough, metal, extra) { return this.mat('pl|' + key + '|' + color + '|' + rough + '|' + metal, () => Object.assign(new THREE.MeshPhysicalMaterial({ color: this.col(color), roughness: rough, metalness: metal || 0 }), extra || {})); },
@@ -182,7 +298,8 @@ const PM = {
       if (geo.morphAttributes.position) { m.morphTargetInfluences = new Array(geo.morphAttributes.position.length).fill(0); for (const k in P.dict) m.morphTargetInfluences[P.dict[k]] = w[k] || 0; }
       lift.add(m); m.bind(skel); parts[name] = m; return m;
     };
-    const skinM = this.mat('skin|' + A.skin + '|' + A.hairC + '|' + (A.beard || 0) + '|' + seed, () => new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.52, sheen: 0.22, sheenRoughness: 0.5, sheenColor: this.col(A.skin).lerp(new THREE.Color('#ff7a5c'), 0.5), clearcoat: 0.06, clearcoatRoughness: 0.5 }));
+    const musAmt = U.clamp(0.6 + (w.power || 0) * 0.55 + (w.lean || 0) * 0.35 - (w.lineman || 0) * 0.3 + (p.isUser ? 0.15 : 0), 0.3, 1.4);
+    const skinM = this.mat('skin|' + A.skin + '|' + A.hairC + '|' + (A.beard || 0) + '|' + seed, () => this.musclize(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, sheen: 0.22, sheenRoughness: 0.5, sheenColor: this.col(A.skin).lerp(new THREE.Color('#ff7a5c'), 0.5), clearcoat: 0.08, clearcoatRoughness: 0.45 }), musAmt));
     add('body', skinM);
     add('eyes', this.mat('eyes', () => new THREE.MeshPhysicalMaterial({ map: this.eyeTex, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05 })));
     const jm = this.mat('jm|' + [uni.jersey, uni.num, uni.stripe, p.num, p.name || '', lvl].join('|'), () => new THREE.MeshPhysicalMaterial({ map: this.jerseyTex(uni, p.num, p.name, lvl), roughness: 0.7, sheen: 0.35, sheenRoughness: 0.6, sheenColor: this.col(uni.jersey).lerp(new THREE.Color('#ffffff'), 0.2), normalMap: this.knit(), normalScale: new THREE.Vector2(0.22, 0.22), side: THREE.DoubleSide }));
@@ -193,9 +310,10 @@ const PM = {
     add('cleats', this.plain('cleat', A.cleat || '#111', 0.4, 0.02, { clearcoat: 0.4 }));
     add('gloves', this.plain('glove', A.gloves === 0 ? '#f2f2f2' : A.gloves === 1 ? '#161616' : uni.jersey, 0.58, 0));
     if (A.sleeve) add('armsleeves', this.fabric('sleeve', A.sleeve === 1 ? '#141414' : A.sleeve === 2 ? '#f0f0f0' : uni.jersey));
-    add('helmet', this.mat('helm|' + uni.helmet + '|' + (uni.stripe || ''), () => new THREE.MeshPhysicalMaterial({ color: this.col(uni.helmet), map: this.helmetTex(uni), roughness: 0.28, metalness: uni.metal ? 0.55 : 0.08, clearcoat: 1, clearcoatRoughness: 0.08 })));
+    const uH = uni.numHelmet ? Object.assign({}, uni, { hnum: p.num }) : uni;
+    add('helmet', this.helmetMat(uH, lvl));
     const ms = this.MASK[role] != null ? this.MASK[role] : 1;
-    add('mask' + ms, this.plain('mask', uni.mask || '#a7adb3', 0.32, 0.55));
+    add('mask' + ms, this.plain('mask', uni.mask || '#a7adb3', 0.38, 0.2, { clearcoat: 0.45, clearcoatRoughness: 0.25 }));   // powder-coated steel
     add('chincup', this.plain('cup', '#f4f4f4', 0.3, 0));
     add('straps', this.plain('strap', '#e8e8e8', 0.6, 0));
     if (A.visor) add('visor', this.mat('visor|' + A.visorC, () => new THREE.MeshPhysicalMaterial({ color: this.col(/255,170/.test(A.visorC) ? '#ff9a28' : /120,200/.test(A.visorC) ? '#7cc4ff' : '#1a1a1a'), transparent: true, opacity: 0.55, roughness: 0.05, metalness: 0.4, clearcoat: 1, side: THREE.DoubleSide, depthWrite: false })));
@@ -224,7 +342,8 @@ const PM = {
     add('cleats', this.plain('cleat', A.cleat || '#111', 0.4, 0.02, { clearcoat: 0.4 }));
     add('gloves', this.plain('glove', A.gloves === 0 ? '#f2f2f2' : A.gloves === 1 ? '#161616' : uni.jersey, 0.58, 0));
     if (A.sleeve) add('armsleeves', this.fabric('sleeve', A.sleeve === 1 ? '#141414' : A.sleeve === 2 ? '#f0f0f0' : uni.jersey));
-    add('helmet', this.mat('helm|' + uni.helmet + '|' + (uni.stripe || ''), () => new THREE.MeshPhysicalMaterial({ color: this.col(uni.helmet), map: this.helmetTex(uni), roughness: 0.28, metalness: uni.metal ? 0.55 : 0.08, clearcoat: 1, clearcoatRoughness: 0.08 })));
+    const uH = uni.numHelmet ? Object.assign({}, uni, { hnum: p.num }) : uni;
+    add('helmet', this.helmetMat(uH, lvl));
     add('mask', this.plain('mask', uni.mask || '#a7adb3', 0.32, 0.55));
     return { root, bones, skel, J, parts, w, lod: 1, detail: [] };
   },

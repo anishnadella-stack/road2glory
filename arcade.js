@@ -19,12 +19,17 @@ const ARCADE = {
   // ---------------- runner ----------------
   run(def, color, done) {
     const el = document.getElementById('modal');
+    // your 3D player performs the drill on the field (indoor facility); the meter becomes a compact panel
+    const d3 = typeof DRILL3D !== 'undefined' && DRILL3D.ok(def) && (() => { try { return DRILL3D.start(def); } catch (e) { console.warn('drill3d', e); return false; } })();
+    if (d3) { def = Object.assign({}, def); def._3d = true; }
+    const tok = d3 ? DRILL3D.tok : 0, done0 = done; done = (r) => { if (d3 && DRILL3D.tok === tok && DRILL3D.S) DRILL3D.end(); done0(r); };   // a stale run never tears down a newer stage
     el.innerHTML = `<div class="mbox arcade"><div class="arc-head"><div><div class="kicker">${U.esc(def.kicker || 'DRILL')}</div><h2>${U.esc(def.title)}</h2></div><div class="arc-score" id="arcScore"></div></div>
-      <p class="dim">${U.esc(def.sub)}</p>${def.anim ? '<canvas id="arcAnim" width="720" height="230"></canvas>' : ''}<canvas id="arcCv" width="720" height="${def.anim ? 260 : 300}"></canvas><div class="arc-foot" id="arcFoot">Get ready…</div></div>`;
+      <p class="dim">${U.esc(def.sub)}</p>${def.anim && !d3 ? '<canvas id="arcAnim" width="720" height="230"></canvas>' : ''}<canvas id="arcCv" width="720" height="${def.anim ? 260 : 300}"></canvas><div class="arc-foot" id="arcFoot">Get ready…</div></div>`;
     el.classList.remove('hidden'); el.onclick = null;
     const cv = el.querySelector('#arcCv'), g = cv.getContext('2d'), foot = el.querySelector('#arcFoot'), sc = el.querySelector('#arcScore');
     const st = { t: -2.2, keys: [], over: false, pts: 0, max: 0, log: [], prog: 0, rate: 0, reps: 0, hitT: -9, hitQ: 0, hitOK: true, dir: null };
-    const ac = def.anim ? el.querySelector('#arcAnim').getContext('2d') : null;
+    const ac = def.anim && !d3 ? el.querySelector('#arcAnim').getContext('2d') : null;
+    if (d3) el.querySelector('.mbox').classList.add('arc3d');
     const onKey = (e) => { if (st.over) return; if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (!e.repeat) st.keys.push(e.code); };
     addEventListener('keydown', onKey);
     const T = this['t_' + def.type](def, st);
@@ -38,6 +43,7 @@ const ARCADE = {
       else T.step(dt, g, foot);
       sc.textContent = T.hud ? T.hud() : '';
       if (ac) ARCADE.scene(def.anim, ac, st, color || '#4f2683', def);
+      if (d3) { try { DRILL3D.step(st, dt); } catch (e) { console.warn('drill3d step', e); } }
       st.keys.length = 0;
       if (st.over) {
         removeEventListener('keydown', onKey); cancelAnimationFrame(raf);
@@ -385,7 +391,9 @@ const ARCADE = {
   practice(C, done, why) {
     const P = C.player, def = Object.assign({ kicker: (why || 'EXTRA REPS') + ' · ' + POSITIONS[P.pos].name.toUpperCase() }, this.REPS[P.pos]);
     const col = C.level === 'nfl' && C.pro ? NFL_BY[C.pro.team].c1 : C.level === 'college' ? COLLEGE_BY[C.col.abbr].c1 : CBC.c1;
-    this.run(def, col, ({ score }) => {
+    // college and the NFL: real reps on the field (live practice period), scored like the drill
+    const runner = typeof PRACTICE !== 'undefined' && PRACTICE.ok(C) ? (cb) => PRACTICE.run(C, (r) => { UI.show('app'); cb({ score: Math.round(100 * r.me / Math.max(1, r.n * 0.75)) }); }, { n: 4, kicker: (why || 'EXTRA REPS').toUpperCase() }) : (cb) => this.run(def, col, cb);
+    runner(({ score }) => { score = Math.min(100, score);
       const keys = POSITIONS[P.pos].key, k = keys[U.randi(0, Math.min(4, keys.length - 1))];
       const sp = Math.floor(score / 34), trust = score >= 75 ? 3 : score >= 50 ? 1 : -1;
       P.sp += sp; C.life.coachTrust = U.clamp(C.life.coachTrust + trust, 0, 100); C.life.energy = U.clamp(C.life.energy - 4, 15, 100);

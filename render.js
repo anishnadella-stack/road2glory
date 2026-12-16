@@ -145,6 +145,37 @@ const RN = {
     if (tgt && Math.hypot(du.x - tgt.x, du.y - tgt.y) < 2.6) return 'DEFEND PASS';
     return dMe < 5 ? 'BALL INCOMING' : null;
   },
+  // ---- indoor practice dome: steel roof trusses and light banks overhead, padded walls with team banners ----
+  domeSky(M) {
+    const g = this.g, W = this.W, c = this.cam, hz = c.hz;
+    const gr = g.createLinearGradient(0, 0, 0, hz + 20); gr.addColorStop(0, '#0b0f16'); gr.addColorStop(0.6, '#1b222d'); gr.addColorStop(1, '#2b3340');
+    g.fillStyle = gr; g.fillRect(0, 0, W, hz + 20);
+    // trusses: beams across the roof receding toward the far wall (projected from the field so they move with the camera)
+    g.strokeStyle = 'rgba(150,160,175,0.28)'; g.lineWidth = 2;
+    const zR = 24, far = c.dir > 0 ? 125 : -25;
+    for (let x = -20; x <= 120; x += 10) { const a = this.proj(x, -PHY.HALFW - 14, zR), b = this.proj(x, PHY.HALFW + 14, zR); if (a && b) { g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); } }
+    for (const y of [-PHY.HALFW - 14, -12, 0, 12, PHY.HALFW + 14]) { const a = this.proj(c.x + c.dir * 1, y, zR), b = this.proj(far, y, zR); if (a && b) { g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); } }
+    // light banks
+    for (let x = -10; x <= 110; x += 20) for (const y of [-16, 0, 16]) { const p = this.proj(x, y, zR - 0.6); if (!p || p.y < 0 || p.y > hz + 10) continue; const w = Math.max(3, p.s * 3.2), h = Math.max(1.5, p.s * 0.7);
+      const gl = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, w * 1.6); gl.addColorStop(0, 'rgba(255,250,235,0.35)'); gl.addColorStop(1, 'rgba(255,250,235,0)'); g.fillStyle = gl; g.fillRect(p.x - w * 1.6, p.y - w * 1.6, w * 3.2, w * 3.2);
+      g.fillStyle = '#fffbe8'; g.fillRect(p.x - w / 2, p.y - h / 2, w, h); }
+  },
+  domeWalls(M) {
+    const HW = PHY.HALFW, yw = HW + 10.5, z1 = 14, c = this.cam, tc = (M && M.homeCol) || '#4f2683', tc2 = (M && M.homeCol2) || '#ffd23f';
+    const P = (x, y, z) => this.proj(x, y, z), x0 = this.clipX(-25), x1 = this.clipX(125);
+    for (const s of [-1, 1]) {   // side walls: pad band, wall, a team-color stripe
+      const y = s * yw;
+      this.quad([P(x0, y, 0), P(x1, y, 0), P(x1, y, z1), P(x0, y, z1)], '#3a414e');
+      this.quad([P(x0, y, 0), P(x1, y, 0), P(x1, y, 2.2), P(x0, y, 2.2)], tc);
+      this.quad([P(x0, y, 2.2), P(x1, y, 2.2), P(x1, y, 2.6), P(x0, y, 2.6)], tc2);
+      for (let x = 0; x <= 100; x += 25) { const a = this.clipX(x + 3), b = this.clipX(x + 12); if (Math.abs(b - a) < 1) continue; this.quad([P(a, y, 6), P(b, y, 6), P(b, y, 10.5), P(a, y, 10.5)], x % 50 ? tc2 : tc); }
+    }
+    const xe = c.dir > 0 ? 125 : -25;   // the far end wall the camera looks at, with a big team banner
+    this.quad([P(xe, -yw, 0), P(xe, yw, 0), P(xe, yw, z1), P(xe, -yw, z1)], '#333a46');
+    this.quad([P(xe, -yw, 0), P(xe, yw, 0), P(xe, yw, 2.2), P(xe, -yw, 2.2)], tc);
+    const a = P(xe, -14, 5), b = P(xe, 14, 11.5);
+    if (a && b) { const g = this.g; g.fillStyle = tc; g.fillRect(Math.min(a.x, b.x), b.y, Math.abs(b.x - a.x), a.y - b.y); g.fillStyle = tc2; g.font = `900 ${Math.max(10, (a.y - b.y) * 0.5)}px Oswald, Impact`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText((M && M.homeAbbr) || 'PRACTICE', (a.x + b.x) / 2, (a.y + b.y) / 2); }
+  },
   quad(pts, fill) {
     const g = this.g; g.beginPath();
     let ok = false;
@@ -185,6 +216,9 @@ const RN = {
     this.shake = PU && PU.vsUser && RN.meOf(S) && RN.meOf(S).slot === 'QB' && PU.v > 0.25 ? (PU.v - 0.25) / 0.75 : 0;
     if (this._g0) { this.g = this._g0; this._g0 = null; }
     let g = this.g; const W = this.W, H = this.H, c = this.cam;
+    const indoor = M && M.venue && M.venue.indoor;
+    if (indoor) this.domeSky(M);
+    else {
     // sky / stadium
 WEATHER.sky(g, W, H, c.hz, M && M.weather);
     // stands band
@@ -192,9 +226,10 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     for (let i = 0; i < 90; i++) { g.fillStyle = (i * 37) % 5 === 0 ? (M ? M.homeCol : '#4f2683') : '#2a3247'; g.fillRect((i * 97) % W, c.hz - 2 + ((i * 13) % 20), 3, 3); }
     // lights
     g.fillStyle = 'rgba(255,255,230,0.08)'; g.beginPath(); g.ellipse(W * 0.2, c.hz - 10, 180, 40, 0, 0, Math.PI * 2); g.ellipse(W * 0.8, c.hz - 10, 180, 40, 0, 0, Math.PI * 2); g.fill();
-    // surrounding turf/track
-    this.rect3(-25, 125, -PHY.HALFW - 10.5, PHY.HALFW + 10.5, '#234a2a');
-    this.rect3(-25, 125, -PHY.HALFW - 10.5, -PHY.HALFW - 6, '#6b3b2a'); this.rect3(-25, 125, PHY.HALFW + 6, PHY.HALFW + 10.5, '#6b3b2a'); // track
+    }
+    // surrounding turf/track (indoors: turf wall to wall)
+    this.rect3(-25, 125, -PHY.HALFW - 10.5, PHY.HALFW + 10.5, indoor ? '#2a6a31' : '#234a2a');
+    if (!indoor) { this.rect3(-25, 125, -PHY.HALFW - 10.5, -PHY.HALFW - 6, '#6b3b2a'); this.rect3(-25, 125, PHY.HALFW + 6, PHY.HALFW + 10.5, '#6b3b2a'); } // track
     // field stripes
     for (let x = 0; x < 100; x += 5) this.rect3(x, x + 5, -PHY.HALFW, PHY.HALFW, (x / 5) % 2 ? '#2f7a37' : '#2a7032');
     const ez1 = M ? M.ezCol[0] : '#4f2683', ez2 = M ? M.ezCol[1] : '#4f2683';
@@ -252,10 +287,10 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       if (p) { g.strokeStyle = 'rgba(255,210,63,0.85)'; g.lineWidth = 2; g.beginPath(); g.ellipse(p.x, p.y, 0.9 * p.s, 0.9 * p.s * 0.3, 0, 0, Math.PI * 2); g.stroke(); }
     }
     // entities depth-sorted (far first)
-    this.stands(M);
+    if (indoor) this.domeWalls(M); else this.stands(M);
     const ents = S.P.map((p) => ({ k: 'p', o: p, d: (p.x - c.x) * c.dir }));
     for (const a of this.agents) ents.push({ k: 'a', o: a, d: (a.x - c.x) * c.dir });
-    ents.push({ k: 'b', o: S.ball, d: (S.ball.x - c.x) * c.dir - 0.05 });
+    if (!S.noBall) ents.push({ k: 'b', o: S.ball, d: (S.ball.x - c.x) * c.dir - 0.05 });
     ents.sort((a, b) => b.d - a.d);
     for (const e of ents) if (e.k === 'p') this.shadow(e.o); else if (e.k === 'b') this.ballShadow(S.ball);
     // players and the ball: real 3D characters on the WebGL layer (2D figures only for anyone whose meshes are still being built)
@@ -598,6 +633,8 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       for (let i = 0; i < 3; i++) { const x = 45 + i * 5, y = side * (HW + 2.2); mk({ kind: 'coach', x, y, hx: x, hy: y, c1: T.c1, c2: T.c2, spd: 3 }); }
       for (let i = 0; i < 3; i++) { const x = 20 + Math.random() * 60, y = side * (HW + 1.6); mk({ kind: 'photo', x, y, hx: x, hy: y, spd: 5 + Math.random() * 1.5, off: U.rand(-14, 14) }); }
     }
+    const prac = M && M.venue && M.venue.indoor;   // practice: no cheerleaders, photographers or chain gang — just the team
+    if (prac) { this.agents = A.filter((a) => a.kind !== 'photo'); for (const r of ['R', 'U']) this.agents.push(Object.assign({ vx: 0, vy: 0, ph: 0, seed: 1, z: 0, vz: 0 }, { kind: 'ref', role: r, x: 50, y: 0, spd: 6.5 })); return; }
     for (let i = 0; i < 10; i++) { const x = 8 + i * 9, y = -(HW + 7.8); mk({ kind: 'cheer', x, y, hx: x, hy: y, c1: home.c1, c2: home.c2 }); }
     mk({ kind: 'chain', role: 'los', x: 50, y: HW + 1.5, spd: 4 }); mk({ kind: 'chain', role: 'fd', x: 60, y: HW + 1.5, spd: 4 }); mk({ kind: 'chain', role: 'box', x: 50, y: HW + 2.3, spd: 4 });
     for (const r of ['R', 'U', 'HL', 'LJ', 'BJ', 'SJ', 'FJ']) mk({ kind: 'ref', role: r, x: 50, y: 0, spd: 6.5 });
@@ -790,7 +827,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     }
     const minimal = typeof PREFS !== 'undefined' && PREFS.d.hud === 'minimal';
     // stadium pulse meter
-    if (S.setup.pulse && !minimal) {
+    if (S.setup.pulse && !minimal && !S.setup.practice) {
       const v = S.setup.pulse.v, x = 16, y = 16, lab = v >= 0.8 ? 'DEAFENING' : v >= 0.6 ? 'ROCKING' : v >= 0.4 ? 'LOUD' : v >= 0.2 ? 'BUZZING' : 'QUIET';
       g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(x, y, 190, 40);
       g.fillStyle = '#fff'; g.font = '600 11px Oswald, sans-serif'; g.textAlign = 'left'; g.fillText('STADIUM PULSE · ' + lab + (S.setup.pulse.vsUser ? ' (ROAD)' : ' (HOME)'), x + 8, y + 15);

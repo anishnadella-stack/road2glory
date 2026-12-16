@@ -18,7 +18,7 @@ const ATTRACT = {
     if (!this._rs) { this._rs = true; window.addEventListener('resize', () => this.on && this.size()); }
     const pick = () => this.TEAMS[U.randi(0, this.TEAMS.length - 1)];
     this.home = pick(); do { this.away = pick(); } while (this.away === this.home);
-    this.M = { weather: null, venue: { rows: 16, upper: 12, board: 2, press: true, fill: 0.96, light: true }, board: null,
+    this.M = { weather: null, venue: BRANDING.venue({ rows: 16, upper: 12, board: 2, press: true, fill: 0.96, light: true }, this.home.ab, 'college'), board: null,
       homeCol: this.home.c[0], homeCol2: this.home.c[1], awayCol: this.away.c[0], homeAbbr: this.home.ab, ezCol: [this.home.c[0], this.home.c[0]], ezTxt: [this.home.ez, this.home.ez], level: 'college' };
     this.M.board = { l: this.away.ab + ' 17', r: this.home.ab + ' 21', c: 'Q4 2:00' };
     this.swap(() => { RN.crowdKey = null; if (RN.initAgents) RN.initAgents(this.M); RN.hype = 0.5; });

@@ -84,3 +84,63 @@ BRANDING.team = function (abbr, lg) {
   const t = lg === 'nfl' ? n : lg === 'college' ? c : (c || n); if (!t) return { abbr, c1: '#333', c2: '#ccc' };
   return { abbr, c1: t.c1, c2: t.c2, lg: t === n ? 'nfl' : 'college', name: t.city ? t.city + ' ' + t.name : t.name };
 };
+
+// ---------------- stadium character ----------------
+// What makes each place look like itself, from public stadium descriptions and photos. Fields (all optional):
+//   shape: 'bowl' (seats all round) · 'horseshoe' (one end open) · 'sides' (sideline grandstands only) · 'hs' (home
+//          bleachers + press box, smaller visitor bleachers, open ends)
+//   cap: capacity (sizes the decks) · track: running-track colour (null = none) · turf: [light, dark] mowing stripes
+//   ez: 'checker' end zones (ezAlt colour) · hedge: hedges ring the field · scene: what's beyond the open end /
+//   above the rim ('trees' | 'hill' | 'skyline' | 'mountains' | 'lake') · hill: letters on the hillside (CBC)
+//   bleacher: seat colour for aluminium bleachers
+const STADIUM_FX = {
+  // CBC High School, W. Michael Ross Stadium (Town and Country, MO): ~3,000 seats; big home grandstand with the
+  // press box on top, smaller visitor bleachers across, red track, purple end zones with CADETS in gold, trees and
+  // the white C B C letters on the hill beyond the field
+  CBC: { shape: 'hs', cap: 3000, track: '#b4473a', turf: ['#4f9a3c', '#3a8231'], scene: 'trees', hill: 'C B C', bleacher: '#8e98a6', ezTxtCol: '#d9c48a' },
+  // college
+  OSU: { shape: 'horseshoe', cap: 102780, scene: 'skyline' },                 // the Horseshoe: double-decked, south end open
+  MICH: { shape: 'bowl', cap: 107601, single: true, scene: 'trees' },         // the Big House: one huge bowl dug into the ground
+  PSU: { shape: 'bowl', cap: 106572, scene: 'mountains' },                    // Beaver Stadium, Mount Nittany beyond
+  TENN: { shape: 'bowl', cap: 101915, ez: 'checker', ezAlt: '#ffffff', scene: 'lake' },   // Neyland: orange & white checkerboard end zones, the river
+  BAMA: { shape: 'bowl', cap: 101821 },
+  TEX: { shape: 'horseshoe', cap: 100119, scene: 'skyline' },                 // DKR: Austin skyline over the open south end
+  LSU: { shape: 'bowl', cap: 102321 },                                        // Death Valley
+  UGA: { shape: 'horseshoe', cap: 92746, hedge: true, scene: 'trees' },       // between the hedges; railroad-track end open
+  TAMU: { shape: 'bowl', cap: 102733 },
+  AUB: { shape: 'bowl', cap: 88043 },
+  FLA: { shape: 'bowl', cap: 88548 },                                         // the Swamp
+  CLEM: { shape: 'bowl', cap: 81500, scene: 'hill' },                        // the Hill behind the east end zone
+  OU: { shape: 'horseshoe', cap: 80126 },
+  USC: { shape: 'bowl', cap: 77500, single: true, track: null },              // the Coliseum: one deep classic bowl
+  UCLA: { shape: 'bowl', cap: 89702, single: true, scene: 'mountains' },      // Rose Bowl: single bowl, San Gabriel Mountains
+  WASH: { shape: 'horseshoe', cap: 70083, scene: 'lake' },                    // Husky Stadium opens onto Lake Washington
+  ORE: { shape: 'horseshoe', cap: 54000, scene: 'trees' },
+  BSU: { shape: 'sides', cap: 36387, turf: ['#2a63d6', '#2253bd'], scene: 'mountains' },   // the blue turf
+  EWU: { shape: 'sides', cap: 8600, turf: ['#c8373a', '#b02f32'] },          // the red turf
+  NEB: { shape: 'bowl', cap: 85458 }, IOWA: { shape: 'bowl', cap: 69250 }, WIS: { shape: 'bowl', cap: 76057 },
+  ND: { shape: 'bowl', cap: 77622, single: true, scene: 'skyline' },
+  UTAH: { shape: 'horseshoe', cap: 51444, scene: 'mountains' }, COLO: { shape: 'horseshoe', cap: 50183, scene: 'mountains' },
+  MIZ: { shape: 'horseshoe', cap: 57321, scene: 'hill', hill: 'M' },          // Faurot Field: the rock "M" on the north end hill
+  KSU: { shape: 'bowl', cap: 50000 }, BYU: { shape: 'bowl', cap: 62073, scene: 'mountains' }, STAN: { shape: 'bowl', cap: 50424, scene: 'trees' },
+  APP: { shape: 'sides', cap: 30000, scene: 'mountains' }, NDSU: { shape: 'bowl', roof: true }, UNI: { shape: 'bowl', roof: true }, SYR: { shape: 'bowl', roof: true }, UTSA: { shape: 'bowl', roof: true },
+};
+BRANDING.venueFx = function (abbr, level) {
+  if (!abbr) return null; const a = String(abbr);
+  const k = level === 'nfl' ? (STADIUM_FX[a + '_N'] ? a + '_N' : null) : (STADIUM_FX[a] ? a : null);
+  return k ? STADIUM_FX[k] : null;
+};
+// fold a team's stadium character into a venue: capacity sets the decks, HS fields get bleachers and a track
+BRANDING.venue = function (base, abbr, level) {
+  const v = Object.assign({}, base), fx = this.venueFx(abbr, level);
+  if (level === 'hs' && !fx) Object.assign(v, { shape: 'hs', track: '#a8503b', scene: 'trees', bleacher: '#8e98a6' });
+  if (!fx) return v;
+  Object.assign(v, fx);
+  if (fx.cap) {
+    if (fx.cap < 6000) { v.rows = 9; v.awayRows = 4; v.upper = 0; v.board = 1; v.press = true; }
+    else if (fx.cap < 40000) { v.rows = 12; v.upper = 0; v.board = 1; }
+    else if (fx.single) { v.rows = 24; v.upper = 0; v.board = 2; v.press = true; }
+    else { v.rows = Math.round(12 + fx.cap / 25000); v.upper = Math.round(4 + fx.cap / 9000); v.board = 2; v.press = true; }
+  }
+  return v;
+};

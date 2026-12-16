@@ -201,6 +201,13 @@ See `data_src/GAMEPLAY_PENALTIES_CELEBRATIONS.md` for the full report (bugs, sta
 - `index.html`
 - `css/style.css`
 
+## v25 (Dec 15, 2026): stadiums, defensive camera, DE difficulty
+- **brand.js** `STADIUM_FX` profiles (shape bowl/horseshoe/sides/hs, cap, track, turf, ez checker, hedge, scene, hill letters) + `BRANDING.venue(base, abbr, level)`; used by match, mp, attract and franchise venues. High-school fields default to bleachers + track + trees.
+- **render.js** `horizon()` (trees / mountains / skyline / lake / upper-deck band), `landmarks()` (hillside letters), `hedge()`, `trackCol()`; HS bleachers (home 8–92, visitors 25–75, plank lines, press box, corner light poles); horseshoe skips the x < 0 end stands; checkerboard end zones; scoreboard text no longer overlaps.
+- **Camera**: `follow()` uses a critically damped spring with speed (24/18/9 m/s) and acceleration caps; the defensive anchor and the pass cam ease from QB to catch point over the flight. `RN._camT` holds the last target and branch tag (debug).
+- **engine.js** `diffHs(S)`: user-DE speed boost, AI QB hold, passive shed rate, rush-move odds/cooldown/stun and QB pressure release all scale with difficulty (Varsity/MP unchanged). Bot sack rate per pass rush: ~5% Varsity/All-American, ~2.5% Heisman.
+- Title screen: `.t-ver` is absolutely positioned (it was taking a grid cell and pushing the menu into the next row).
+
 ## v24 (Dec 15, 2026): live practice, NIL offers, press & trades, helmets, 1 v CPU
 - **practice.js** (new): position battles run as live reps in "<team> Indoor Practice Facility" (dome walls/ceiling in render.js `domeSky`/`domeWalls`). `PRACTICE.run(C, done, {n, kicker, combine})` is also used for extra reps (arcade.js `practice`) and the Combine position workout (nfl.js). DE battle is easier (+4/week, rival grows slower, threshold 8).
 - **drill3d.js** (new): combine/weight-room arcades keep their meters as a bottom panel (`.mbox.arc3d`) while DRILL3D drives the 3D player (run/jump/lift poses). A token guards stale teardown.

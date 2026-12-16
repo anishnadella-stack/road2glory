@@ -69,7 +69,7 @@ const RN = {
       else { fx = S.los - 3; fy = S.by * 0.6; if (RN.meOf(S)) fy = U.lerp(fy, RN.meOf(S).y, 0.3); } // QB cam: read the shell
     }
     else if (b.st === 'kick' && S.kind !== 'kickoff') { fx = b.x - 2; fy = b.y * 0.5; back = 12; h = 4.5; }
-    else if (b.st === 'air' && S.pass && S.pass.land) { const k = 0.55; fx = U.lerp(b.x, S.pass.land.x, k); fy = U.lerp(b.y, S.pass.land.y, k); back = preset.back + 2; h = preset.h + 1.3; }
+    else if (b.st === 'air' && S.pass && S.pass.land) { const f = S.pass.T ? U.clamp((S.t - S.pass.t0) / S.pass.T * 2.5, 0, 1) : 1, k = 0.55 * f * f * (3 - 2 * f); fx = U.lerp(b.x, S.pass.land.x, k); fy = U.lerp(b.y, S.pass.land.y, k); back = preset.back + 2; h = preset.h + 1.3; }
     else if (car && car.slot === 'QB' && !S.thrown && !S.runPhase && S.kind === 'scrimmage') { fx = car.x + 4 * c.dir; fy = car.y * 0.8; } // pocket view
     else if (car) { const sp = Math.hypot(car.vx, car.vy) || 1; fx = car.x + car.vx / sp * 3; fy = car.y + car.vy / sp * 1.5; back = preset.back - 1.5; h = preset.h - 0.8; } // run cam leads the carrier
     else { fx = b.x; fy = b.y; }
@@ -78,7 +78,7 @@ const RN = {
     const du = me && me.team === 'D' ? me : null;
     let defCam = !!kb;
     if (!O && du && !du.down && S.phase !== 'pre' && S.kind === 'scrimmage' && car !== du) {
-      const v = this.defCam(S, du, preset); fx = v.fx; fy = v.fy; back = v.back; h = v.h; defCam = true;
+      const v = this.defCam(S, du, preset); fx = v.fx; fy = v.fy; back = v.back; h = v.h; defCam = true; this._camSrc = v.tag;
     }
     // receiver cam: on pass plays follow YOU, pulled back far enough to see the QB deliver it to you
     if (!O && me && me.team === 'O' && me.slot !== 'QB' && me !== car && S.kind === 'scrimmage' && S.phase !== 'pre' && S.play && S.play.type === 'pass' && !S.caught && !S.runPhase && !(S.pass && S.pass.away)) {
@@ -89,9 +89,14 @@ const RN = {
       }
     }
     if (O) { fx = b.x; fy = b.y; back = O.back; h = O.h; }
-    const tx = fx - c.dir * back, ty = U.clamp(fy * (defCam ? 0.9 : 0.75), -18, 18);
-    const k = snap ? 1 : 1 - Math.exp(-dt * 3.5);
-    c.x = U.lerp(c.x, tx, k); c.y = U.lerp(c.y, ty, k); c.h = U.lerp(c.h, h, k);
+    const tx = fx - c.dir * back, ty = U.clamp(fy * (defCam ? 0.9 : 0.75), -18, 18); this._camT = [tx, ty, h, defCam ? this._camSrc : 'std'];
+    // critically damped spring with a speed cap: framing changes (snap, throw, catch, tackle) ease in and out
+    // instead of whipping the lens across the field in a frame or two
+    if (snap || !(dt > 0) || c.vx == null) { if (snap || c.vx == null) { c.x = snap ? tx : c.x; c.y = snap ? ty : c.y; c.h = snap ? h : c.h; } c.vx = c.vy = c.vh = 0; }
+    else {
+      const w = defCam ? 3.4 : 3.9, d = Math.min(dt, 0.05), sp = (pos, v, T, vmax) => { const a = U.clamp(w * w * (T - pos) - 2 * w * v, -vmax * 3, vmax * 3); v = U.clamp(v + a * d, -vmax, vmax); return [pos + v * d, v]; };
+      [c.x, c.vx] = sp(c.x, c.vx, tx, 24); [c.y, c.vy] = sp(c.y, c.vy, ty, 18); [c.h, c.vh] = sp(c.h, c.vh, h, 9);
+    }
     const PU = S.setup.pulse; if (!O && PU && PU.vsUser && PU.v > 0.55) { const a = (PU.v - 0.55) * 0.12 * (S.phase === 'pre' ? 1 : 0.5); c.y += Math.sin(this.t * 31) * a; c.h += Math.cos(this.t * 27) * a; }
   },
   // Kick-block camera (FG / PAT / punt, the human is on the rush): low, behind YOUR rusher, aimed at the hold spot
@@ -119,12 +124,14 @@ const RN = {
     const b = S.ball, car = S.carrier, A = du.assign || {}, qb = S.P.find((p) => p.team === 'O' && p.slot === 'QB');
     const L = b.st === 'air' && S.pass && S.pass.land ? S.pass.land : null;
     const mode = this.defMode(S, du);
-    const blend = (ax, ay, w, wy, bk, hh) => ({ fx: U.lerp(ax, du.x, w), fy: U.lerp(ay, du.y, wy), back: bk, h: hh });
-    if (L && this.ballCall(S, du)) { const gap = Math.hypot(du.x - L.x, du.y - L.y); return blend(L.x, L.y, 0.45, 0.5, preset.back + 2 + Math.min(6, gap * 0.25), preset.h + 2 + Math.min(4, gap * 0.15)); }
+    let tag = 'x'; const blend = (ax, ay, w, wy, bk, hh) => ({ fx: U.lerp(ax, du.x, w), fy: U.lerp(ay, du.y, wy), back: bk, h: hh, tag });
+    if (L && this.ballCall(S, du)) { tag = 'ball'; const gap = Math.hypot(du.x - L.x, du.y - L.y); return blend(L.x, L.y, 0.45, 0.5, preset.back + 2 + Math.min(6, gap * 0.25), preset.h + 2 + Math.min(4, gap * 0.15)); }
     if (car && (car.slot !== 'QB' || S.runPhase || S.scrambleT != null)) {   // pursuit
-      const gap = Math.hypot(du.x - car.x, du.y - car.y); return blend(car.x, car.y, 0.5, 0.55, preset.back + 3 + Math.min(10, gap * 0.35), preset.h + 3 + Math.min(8, gap * 0.25));
+      tag = 'pursuit';      const gap = Math.hypot(du.x - car.x, du.y - car.y); return blend(car.x, car.y, 0.5, 0.55, preset.back + 3 + Math.min(10, gap * 0.35), preset.h + 3 + Math.min(8, gap * 0.25));
     }
-    const ax = L ? L.x : qb ? qb.x : b.x, ay = L ? L.y : qb ? qb.y : b.y, gap = Math.hypot(du.x - ax, du.y - ay);
+    // on a throw the anchor slides from the QB to the catch point over the flight (no one-frame cut to the landing spot)
+    const q0 = qb || b, fl = L && S.pass.T ? U.clamp((S.t - S.pass.t0) / S.pass.T, 0, 1) : 1, e = fl * fl * (3 - 2 * fl);
+    const ax = L ? U.lerp(q0.x, L.x, e) : q0.x, ay = L ? U.lerp(q0.y, L.y, e) : q0.y, gap = Math.hypot(du.x - ax, du.y - ay); tag = mode;
     if (mode === 'rush') return blend(ax, ay, 0.62, 0.7, Math.max(5.5, preset.back - 1.5 + Math.min(4, gap * 0.25)), Math.max(2.6, preset.h - 0.6));
     if (mode === 'man') { const t = S.P.find((p) => p.team === 'O' && p.slot === A.tgt); const tx = t ? U.lerp(ax, t.x, 0.45) : ax, ty = t ? U.lerp(ay, t.y, 0.55) : ay; return blend(tx, ty, 0.55, 0.62, preset.back + 2.5 + Math.min(7, gap * 0.25), preset.h + 2 + Math.min(4, gap * 0.12)); }
     if (mode === 'deep') return blend(ax, ay, 0.45, 0.45, preset.back + 7 + Math.min(8, gap * 0.25), preset.h + 6.5 + Math.min(6, gap * 0.15));
@@ -221,19 +228,24 @@ const RN = {
     else {
     // sky / stadium
 WEATHER.sky(g, W, H, c.hz, M && M.weather);
-    // stands band
-    g.fillStyle = '#121826'; g.fillRect(0, c.hz - 4, W, 30);
-    for (let i = 0; i < 90; i++) { g.fillStyle = (i * 37) % 5 === 0 ? (M ? M.homeCol : '#4f2683') : '#2a3247'; g.fillRect((i * 97) % W, c.hz - 2 + ((i * 13) % 20), 3, 3); }
+    this.horizon(M);
     // lights
     g.fillStyle = 'rgba(255,255,230,0.08)'; g.beginPath(); g.ellipse(W * 0.2, c.hz - 10, 180, 40, 0, 0, Math.PI * 2); g.ellipse(W * 0.8, c.hz - 10, 180, 40, 0, 0, Math.PI * 2); g.fill();
     }
     // surrounding turf/track (indoors: turf wall to wall)
-    this.rect3(-25, 125, -PHY.HALFW - 10.5, PHY.HALFW + 10.5, indoor ? '#2a6a31' : '#234a2a');
-    if (!indoor) { this.rect3(-25, 125, -PHY.HALFW - 10.5, -PHY.HALFW - 6, '#6b3b2a'); this.rect3(-25, 125, PHY.HALFW + 6, PHY.HALFW + 10.5, '#6b3b2a'); } // track
-    // field stripes
-    for (let x = 0; x < 100; x += 5) this.rect3(x, x + 5, -PHY.HALFW, PHY.HALFW, (x / 5) % 2 ? '#2f7a37' : '#2a7032');
+    const V = (M && M.venue) || {}, trk = this.trackCol(M), turf = V.turf || ['#2f7a37', '#2a7032'];
+    this.rect3(-25, 125, -PHY.HALFW - 10.5, PHY.HALFW + 10.5, indoor ? '#2a6a31' : this.shade(turf[1], -22));
+    if (!indoor && trk) {   // running track (high schools and some college fields): around the sidelines and the ends, with lane lines
+      const HW2 = PHY.HALFW;
+      this.rect3(-25, 125, -HW2 - 10.5, -HW2 - 5.5, trk); this.rect3(-25, 125, HW2 + 5.5, HW2 + 10.5, trk);
+      this.rect3(-25, -18, -HW2 - 10.5, HW2 + 10.5, trk); this.rect3(118, 125, -HW2 - 10.5, HW2 + 10.5, trk);
+      for (let l = 1; l < 5; l++) { const o = HW2 + 5.5 + l * 1; this.line3(-18, -o, 0.01, 118, -o, 0.01, 'rgba(255,255,255,0.55)', 0.03); this.line3(-18, o, 0.01, 118, o, 0.01, 'rgba(255,255,255,0.55)', 0.03); }
+    }
+    // field stripes (5-yard mowing pattern)
+    for (let x = 0; x < 100; x += 5) this.rect3(x, x + 5, -PHY.HALFW, PHY.HALFW, (x / 5) % 2 ? turf[0] : turf[1]);
     const ez1 = M ? M.ezCol[0] : '#4f2683', ez2 = M ? M.ezCol[1] : '#4f2683';
     this.rect3(-10, 0, -PHY.HALFW, PHY.HALFW, ez1); this.rect3(100, 110, -PHY.HALFW, PHY.HALFW, ez2);
+    if (V.ez === 'checker') for (const x0 of [-10, 100]) for (let i = 0; i < 4; i++) for (let j = 0; j < 20; j++) if ((i + j) % 2) this.rect3(x0 + i * 2.5, x0 + i * 2.5 + 2.5, -PHY.HALFW + j * PHY.HALFW / 10, -PHY.HALFW + (j + 1) * PHY.HALFW / 10, V.ezAlt || '#fff');
     WEATHER.ground(this, M && M.weather);
     // lines
     const wl = 'rgba(255,255,255,0.85)';
@@ -253,8 +265,8 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     for (const [ex, txt] of [[-5, M ? M.ezTxt[0] : 'CADETS'], [105, M ? M.ezTxt[1] : 'CADETS']]) {
       const p = this.proj(ex, 0, 0); if (!p || p.d > 120) continue;
       const x0 = ex < 50 ? -10 : 100, x1 = ex < 50 ? 0 : 110, ez = [this.proj(this.clipX(x0), -PHY.HALFW, 0), this.proj(this.clipX(x1), -PHY.HALFW, 0), this.proj(this.clipX(x1), PHY.HALFW, 0), this.proj(this.clipX(x0), PHY.HALFW, 0)];
-      g.globalAlpha = 0.55; this.quad(ez, M ? M.homeCol : '#4f2683'); g.globalAlpha = 1;
-      this.txt(g, txt, p.x, p.y, 3.4 * p.s, 900, 'rgba(255,255,255,0.92)', M ? M.homeCol2 : '#c5a253', 0.12);
+      if (V.ez !== 'checker') { g.globalAlpha = 0.55; this.quad(ez, M ? M.homeCol : '#4f2683'); g.globalAlpha = 1; }
+      this.txt(g, txt, p.x, p.y, 3.4 * p.s, 900, V.ezTxtCol || 'rgba(255,255,255,0.92)', V.ezTxtCol ? '#ffffff' : M ? M.homeCol2 : '#c5a253', 0.12);
       for (const sy of [-19, 19]) this.crest(ex, sy, 2.6, M, 110);
     }
     // scrimmage & first down lines
@@ -671,11 +683,52 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       if (a.vz || a.z > 0) { a.vz -= PHY.G * dt; a.z = Math.max(0, a.z + a.vz * dt); if (a.z === 0) a.vz = 0; }
     }
   },
+  trackCol(M) { const V = (M && M.venue) || {}; if (V.indoor) return null; if (V.track !== undefined) return V.track; return M && M.level === 'hs' ? '#a8503b' : null; },
+  // what you see above the rim / past an open end: tree line (high school fields), mountains, a city skyline, a lake;
+  // bowls get the band of upper-deck crowd
+  horizon(M) {
+    const g = this.g, W = this.W, c = this.cam, V = (M && M.venue) || {}, sc = V.scene, open = V.shape === 'hs' || V.shape === 'sides', hz = c.hz;
+    const rnd = (i) => { const s = Math.sin(i * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); }, off = (c.y * 3 + c.x * 1.5) % 4000;
+    if (sc === 'mountains') { g.fillStyle = '#3d4d63'; g.beginPath(); g.moveTo(0, hz + 6); for (let x = -40; x <= W + 40; x += 40) { const i = Math.floor((x + off) / 40); g.lineTo(x - (off % 40), hz - 14 - rnd(i) * 46 - (i % 7 === 0 ? 24 : 0)); } g.lineTo(W, hz + 6); g.closePath(); g.fill(); }
+    if (sc === 'skyline') { for (let x = -30; x < W + 30; x += 18) { const i = Math.floor((x + off) / 18), h = 10 + rnd(i) * 52 + (i % 11 === 0 ? 40 : 0); g.fillStyle = i % 3 ? '#283246' : '#30405a'; g.fillRect(x - (off % 18), hz - h, 16, h + 6); if (c.hz > 0) { g.fillStyle = 'rgba(255,230,160,.35)'; for (let k = 4; k < h - 4; k += 7) if (rnd(i * 7 + k) > 0.55) g.fillRect(x - (off % 18) + 4, hz - h + k, 3, 2); } } }
+    if (sc === 'lake') { g.fillStyle = '#4a6e8e'; g.fillRect(0, hz - 2, W, 10); g.fillStyle = 'rgba(255,255,255,.15)'; for (let i = 0; i < 30; i++) g.fillRect((i * 151 + off) % W, hz + 1 + (i % 4) * 2, 22, 1); }
+    if (open || sc === 'trees' || sc === 'hill') {   // tree line
+      g.fillStyle = '#1e3a24'; g.fillRect(0, hz - 6, W, 34);
+      for (let x = -30; x < W + 30; x += 14) { const i = Math.floor((x + off) / 14), r = 9 + rnd(i) * 13; g.fillStyle = i % 4 ? '#24472b' : '#2d5634'; g.beginPath(); g.arc(x - (off % 14), hz - 2 - rnd(i + 3) * 8, r, 0, 6.283); g.fill(); }
+    }
+    if (!open) {   // upper-deck crowd band
+      g.fillStyle = '#121826'; g.fillRect(0, hz - 4, W, 30);
+      for (let i = 0; i < 90; i++) { g.fillStyle = (i * 37) % 5 === 0 ? (M ? M.homeCol : '#4f2683') : '#2a3247'; g.fillRect((i * 97) % W, hz - 2 + ((i * 13) % 20), 3, 3); }
+    }
+  },
+  // landmarks past the far end: the hillside letters (CBC's white C B C, Mizzou's rock M), Clemson's Hill
+  landmarks(M) {
+    const V = (M && M.venue) || {}, c = this.cam; if (!V.hill && V.scene !== 'hill') return;
+    // a grassy rise beyond the far corner, letters laid into the slope
+    const d = c.dir > 0 ? 1 : -1, x0 = d > 0 ? 132 : -32, x1 = x0 + 34 * d, P = (x, y, z) => this.proj(x, y, z);
+    const q = [P(x0, 12, 0), P(x0, 78, 0), P(x1, 78, 5), P(x1, 12, 5)];
+    if (!q.every(Boolean)) return;
+    this.quad(q, '#356f38');
+    if (V.hill) { const m = P(x0 + 14 * d, 42, 2.4); if (m && m.s > 0.2) this.txt(this.g, V.hill, m.x, m.y, Math.max(7, 5.5 * m.s), 900, '#f4f4f4'); }
+  },
+  // a hedge row in front of the wall (Georgia: "between the hedges")
+  hedge(M, y0, xs, side) {
+    const P = (x, yy, z) => this.proj(x, side * yy, z), y = y0 - 1.8;
+    this.quad([P(xs[0], y, 0), P(xs[1], y, 0), P(xs[1], y, 1.8), P(xs[0], y, 1.8)], '#1d4a22');
+    this.quad([P(xs[0], y, 1.8), P(xs[1], y, 1.8), P(xs[1], y + 1.2, 1.9), P(xs[0], y + 1.2, 1.9)], '#2c6a32');
+  },
   // venue architecture: upper deck, press box, video boards, light towers (scaled by venue tier)
   venueExtras(M, V, layer) {
     const g = this.g, c = this.cam, HW = PHY.HALFW, P = (x, y, z) => this.proj(x, y, z), xs = [this.clipX(-21 - V.rows * 1.35), this.clipX(121 + V.rows * 1.35)];
     const lowerTop = HW + 11 + V.rows * 1.35, lowerZ = 1.2 + V.rows * 0.75;
-    for (const side of [-1, 1]) {
+    if (V.shape === 'hs') {   // press box on top of the home grandstand; four light poles
+      const rows = V.rows, zt = 1.2 + rows * 0.75, yt = HW + 11 + rows * 1.35;
+      this.quad([P(36, -yt, zt), P(64, -yt, zt), P(64, -yt, zt + 3.6), P(36, -yt, zt + 3.6)], '#c9c2b4');
+      this.quad([P(36.5, -(yt - 0.05), zt + 1.4), P(63.5, -(yt - 0.05), zt + 1.4), P(63.5, -(yt - 0.05), zt + 3), P(36.5, -(yt - 0.05), zt + 3)], 'rgba(40,60,80,0.85)');
+      this.quad([P(35.5, -yt - 0.6, zt + 3.6), P(64.5, -yt - 0.6, zt + 3.6), P(64.5, -yt + 0.6, zt + 4.1), P(35.5, -yt + 0.6, zt + 4.1)], M ? M.homeCol : '#4f2683');
+      for (const [lx, ly] of [[-2, -1], [102, -1], [-2, 1], [102, 1]]) { const yy = ly * (HW + 13), b = P(lx, yy, 0), t = P(lx, yy, 22); if (b && t && t.d > 2) { g.strokeStyle = '#9aa0a8'; g.lineWidth = Math.max(1, 0.25 * t.s); g.beginPath(); g.moveTo(b.x, b.y); g.lineTo(t.x, t.y); g.stroke(); g.fillStyle = 'rgba(255,250,225,0.95)'; g.fillRect(t.x - 1.6 * t.s, t.y - 1.2 * t.s, 3.2 * t.s, 1.4 * t.s); } }
+    }
+    if (V.shape !== 'hs') for (const side of [-1, 1]) {
       if (V.upper) { // second deck: a facade then a steep upper bowl full of crowd color
         const y1 = lowerTop + 1, y2 = y1 + V.upper * 1.3, z1 = lowerZ + 3.2, z2 = z1 + V.upper * 0.95;
         this.quad([P(xs[0], side * y1, lowerZ + 0.4), P(xs[1], side * y1, lowerZ + 0.4), P(xs[1], side * y1, z1), P(xs[0], side * y1, z1)], this.shade(M ? M.homeCol : '#333', -35));
@@ -694,7 +747,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
         this.quad([P(bx, -w - 0.6, z0 - 0.6), P(bx, w + 0.6, z0 - 0.6), P(bx, w + 0.6, z1 + 0.6), P(bx, -w - 0.6, z1 + 0.6)], '#0c0f16');
         this.quad(q, '#0b1a33');
         const mid = P(bx, 0, (z0 + z1) / 2), s = mid.s;
-        if (M && M.board) { this.txt(g, M.board.l, mid.x - w * 0.45 * s, mid.y, 2.4 * s, 800, '#fff'); this.txt(g, M.board.r, mid.x + w * 0.45 * s, mid.y, 2.4 * s, 800, '#fff'); this.txt(g, M.board.c, mid.x, mid.y, 1.6 * s, 700, '#ffd23f'); }
+        if (M && M.board) { const fs = Math.min(2.2, w * 0.13) * s, up = mid.y - w * 0.09 * s; this.txt(g, M.board.l, mid.x - w * 0.48 * s, up, fs, 800, '#fff'); this.txt(g, M.board.r, mid.x + w * 0.48 * s, up, fs, 800, '#fff'); this.txt(g, M.board.c, mid.x, mid.y + w * 0.14 * s, fs * 0.75, 700, '#ffd23f'); }   // scores on top, clock underneath
         const sup = P(bx, 0, 0); if (sup) { g.fillStyle = '#20252f'; g.fillRect(mid.x - 0.6 * s, mid.y + w * 0.28 * s, 1.2 * s, Math.max(0, sup.y - mid.y - w * 0.28 * s)); }
       }
     }
@@ -721,11 +774,14 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     const g = this.g, c = this.cam, HW = PHY.HALFW, y0 = HW + 11, rows = V.rows, rowW = 1.35, rise = 0.75;
     const homeC = M ? M.homeCol : '#4f2683', home2 = M ? M.homeCol2 : '#c5a253', awayC = M ? (M.awayCol || '#1d3c8f') : '#1d3c8f';
     const pal = [homeC, homeC, home2, homeC, '#f2f2f2', awayC, homeC, '#202020', home2, '#9a9a9a'];
-    const depth = rows * rowW, eFront = 121, yOut = y0 + depth;
-    // end-zone stands: close the bowl behind the end line the camera faces (corners overlap the sideline decks)
+    const depth = rows * rowW, eFront = 121, yOut = y0 + depth, hs = V.shape === 'hs';
+    this.landmarks(M);
+    // end-zone stands: close the bowl behind the end line the camera faces (corners overlap the sideline decks).
+    // None at high-school fields or sideline-only stadiums; a horseshoe leaves its south (x < 0) end open.
     {
       const d = c.dir > 0 ? 1 : -1, xf = d > 0 ? eFront : 100 - eFront, Q = (dx, y, z) => this.proj(xf + d * dx, y, z);
-      if ((xf - c.x) * d > 2) {
+      const endOpen = hs || V.shape === 'sides' || (V.shape === 'horseshoe' && d < 0);
+      if (!endOpen && (xf - c.x) * d > 2) {
         this.quad([Q(-0.5, -yOut, 0), Q(-0.5, yOut, 0), Q(-0.5, yOut, 1.2), Q(-0.5, -yOut, 1.2)], this.shade(homeC, -20));
         this.quad([Q(0, -yOut, 1.2), Q(0, yOut, 1.2), Q(depth, yOut, 1.2 + rows * rise), Q(depth, -yOut, 1.2 + rows * rise)], '#2b3142');
         for (let r = rows - 1; r >= 0; r--) {
@@ -744,11 +800,15 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       }
     }
     for (const side of [-1, 1]) {
-      // concrete bowl + front wall (runs the full length so it meets the end-zone decks)
-      const xs = [this.clipX(100 - eFront - depth), this.clipX(eFront + depth)];
+      // concrete bowl + front wall (runs the full length so it meets the end-zone decks); high-school bleachers are
+      // aluminium, between the 10s (home, side -1) or the 25s (visitors), and much shallower on the visitor side
+      const rows = hs && side === 1 ? (V.awayRows || 4) : V.rows;
+      const xs = hs ? (side === -1 ? [this.clipX(8), this.clipX(92)] : [this.clipX(25), this.clipX(75)]) : [this.clipX(100 - eFront - depth), this.clipX(eFront + depth)];
       const P = (x, yy, z) => this.proj(x, side * yy, z);
-      this.quad([P(xs[0], y0 - 0.5, 0), P(xs[1], y0 - 0.5, 0), P(xs[1], y0 - 0.5, 1.2), P(xs[0], y0 - 0.5, 1.2)], this.shade(homeC, -20));
-      this.quad([P(xs[0], y0, 1.2), P(xs[1], y0, 1.2), P(xs[1], y0 + rows * rowW, 1.2 + rows * rise), P(xs[0], y0 + rows * rowW, 1.2 + rows * rise)], '#2b3142');
+      this.quad([P(xs[0], y0 - 0.5, 0), P(xs[1], y0 - 0.5, 0), P(xs[1], y0 - 0.5, 1.2), P(xs[0], y0 - 0.5, 1.2)], hs ? '#6d7580' : this.shade(homeC, -20));
+      this.quad([P(xs[0], y0, 1.2), P(xs[1], y0, 1.2), P(xs[1], y0 + rows * rowW, 1.2 + rows * rise), P(xs[0], y0 + rows * rowW, 1.2 + rows * rise)], hs ? (V.bleacher || '#8e98a6') : '#2b3142');
+      if (V.hedge) this.hedge(M, y0, xs, side);
+      if (hs) for (let r = 1; r < rows; r++) this.line3(xs[0], side * (y0 + r * rowW), 1.2 + r * rise, xs[1], side * (y0 + r * rowW), 1.2 + r * rise, 'rgba(230,235,240,0.55)', 0.05);   // bench planks
       // fans: back rows first
       const step = 1.25, x1 = c.x + c.dir * 2, x2 = c.x + c.dir * 70;
       const lo = Math.min(x1, x2), hi = Math.max(x1, x2);
@@ -756,6 +816,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       for (let r = rows - 1; r >= 0; r--) {
         const yy = y0 + r * rowW + 0.4, zz = 1.2 + r * rise;
         for (let x = start; x <= hi; x += step) {
+          if (hs && (x < xs[0] || x > xs[1])) continue;
           const seed = ((x * 13.7 + r * 91 + side * 57) | 0) & 1023;
           if (seed % 11 === 0 || (seed % 100) / 100 > V.fill) continue; // empty seats (attendance)
           const fx = x + ((seed % 5) - 2) * 0.12;

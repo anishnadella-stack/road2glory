@@ -66,7 +66,7 @@ const FRPLAY = {
   },
   fieldInfo() {
     const G = this.G, H = G.H.t, A = G.A.t, nfl = G.nfl;
-    return { weather: { type: G.wx.type === 'dome' ? 'clear' : G.wx.type, temp: G.wx.temp || 60, night: this.g.w % 3 !== 1 }, venue: nfl ? { rows: 22, upper: 16, board: 2, press: true, fill: 0.98, light: true, roof: G.wx.type === 'dome' } : { rows: 18 + (H.pr || 3) * 2, upper: (H.pr || 3) >= 4 ? 14 : 6, board: 2, press: true, fill: 0.9 + (H.pr || 3) * 0.015, light: true },
+    return { weather: { type: G.wx.type === 'dome' ? 'clear' : G.wx.type, temp: G.wx.temp || 60, night: this.g.w % 3 !== 1 }, venue: BRANDING.venue(nfl ? { rows: 22, upper: 16, board: 2, press: true, fill: 0.98, light: true, roof: G.wx.type === 'dome' } : { rows: 18 + (H.pr || 3) * 2, upper: (H.pr || 3) >= 4 ? 14 : 6, board: 2, press: true, fill: 0.9 + (H.pr || 3) * 0.015, light: true }, H.abbr, nfl ? 'nfl' : 'college'),
       board: { l: A.abbr + ' ' + G.A.sc, r: H.abbr + ' ' + G.H.sc, c: FRSIM.clockStr(G) }, homeCol: H.c1, homeCol2: H.c2, awayCol: A.c1, homeAbbr: H.abbr, ezCol: [H.c1, H.c1], ezTxt: [(H.mascot || H.abbr).toUpperCase(), (H.mascot || H.abbr).toUpperCase()], level: nfl ? 'nfl' : 'college' };
   },
   // does the user take this snap?

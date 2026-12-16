@@ -563,9 +563,10 @@ const MATCH = {
     const mas = (home ? M.usMascot : M.oppMascot).toUpperCase();
     const tier = M.level === 'hs' ? 0 : M.level === 'nfl' || M.homeP >= 5 ? 3 : M.homeP >= 3 ? 2 : 1;
     const venue = [{ rows: 7, upper: 0, board: 0, press: false, fill: 0.75, light: true }, { rows: 10, upper: 0, board: 1, press: false, fill: 0.7, light: true }, { rows: 14, upper: 8, board: 1, press: true, fill: 0.88, light: true }, { rows: 16, upper: 14, board: 2, press: true, fill: 0.97, light: true }][tier];
-    if (M.rival || M.po) venue.fill = Math.min(1, venue.fill + 0.1);
+    const ven = typeof BRANDING !== 'undefined' && BRANDING.venue ? BRANDING.venue(venue, home ? M.usAbbr : M.oppAbbr, M.level) : venue;
+    if (M.rival || M.po) ven.fill = Math.min(1, ven.fill + 0.1);
     const board = { l: M.usAbbr + ' ' + M.score.us, r: M.oppAbbr + ' ' + M.score.them, c: 'Q' + Math.min(4, M.q) + ' ' + U.clock(Math.ceil(M.clock)) };
-    return { weather: M.weather, venue, board, homeCol: hc, homeCol2: hc2, awayCol: home ? M.oppCol[0] : M.usCol[0], homeAbbr: home ? M.usAbbr : M.oppAbbr, ezCol: [hc, hc], ezTxt: [mas, mas], level: M.level };
+    return { weather: M.weather, venue: ven, board, homeCol: hc, homeCol2: hc2, awayCol: home ? M.oppCol[0] : M.usCol[0], homeAbbr: home ? M.usAbbr : M.oppAbbr, ezCol: [hc, hc], ezTxt: [mas, mas], level: M.level };
   },
   // college uniforms: home wears color, road wears white (high school too)
   uniFor(c, home, abbr) { const u = this.uniBase(c, home); return abbr && typeof BRANDING !== 'undefined' ? BRANDING.dress(u, abbr, home) : u; },

@@ -62,7 +62,7 @@ function createPlay(setup) {
   if (S.kind === 'scrimmage') buildScrimmage(S); else if (S.kind === 'kickoff') buildKickoff(S); else if (S.kind === 'punt') ST.build(S); else buildFG(S);
   S.user = S.P.find((p) => p.isUser) || null;
   S.deUser = !!(S.user && S.user.role === 'DE' && S.user.team === 'D' && S.kind === 'scrimmage');
-  if (S.deUser) { S.user.maxSpd *= 1.08; S.user.acc *= 1.12; }
+  if (S.deUser) { const hs = diffHs(S); S.user.maxSpd *= 1 + 0.08 * (1 - 0.6 * hs); S.user.acc *= 1 + 0.12 * (1 - 0.6 * hs); }   // the user-DE helper fades on higher difficulty
   if (setup.mp) { // head-to-head: one controller on each side of the ball
     const cpu = setup.mp.cpu;   // 1 v CPU: the computer's side has no human man (its QB / kicker / defender runs on AI)
     if (S.user) { if (cpu && setup.mp.off === cpu) { S.user.isUser = false; S.user = null; } else { S.user.ctl = setup.mp.off; S.user.camDir = 1; } }
@@ -664,19 +664,23 @@ function endMove(S, p) {
   p.move = null;
 }
 
+// 0 on Varsity / MP, 1 on Heisman (negative on Freshman): how much of the user-rusher help is taken away
+function diffHs(S) { return U.clamp(((S.setup && S.setup.diff && S.setup.diff.ai) || 0) / 6, -0.7, 1); }
 function passRushMove(S, p, kind, dx, dy) {
   if (p.moveCD > 0 || !p.eng) return;
   const e = p.eng, b = e.b;
-  p.moveCD = 1.0; S.ev.rushMove = kind; rushTag(S, p, b, kind === 'finesse' ? 'swim' : 'bull');
+  const hs = p.isUser ? Math.max(0, diffHs(S)) : 0;
+  p.moveCD = 1.0 + 0.3 * hs; S.ev.rushMove = kind; rushTag(S, p, b, kind === 'finesse' ? 'swim' : 'bull');
   const blk = nr(b.R.PBK);
   let chance;
   if (kind === 'finesse') chance = 0.22 + 0.55 * nr(p.R.FMV) - 0.3 * blk + (e.t < 0.7 ? 0.1 : 0) + (hasAb(p, 'finesse') ? 0.12 : 0) + p.agi * 0.1;
   else chance = 0.18 + 0.5 * nr(p.R.PMV) * (0.6 + 0.6 * p.str) - 0.3 * nr(b.R.STR) * 0.8 + (hasAb(p, 'power') ? 0.12 : 0);
-  if (U.chance(U.clamp(chance, 0.08, 0.85))) {
+  chance -= 0.08 * hs;   // Heisman tackles have seen every move on tape
+  if (U.chance(U.clamp(chance, 0.06, 0.85 - 0.2 * hs))) {
     shed(S, e, kind === 'finesse' ? 1 : 0.6);
     S.msgs.push(kind === 'finesse' ? 'SWIM — WON' : 'BULL RUSH — WON');
     if (kind === 'power') { b.vx -= 2.5; b.stun = 0.7; }
-  } else { p.stun = 0.4; S.msgs.push('MOVE STOPPED'); }
+  } else { p.stun = 0.4 + 0.25 * hs; S.msgs.push('MOVE STOPPED'); }
 }
 
 // --------------------------------------------------------------------
@@ -847,9 +851,9 @@ function aiQB(S, p, dt) {
   const pressure = nearestOpp(S, p);
   if (pressure.d < 2.4) S.ev.pressure = true;
   // AI throw decision (not used when user is QB)
-  const hold = (S.deUser ? 0.6 : 0) + (S.setup.qbHold || 0);   // qbHold: pass-rush drills give the rusher time to win the rep
+  const hs = Math.max(0, diffHs(S)), hold = (S.deUser ? 0.6 * (1 - 0.65 * hs) : 0) + (S.setup.qbHold || 0);   // qbHold: pass-rush drills give the rusher time to win the rep
   if (!p.isUser && !S.thrown && te > play.drop + hold) {
-    const lim = 1.9 - Math.min(1.1, (te - play.drop - hold) * (S.deUser ? 0.4 : 0.6)) - (pressure.d < 2 ? (S.deUser ? 0.5 : 0.8) : 0);
+    const lim = 1.9 - Math.min(1.1, (te - play.drop - hold) * (S.deUser ? 0.4 + 0.2 * hs : 0.6)) - (pressure.d < 2 ? (S.deUser ? 0.5 + 0.3 * hs : 0.8) : 0);   // Heisman QBs feel the rusher and get it out
     let order = play.read.slice(); if (play.routes.RB && play.routes.RB !== 'block') order.push('RB');
     const userTgt = S.user && S.user.team === 'O' && order.includes(S.user.slot) ? S.user.slot : null;
     // practice drills: every ball goes to one receiver (your WR, or the man you're covering) once his route is up
@@ -1122,7 +1126,7 @@ function updateBlocks(S, dt) {
     let lam = 0.16 * Math.exp(2.8 * (rs - bs)) * (run ? 1.3 : 1);
     if (S.kind === 'kickoff' || S.kind === 'punt') lam *= 5.5;                    // return blocks: set up and squared, they hold a beat
     else if (!['OL', 'TE'].includes(b.role) || Math.abs(r.x - S.los) > 4) lam *= 3.5; // stalk blocks in space don't stick
-    if (r.isUser) lam *= r.role === 'DE' ? 0.75 : 0.3;
+    if (r.isUser) lam *= r.role === 'DE' ? 0.75 - 0.3 * Math.max(0, diffHs(S)) : 0.3;
     if (b.isUser) { // your block: anchor by holding toward him, punch with Space
       const [ix, iy] = S._inp ? inputDir(S, S._inp) : [0, 0], [tx, ty] = U.unit(r.x - b.x, r.y - b.y), into = ix * tx + iy * ty;
       const anchor = into > 0.3, lose = into < -0.3; b.blkT = (b.blkT || 0) + dt;

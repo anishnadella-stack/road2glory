@@ -473,7 +473,7 @@ const MP = {
   },
   fieldInfo() {
     const G = this.G, H = G.teams.A, V = G.teams.B, mas = (H.mascot || H.abbr).toUpperCase();
-    return { weather: { type: 'clear', temp: 62, night: true }, venue: { rows: 16, upper: 12, board: 2, press: true, fill: 0.96, light: true },
+    return { weather: { type: 'clear', temp: 62, night: true }, venue: BRANDING.venue({ rows: 16, upper: 12, board: 2, press: true, fill: 0.96, light: true }, H.abbr, H.lg || G.level),
       board: { l: V.abbr + ' ' + G.score.B, r: H.abbr + ' ' + G.score.A, c: 'Q' + Math.min(4, G.q) + ' ' + U.clock(Math.ceil(G.clock)) },
       homeCol: H.c1, homeCol2: H.c2, awayCol: V.c1, homeAbbr: H.abbr, ezCol: [H.c1, H.c1], ezTxt: [mas, mas], level: G.level };
   },

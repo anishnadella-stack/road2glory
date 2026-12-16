@@ -11,9 +11,9 @@ const PM = {
   base: (() => { try { const s = document.currentScript && document.currentScript.src; return s ? s.slice(0, s.lastIndexOf('/') + 1) : ''; } catch (e) { return ''; } })(),
   // The improved (v20 Blender) model is the only player model. A model that fails these checks is refused with a visible
   // notice (P3D.notice) instead of being drawn wrong or silently replaced. Mirrors js/assets/asset-manifest.json.
-  REQUIRE: { id: 'rtg-player-v27-blender', metaVersion: 1, sourceIncludes: 'Blender', bones: 21,
+  REQUIRE: { id: 'rtg-player-v27b-blender', metaVersion: 1, sourceIncludes: 'Blender', bones: 21,
     parts: ['armsleeves', 'belt', 'body', 'chincup', 'cleats', 'eyes', 'gloves', 'helmet', 'jersey', 'mask0', 'mask1', 'mask2', 'pants', 'socks', 'straps', 'visor'],
-    lod1Parts: ['armsleeves', 'body', 'cleats', 'gloves', 'helmet', 'jersey', 'mask', 'pants', 'socks'], morphs: ['african', 'asian', 'brow', 'jaw', 'lean', 'lineman', 'long', 'nose', 'power'] },
+    lod1Parts: ['armsleeves', 'body', 'cleats', 'gloves', 'helmet', 'jersey', 'mask', 'pants', 'socks'], morphs: ['african', 'asian', 'brow', 'jaw', 'lean', 'lineman', 'long', 'nose', 'power', 'cheek', 'eyeset', 'lips', 'headw', 'chin2', 'openL', 'openR', 'fistL', 'fistR'] },
   validate(meta) {
     const Q = this.REQUIRE, bad = [];
     if (!meta || meta.version !== Q.metaVersion) bad.push('model metadata version ' + (meta && meta.version));
@@ -70,6 +70,7 @@ const PM = {
     const si = A.skinI != null ? A.skinI : 2;
     w.african = U.clamp((si - 2.2) / 3, 0, 0.95); w.asian = si <= 2 && h(2) < 0.1 ? 0.75 : 0;
     for (const [k, i] of [['jaw', 3], ['long', 4], ['nose', 5], ['brow', 6]]) w[k] = -0.45 + h(i) * 1.35;
+    for (const [k, i] of [['cheek', 7], ['eyeset', 8], ['lips', 9], ['headw', 10], ['chin2', 11]]) w[k] = -0.4 + h(i) * 1.3;   // v27: more face shapes
     for (const k of ['lineman', 'power', 'lean']) w[k] = U.clamp(w[k], 0, 1.25);
     return w;
   },
@@ -227,16 +228,67 @@ const PM = {
       return m;
     });
   },
+  // cloth response on the jersey (folds are modelled; this is how the fabric reacts to the pose): diagonal pull folds
+  // under a raised arm, vertical gathers across the chest when the arms reach forward, and a faint ripple at speed.
+  // Driven per frame by PM.drive through m.userData.cloth = (liftL, liftR, reach, flutter); time in .w.
+  clothify(m) {
+    const u = { value: new THREE.Vector4(0, 0, 0, 0) }; m.userData.cloth = u;
+    m.extensions = Object.assign(m.extensions || {}, { derivatives: true });
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uCloth = u;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vJB;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvJB = position;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+uniform vec4 uCloth; varying vec3 vJB;
+float cg(float x, float c, float w) { float d = (x - c) / w; return exp(-d * d); }
+float ch3(vec3 q) { q = fract(q * 0.3183099 + 0.1); q *= 17.0; return fract(q.x * q.y * q.z * (q.x + q.y + q.z)); }
+float cn3(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(ch3(i), ch3(i + vec3(1, 0, 0)), f.x), mix(ch3(i + vec3(0, 1, 0)), ch3(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(ch3(i + vec3(0, 0, 1)), ch3(i + vec3(1, 0, 1)), f.x), mix(ch3(i + vec3(0, 1, 1)), ch3(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+float clothH(vec3 q) {
+  float ay = abs(q.y), side = q.y > 0.0 ? uCloth.x : uCloth.y;
+  float pit = cg(ay, 0.17, 0.05) * cg(q.z, 1.36, 0.1) * side * sin(q.z * 62.0 + q.x * 38.0 + ay * 20.0);
+  float gather = cg(q.y, 0.0, 0.11) * cg(q.z, 1.27, 0.09) * step(0.0, q.x) * uCloth.z * sin(q.y * 75.0 + 0.6 * sin(q.z * 30.0));
+  return pit + gather;
+}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{ float Hc = clothH(vJB) * 0.0028 + (cn3(vJB * 26.0 + vec3(0.0, 0.0, uCloth.w * 4.0)) - 0.5) * 0.0012 * uFlut;   // ripple at speed
+  vec3 dSx = dFdx(-vViewPosition), dSy = dFdy(-vViewPosition); vec2 dH = vec2(dFdx(Hc), dFdy(Hc));
+  vec3 R1 = cross(dSy, normal), R2 = cross(normal, dSx); float fD = dot(dSx, R1) * faceDirection; vec3 vG = sign(fD) * (dH.x * R1 + dH.y * R2);
+  if (abs(fD) > 1e-12) normal = normalize(abs(fD) * normal - vG); }`);
+      sh.uniforms.uFlut = m.userData.flut;
+      sh.fragmentShader = 'uniform float uFlut;\n' + sh.fragmentShader;
+    };
+    m.userData.flut = { value: 0 };
+    m.customProgramCacheKey = () => 'cloth1';
+    return m;
+  },
+  // per frame, near players: corrective + hand shape keys and the jersey's cloth response, from the posed rig
+  _v: null, _w: null, _m: null,
+  drive(rig, p, S, sm, dt, t) {
+    if (!rig || rig.lod !== 0 || !rig.drv) return;
+    if (!this._v) { this._v = new THREE.Vector3(); this._w = new THREE.Vector3(); this._m = new THREE.Matrix4(); }
+    const B = rig.bones, a = this._v, b = this._w, D = rig.drv;
+    rig.root.updateMatrixWorld(true);
+    const inv = this._m.copy(rig.root.matrixWorld).invert();
+    const elev = (u, f) => { a.setFromMatrixPosition(B[u].matrixWorld).applyMatrix4(inv); b.setFromMatrixPosition(B[f].matrixWorld).applyMatrix4(inv); b.sub(a).normalize(); return b; };
+    const L = elev('uarmL', 'farmL'), lz = L.z, lx = L.x, Rr = elev('uarmR', 'farmR'), rz = Rr.z, rx = Rr.x;
+    const ss = (e0, e1, x) => { const q = U.clamp((x - e0) / (e1 - e0), 0, 1); return q * q * (3 - 2 * q); };
+    const k = 1 - Math.exp(-14 * dt), tg = D.t;
+    const liftL = ss(0.05, 0.85, lz), liftR = ss(0.05, 0.85, rz), reach = ss(0.35, 0.85, (lx + rx) / 2) * (1 - Math.max(liftL, liftR));
+    const carry = sm ? sm.tuck : 0, catchW = sm ? sm.catchW : 0, block = sm ? sm.block : 0, cele = p && p.celeb ? 1 : 0;
+    const want = { liftL, liftR, openL: Math.max(catchW, block * 0.7, cele), openR: Math.max(catchW, block * 0.7, cele) * (1 - carry), fistL: 0, fistR: Math.max(carry, p && p.pose === 'stiff' ? 1 : 0) };
+    for (const n in want) { tg[n] = (tg[n] || 0) + (want[n] - (tg[n] || 0)) * k; }
+    for (const [mesh, key, i] of D.keys) mesh.morphTargetInfluences[i] = tg[key] || 0;
+    if (D.cloth) { const sp = p ? Math.hypot(p.vx || 0, p.vy || 0) : 0; D.cloth.value.set(tg.liftL, tg.liftR, reach, (t || 0)); if (D.flut) D.flut.value = U.clamp((sp - 3) / 6, 0, 1); }
+  },
   // muscle definition on the skin: a height field over the bind pose (deltoid cap, biceps/triceps with the groove
   // between them, forearm mass and a vein, traps), turned into shading with screen-space bump mapping, so it
   // follows the skinned arm in any pose. amt scales with the player's build.
-  musclize(m, amt) {
+  musclize(m, amt, tat) {
     m.extensions = Object.assign(m.extensions || {}, { derivatives: true });
     m.onBeforeCompile = (sh) => {
-      sh.uniforms.uMus = { value: amt };
+      sh.uniforms.uMus = { value: amt }; sh.uniforms.uTat = { value: new THREE.Vector4(tat ? tat[0] : 0, tat ? tat[1] : 1, tat ? tat[2] : 0, 0) };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBind;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBind = transformed;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-uniform float uMus; varying vec3 vBind;
+uniform float uMus; uniform vec4 uTat; varying vec3 vBind;
 float segD(vec3 p, vec3 a, vec3 b, out float s, out vec3 rd) { vec3 ab = b - a; s = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0); vec3 c = a + ab * s; rd = normalize(p - c + 1e-5); return length(p - c); }
 float g1(float x, float c, float w) { float d = (x - c) / w; return exp(-d * d); }
 float hsh3(vec3 q) { q = fract(q * 0.3183099 + 0.1); q *= 17.0; return fract(q.x * q.y * q.z * (q.x + q.y + q.z)); }
@@ -254,7 +306,28 @@ float musH(vec3 q) {
   h += on * (0.9 * g1(s, 0.24, 0.2) * (0.6 + 0.4 * smoothstep(-0.5, 0.8, o)) - 0.25 * g1(s, 0.78, 0.18) + 0.2 * g1(o, 0.35 + 0.25 * s, 0.09) * smoothstep(0.15, 0.4, s) * (1.0 - smoothstep(0.75, 0.95, s)));
   vec3 t = (p - vec3(-0.035, 0.11, 1.475)) / vec3(0.05, 0.075, 0.035); h += 0.8 * exp(-dot(t, t));
   return h;
+}
+// tattoo ink (seeded per player): 1 forearm script, 2 sleeve, 3 upper-arm band, on one arm (uTat.y = side)
+float tatInk(vec3 q) {
+  if (uTat.x < 0.5 || q.y * uTat.y < 0.0) return 0.0;
+  vec3 p = vec3(q.x, abs(q.y), q.z); float s, s2; vec3 rd, rd2;
+  vec3 S = vec3(0.008, 0.20, 1.434), E = vec3(0.06, 0.44, 1.30), Wr = vec3(0.237, 0.589, 1.154);
+  float d1 = segD(p, S, E, s, rd), d2 = segD(p, E, Wr, s2, rd2);
+  vec3 ax = normalize(E - S), fw = normalize(vec3(1.0, 0.0, 0.0) - ax * ax.x), ou = cross(ax, fw); float a1 = atan(dot(rd, ou), dot(rd, fw));
+  vec3 ax2 = normalize(Wr - E), fw2 = normalize(vec3(0.0, 0.0, 1.0) - ax2 * ax2.z), ou2 = cross(ax2, fw2); float a2 = atan(dot(rd2, ou2), dot(rd2, fw2));
+  float on1 = 1.0 - smoothstep(0.075, 0.1, d1), on2 = 1.0 - smoothstep(0.06, 0.085, d2), sd = uTat.z * 37.0, ink = 0.0;
+  if (uTat.x < 1.5) {          // script down the inside of the forearm
+    float m = smoothstep(0.22, 0.28, s2) * (1.0 - smoothstep(0.66, 0.72, s2)) * (1.0 - smoothstep(0.45, 0.7, abs(a2 - 2.6)));
+    ink = m * on2 * step(0.6, vn3(vec3(s2 * 90.0, a2 * 9.0, sd))) * step(0.3, fract(s2 * 26.0));
+  } else if (uTat.x < 2.5) {   // full sleeve: bold tribal shapes + shading, shoulder to wrist
+    float n = vn3(vec3(s * 6.0 + sd, a1 * 1.6, sd)) * 0.6 + vn3(vec3(s * 15.0, a1 * 4.0, sd + 3.0)) * 0.4, n2 = vn3(vec3(s2 * 7.0 + sd, a2 * 1.6, sd + 9.0)) * 0.6 + vn3(vec3(s2 * 16.0, a2 * 4.0, sd + 5.0)) * 0.4;
+    ink = on1 * smoothstep(0.52, 0.56, n) * step(0.12, s) + on2 * smoothstep(0.52, 0.56, n2) * (1.0 - smoothstep(0.78, 0.84, s2));
+  } else {                     // band around the upper arm with a zig-zag edge
+    float z = abs(s - 0.55 + 0.035 * sin(a1 * 7.0 + sd)); ink = on1 * (1.0 - smoothstep(0.045, 0.055, z)) * (0.75 + 0.25 * step(0.5, fract(a1 * 3.0)));
+  }
+  return clamp(ink, 0.0, 1.0);
 }`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n{ float ink = tatInk(vBind); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.05, 0.065), ink * 0.82); }');
       sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (0.86 + 0.28 * vn3(vBind * 55.0)), 0.3, 0.8);')
         .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= vec3(1.05, 0.99, 0.95); reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.045, 0.012, 0.006);');   // light scattered in the skin comes back warm
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -263,7 +336,7 @@ float musH(vec3 q) {
   vec3 R1 = cross(dSy, normal), R2 = cross(normal, dSx); float fD = dot(dSx, R1) * faceDirection; vec3 vG = sign(fD) * (dH.x * R1 + dH.y * R2);
   if (abs(fD) > 1e-12) normal = normalize(abs(fD) * normal - vG); }`);
     };
-    m.customProgramCacheKey = () => 'mus2';
+    m.customProgramCacheKey = () => 'mus3';
     return m;
   },
   fabric(key, color, map) { return this.mat('fab|' + key + '|' + color + '|' + (map ? map.uuid : ''), () => new THREE.MeshPhysicalMaterial({ color: map ? 0xffffff : this.col(color), map: map || null, roughness: 0.74, sheen: 0.25, sheenRoughness: 0.6, sheenColor: this.col(color).lerp(new THREE.Color('#ffffff'), 0.1), normalMap: this.knit(), normalScale: new THREE.Vector2(0.25, 0.25) })); },
@@ -308,10 +381,10 @@ float musH(vec3 q) {
       lift.add(m); m.bind(skel); parts[name] = m; return m;
     };
     const musAmt = U.clamp(0.6 + (w.power || 0) * 0.55 + (w.lean || 0) * 0.35 - (w.lineman || 0) * 0.3 + (p.isUser ? 0.15 : 0), 0.3, 1.4);
-    const skinM = this.mat('skin|' + A.skin + '|' + A.hairC + '|' + (A.beard || 0) + '|' + seed, () => this.musclize(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, sheen: 0.22, sheenRoughness: 0.5, sheenColor: this.col(A.skin).lerp(new THREE.Color('#ff7a5c'), 0.5), clearcoat: 0.08, clearcoatRoughness: 0.45 }), musAmt));
+    const skinM = this.mat('skin|' + A.skin + '|' + A.hairC + '|' + (A.beard || 0) + '|' + seed, () => this.musclize(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, sheen: 0.22, sheenRoughness: 0.5, sheenColor: this.col(A.skin).lerp(new THREE.Color('#ff7a5c'), 0.5), clearcoat: 0.08, clearcoatRoughness: 0.45 }), musAmt, A.tat ? [A.tat, A.tatSide || 1, A.tatSeed || 0] : null));
     add('body', skinM);
     add('eyes', this.mat('eyes', () => new THREE.MeshPhysicalMaterial({ map: this.eyeTex, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05 })));
-    const jm = this.mat('jm|' + [uni.jersey, uni.num, uni.stripe, p.num, p.name || '', lvl].join('|'), () => new THREE.MeshPhysicalMaterial({ map: this.jerseyTex(uni, p.num, p.name, lvl), roughness: 0.7, sheen: 0.25, sheenRoughness: 0.55, sheenColor: this.col(uni.jersey).lerp(new THREE.Color('#ffffff'), 0.08), normalMap: this.knit(), normalScale: new THREE.Vector2(0.22, 0.22), side: THREE.DoubleSide }));
+    const jm = this.mat('jm|' + [uni.jersey, uni.num, uni.stripe, p.num, p.name || '', lvl].join('|'), () => this.clothify(new THREE.MeshPhysicalMaterial({ map: this.jerseyTex(uni, p.num, p.name, lvl), roughness: 0.7, sheen: 0.25, sheenRoughness: 0.55, sheenColor: this.col(uni.jersey).lerp(new THREE.Color('#ffffff'), 0.08), normalMap: this.knit(), normalScale: new THREE.Vector2(0.22, 0.22), side: THREE.DoubleSide })));
     add('jersey', jm);
     add('pants', this.fabric('pants', uni.pants, this.pantsTex(uni)));
     add('belt', this.plain('belt', '#151515', 0.5, 0));
@@ -325,8 +398,13 @@ float musH(vec3 q) {
     add('mask' + ms, this.plain('mask', uni.mask || '#a7adb3', 0.38, 0.2, { clearcoat: 0.45, clearcoatRoughness: 0.25 }));   // powder-coated steel
     add('chincup', this.plain('cup', '#f4f4f4', 0.3, 0));
     add('straps', this.plain('strap', '#e8e8e8', 0.6, 0));
+    // hair that shows outside the helmet: locs/twists, or long hair, hanging from the back rim
+    if ((A.hair === 3 || A.hair === 4) && this.parts.locs) add('locs', this.plain('hair', A.hairC || '#1b1410', 0.8, 0, { sheen: 0.4, sheenRoughness: 0.6 }));
+    else if (A.hair === 7 && this.parts.flow) add('flow', this.plain('hair', A.hairC || '#1b1410', 0.7, 0, { sheen: 0.5, sheenRoughness: 0.5 }));
     if (A.visor) add('visor', this.mat('visor|' + A.visorC, () => new THREE.MeshPhysicalMaterial({ color: this.col(/255,170/.test(A.visorC) ? '#ff9a28' : /120,200/.test(A.visorC) ? '#7cc4ff' : '#1a1a1a'), transparent: true, opacity: 0.55, roughness: 0.05, metalness: 0.4, clearcoat: 1, side: THREE.DoubleSide, depthWrite: false })));
-    return { root, bones, skel, J, parts, w, lod: 0, detail: ['eyes', 'straps', 'chincup', 'belt', 'visor'].map((k) => parts[k]).filter(Boolean) };
+    const drv = { t: {}, keys: [], cloth: parts.jersey && parts.jersey.material.userData.cloth, flut: parts.jersey && parts.jersey.material.userData.flut };
+    for (const n in parts) { const m = parts[n], d = this.parts[n] && this.parts[n].dict; if (!d || !m.morphTargetInfluences) continue; for (const key of ['liftL', 'liftR', 'openL', 'openR', 'fistL', 'fistR']) if (d[key] != null) drv.keys.push([m, key, d[key]]); }
+    return { root, bones, skel, J, parts, w, lod: 0, drv, detail: ['eyes', 'straps', 'chincup', 'belt', 'visor', 'locs', 'flow'].map((k) => parts[k]).filter(Boolean) };
   },
   // far players: decimated set (same skeleton, same build/face morphs, plain skin)
   instanceFar(ch) {

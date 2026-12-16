@@ -201,6 +201,9 @@ See `data_src/GAMEPLAY_PENALTIES_CELEBRATIONS.md` for the full report (bugs, sta
 - `index.html`
 - `css/style.css`
 
+## v28 (Dec 16, 2026): faces, hair, tattoos, correctives, hands, cloth response
+See the v28 section of data_src/V27_PLAYER_MODEL.md. Blender: v27.py (extra_keys, build_hair, corrective_lift, cut_jersey_tail), export.py wiring. Runtime: PM.drive (per-frame correctives/hands/cloth), PM.clothify (jersey), tattoo ink in musclize, APPEAR.tat fields (appended after older draws).
+
 ## v27 (Dec 16, 2026): player model overhaul
 See data_src/V27_PLAYER_MODEL.md. Blender changes live in tools/blender/v27.py (imported by stage2.py) and export.py (`nearest_keys`); runtime in playermodel.js (sRGB colours, skin shader, shadows) and player3d.js (shadow maps). Asset id rtg-player-v27-blender.
 

@@ -1,7 +1,9 @@
-# Road to Glory: Gridiron — v27
+# Road to Glory: Gridiron — v28
 
 A College Football 26–style Road to Glory career game that runs locally in your browser.
 Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → recruiting → Early Signing Day → graduation → freshman move-in.
+**v28:** more face variety, locs and long hair under the helmet, tattoos, corrective shape keys so the jersey doesn't stretch under raised arms, open/fist hand poses driven by gameplay, pose-driven jersey folds, and no more jersey showing through the pants in a stance.
+
 **v27:** player model overhaul in Blender — athletic anatomy (MakeHuman muscle targets on arms, shoulders, legs, neck), jerseys that drape over bigger shoulder pads instead of printing muscles, smoother pants, relaxed gloved hands, a better-fitting helmet; accurate team colours on socks/sleeves/gloves and consistent skin tones; skin micro-detail; real-time player shadows. See data_src/V27_PLAYER_MODEL.md.
 
 **v25:** stadiums with real character (CBC's field: red track, aluminium bleachers and press box, tree line, the C B C hillside; horseshoe open ends, Neyland's checkerboard, Georgia's hedges, Boise's blue turf, mountains, skylines and lakes beyond the rim); smooth defensive cameras (spring-damped, speed-limited, throws eased in); user pass rushing tuned by difficulty; title screen layout fixed.

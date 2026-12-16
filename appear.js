@@ -48,6 +48,8 @@ const APPEAR = {
       towel: r() < 0.35, band: r() < 0.4, socksHigh: r() < 0.5, cleat: pick(['#111', '#f2f2f2', '#111', '#c9c9c9']),
       mask: Math.floor(r() * 3), age: r(),
     };
+    // v27 (drawn after every older field, so existing looks are unchanged): tattoo 0 none 1 forearm script 2 sleeve 3 band
+    A.tat = wpick([62, 13, 13, 12]); A.tatSide = r() < 0.5 ? 1 : -1; A.tatSeed = r();
     this.cache.set(seed, A); return A;
   },
   // seed for a career (Road to Glory) player so his look stays fixed across HS → college → NFL

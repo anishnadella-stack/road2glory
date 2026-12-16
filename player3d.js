@@ -282,6 +282,7 @@ const P3D = {
     r.root.matrix.compose(this._pos.set(p.x, p.y, X.pz), this._rot.setFromAxisAngle(this._zAx, yaw + (ch.yawOff || 0)), this._scl.set(sc, sc, sc));
     r.root.matrixWorldNeedsUpdate = true;
     if (!r.root.parent) h.world.add(r.root);
+    if (r.drv) PM.drive(r, p, S, ch.sm, h.dt, S.t);   // correctives, hand poses, cloth response
   },
   _idc: new WeakMap(),
   ident(p, S) { return [JSON.stringify(this.uniOf(p)), p.num, p.ap, p.name, p.role, p.pos, p.slot, p.team, p.w, p.hin, (S.setup && S.setup.level) || ''].join('|'); },

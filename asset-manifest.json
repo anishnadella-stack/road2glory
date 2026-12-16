@@ -1,18 +1,18 @@
 {
- "id": "rtg-player-v27-blender",
- "note": "The improved Blender-built player model (v20 pipeline, v27 anatomy/drape rebuild). tests/assets_check.py and tools/package.py refuse any build whose model files do not match this manifest; playermodel.js refuses to render a model that fails the structural checks below.",
+ "id": "rtg-player-v27b-blender",
+ "note": "The improved Blender-built player model (v20 pipeline, v27 anatomy/drape rebuild + face keys, hand keys, arm-lift correctives, hair). tests/assets_check.py and tools/package.py refuse any build whose model files do not match this manifest; playermodel.js refuses to render a model that fails the structural checks below.",
  "files": {
   "player.glb": {
-   "bytes": 4956428,
-   "sha256": "5dc2d9f687ce346a5ba43f08edcdbe62305c89e64231bed931dfe31a97586e39"
+   "bytes": 5773748,
+   "sha256": "c51ce8be88bee1e06ef39b28929d5e576ab95f7a94c02c695bd1166df0ccab71"
   },
   "player_lod1.glb": {
-   "bytes": 1437192,
-   "sha256": "be79fde543419e5f6fa227e87de74ff6e92b6d0aa395ad3336adfdb863783ac0"
+   "bytes": 1492300,
+   "sha256": "20102c84be0e98c1f05d89aff6c3e66c8ea9bbfb9d4cb84d7c00b30949852548"
   },
   "player.json": {
-   "bytes": 9027,
-   "sha256": "f847255aa4f4ecb49c5d09e7fa8b89a683f74ad1e686c17ca762519cd14c3ca3"
+   "bytes": 15391,
+   "sha256": "d2d0a252cd8791ba445308e474cd15d54c581cad5c0349fba8a2162628336e84"
   },
   "eye.png": {
    "bytes": 610817,
@@ -61,7 +61,16 @@
    "lineman",
    "long",
    "nose",
-   "power"
+   "power",
+   "cheek",
+   "eyeset",
+   "lips",
+   "headw",
+   "chin2",
+   "openL",
+   "openR",
+   "fistL",
+   "fistR"
   ]
  }
 }

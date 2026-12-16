@@ -1,4 +1,4 @@
-# Road to Glory: Gridiron — v25
+# Road to Glory: Gridiron — v26
 
 A College Football 26–style Road to Glory career game that runs locally in your browser.
 Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → recruiting → Early Signing Day → graduation → freshman move-in.

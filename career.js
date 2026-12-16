@@ -94,7 +94,7 @@ const CAREER = {
   async title() {
     IN.active = false;
     const saves = await SAVE.list(); const latest = saves.filter((s) => s.data && s.data.kind !== 'franchise').sort((a, b) => (b.data._savedAt || '').localeCompare(a.data._savedAt || ''))[0];
-    UI.render(`<div class="title-screen live"><div class="t-ver" title="Game version">${GAME_VERSION}</div>
+    UI.render(`<div class="title-screen live">
       <div class="t-logo"><div class="t-kicker">HS · COLLEGE · NFL</div><h1>ROAD TO<br>GLORY</h1></div>
       <div class="t-menu">
         ${latest ? `<button class="t-btn hot" id="tContinue"><i>▶</i><span>CONTINUE<small>${U.esc(latest.data._meta.name)} · ${latest.data._meta.pos}</small></span></button>` : ''}

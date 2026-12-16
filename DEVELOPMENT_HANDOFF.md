@@ -201,6 +201,9 @@ See `data_src/GAMEPLAY_PENALTIES_CELEBRATIONS.md` for the full report (bugs, sta
 - `index.html`
 - `css/style.css`
 
+## v26 (Dec 15, 2026): title screen restored
+- Title screen markup and CSS are back to the v23 layout. The version tag is no longer inside `.title-screen` (any extra child there breaks its grid); it's `#gameVer` in index.html, a fixed bottom-left overlay shown only while the title screen is up (`body:has(#app:not(.hidden) .title-screen)`), text from `GAME_VERSION`.
+
 ## v25 (Dec 15, 2026): stadiums, defensive camera, DE difficulty
 - **brand.js** `STADIUM_FX` profiles (shape bowl/horseshoe/sides/hs, cap, track, turf, ez checker, hedge, scene, hill letters) + `BRANDING.venue(base, abbr, level)`; used by match, mp, attract and franchise venues. High-school fields default to bleachers + track + trees.
 - **render.js** `horizon()` (trees / mountains / skyline / lake / upper-deck band), `landmarks()` (hillside letters), `hedge()`, `trackCol()`; HS bleachers (home 8–92, visitors 25–75, plank lines, press box, corner light poles); horseshoe skips the x < 0 end stands; checkerboard end zones; scoreboard text no longer overlaps.

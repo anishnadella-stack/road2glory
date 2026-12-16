@@ -538,4 +538,6 @@ em.up{color:var(--ok);font-style:normal}em.dn{color:var(--bad);font-style:normal
 #modal:has(.arc3d){background:transparent;backdrop-filter:none;align-items:flex-end;pointer-events:none}
 .mbox.arc3d{pointer-events:auto;width:min(760px,96vw);margin:0 auto 14px;background:rgba(10,14,24,.88);backdrop-filter:blur(3px);padding:10px 14px}
 .mbox.arc3d #arcCv{height:110px;width:100%}.mbox.arc3d h2{font-size:20px;margin:0}.mbox.arc3d p.dim{margin:4px 0;font-size:12px}
-.title-screen.live > .t-ver,.t-ver{position:absolute;right:18px;bottom:14px;font:700 13px/1 Oswald,Impact,sans-serif;letter-spacing:.12em;color:rgba(255,255,255,.55);z-index:3;pointer-events:none}
+/* version tag: its own fixed overlay in the bottom-left corner of the title screen, outside the menu layout */
+#gameVer{position:fixed;left:12px;bottom:10px;font:600 12px/1 Oswald,Impact,sans-serif;letter-spacing:.12em;color:rgba(255,255,255,.45);z-index:5;pointer-events:none;display:none}
+body:has(#app:not(.hidden) .title-screen) #gameVer{display:block}

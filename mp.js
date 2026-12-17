@@ -369,16 +369,17 @@ const MP = {
     const G = this.G, C = this.choices, off = G.poss, def = this.other(off);
     if (G.phase === 'coin') return this.coinResolve(C);
     if (G.phase === 'kickoff') {
-      const k = C[G.kicking]; if (k.onside) return this.onside();
-      const rc = C[this.other(G.kicking)]; this._ret = rc && rc.ret || 'RM';
-      return this.launch('kickoff', null, null, 'KR');
+      const k = C[G.kicking], rc = C[this.other(G.kicking)]; this._ret = rc && rc.ret || 'RM';
+      this._onside = k.onside ? { dir: k.dir != null ? +k.dir : 1 } : null;   // v30: onside kicks are live plays (kicker meter, bouncing ball, recovery rules)
+      if (k.onside) this.toastAll('ONSIDE KICK' + (k.dir == 0 ? ' · POP' : k.dir < 0 ? ' · LEFT' : ' · RIGHT'));
+      return this.launch('kickoff', null, null, k.onside ? 'FL' : 'KR');
     }
     if (G.phase === 'pat') return this.launch('pat', null, null, null);
     const oc = C[off], dc = C[def] || { id: 'C3', slot: 'LB2' }; this._dsel = dc;
     if (G.phase === 'call' && !this.burn(oc)) return;
     if (oc.k === 'punt') { this._ret = dc.pr || 'PRM'; return this.launch('punt', null, null, 'PR'); }
     if (oc.k === 'fg') return this.launch('fg', null, null, dc.slot);
-    const play = PLAYS.find((p) => p.id === oc.id) || PLAYS[0];
+    const play = mpPlayById(oc.id) || PLAYS[0];
     if (G.phase === 'call' && PLAYLOCK.reason(this.lockG(off), play)) { this.choices[off] = null; this.push(); return; }
     if (G.phase === 'call') PLAYLOCK.mark(this.lockG(off), play);
     this.launch('scrimmage', oc.flip ? PLAYLOCK.flipped(play) : play, dc.id, dc.slot);
@@ -475,6 +476,7 @@ const MP = {
       mp: { cpu: this.cpu || null, off: this.ctlOf(off), def: this.ctlOf(def), defSlot: defSlot || (kind === 'fg' || kind === 'pat' ? 'R0' : kind === 'kickoff' ? 'KR' : kind === 'punt' ? 'PR' : 'LB2') },
     };
     if (kind === 'kickoff' || kind === 'punt') s.ret = this._ret || (kind === 'punt' ? 'PRM' : 'RM');
+    if (kind === 'kickoff' && this._onside) { s.onside = this._onside; this._onside = null; }
     if (kind === 'scrimmage' && this._dsel) { s.defForm = DEF_FORMS[this._dsel.form] ? this._dsel.form : undefined; s.adj = this._dsel.adj || {}; }
     if (two && kind === 'scrimmage') { s.los = G.level === 'nfl' ? 98 : 97; s.firstDownX = 100; }
     // how ready the defense is for a fake: short yardage and a team that has already faked one tonight are on alert
@@ -555,7 +557,9 @@ const MP = {
     if (S.result) m.R = { desc: S.result.desc };
     // v29: what the animation layer needs on the other screen — thrown flags, foul acts, tackle / strip / breakup / bobble tags
     if (S.flagObjs && S.flagObjs.length) m.fl = S.flagObjs.map((f) => [f.t0, f.fx, f.fy, f.fz, f.tx, f.ty, f.T, f.spin]);
-    const act = []; S.P.forEach((p, i) => { const a = [i, p.move || '', p.foulAct || '', p.foulT ?? -1, p.pbu ? p.pbu.kind : '', p.pbu ? p.pbu.t : -1, p.bob ?? -1, p.punchT ?? -1, p.tkKind || '']; if (a[1] || a[2] || a[4] || a[6] >= 0 || a[7] >= 0 || a[8]) act.push(a); }); if (act.length || this._actOn) { m.act = act; this._actOn = act.length > 0; }
+    const act = []; S.P.forEach((p, i) => { const a = [i, p.move || '', p.foulAct || '', p.foulT ?? -1, p.pbu ? p.pbu.kind : '', p.pbu ? p.pbu.t : -1, p.bob ?? -1, p.punchT ?? -1, p.tkKind || '', p.pumpT ?? -1, p.statueT ?? -1, p.fakeT ?? -1, p.pushT ?? -1, p.tushT ?? -1, p.gaveT ?? -1]; if (a[1] || a[2] || a[4] || a[6] >= 0 || a[7] >= 0 || a[8] || a.slice(9).some((v) => v >= 0)) act.push(a); }); if (act.length || this._actOn) { m.act = act; this._actOn = act.length > 0; }
+    if (S.tr) m.tr = [S.tr.i, S.tr.done ? 1 : 0, S.tr.passer ? S.P.indexOf(S.tr.passer) : -1];
+    if (S.onside) m.os = [S.onside.far ? 1 : 0, S.onside.touchR ? 1 : 0, S.onside.kicked ? 1 : 0];
     if (S.lat) m.lat = [S.P.indexOf(S.lat.from), S.P.indexOf(S.lat.tgt), S.lat.px, S.lat.py, S.lat.t0, S.lat.T, S.lat.toss ? 1 : 0];
     m.st = S.t; if (S.cm) m.cm = { o: S.cm.owner ? S.P.indexOf(S.cm.owner) : -1, g: S.P.indexOf(S.cm.tg), a: S.cm.tArr, op: S.cm.open, q: S.cm.q, off: S.cm.off };
     return m;
@@ -769,7 +773,9 @@ const MP = {
       if (m.land) S.pass = { land: { x: m.land[0], y: m.land[1] }, t0: m.land[2], T: m.land[3], target: null, tried: new Set(), prev: {} }; else if (!S.thrown) S.pass = null;
       if (m.k && S.kick) Object.assign(S.kick, m.k);
       S.flagObjs = m.fl ? m.fl.map((a) => ({ t0: a[0], fx: a[1], fy: a[2], fz: a[3], tx: a[4], ty: a[5], T: a[6], spin: a[7] })) : S.flagObjs && S.phase !== 'pre' ? S.flagObjs : [];
-      if (m.act) { for (const p of P) { p.move = null; p.foulAct = null; p.pbu = null; p.bob = null; p.punchT = null; p.tkKind = null; } for (const a of m.act) { const q = P[a[0]]; if (!q) continue; q.move = a[1] || null; q.foulAct = a[2] || null; if (a[3] >= 0) q.foulT = a[3]; if (a[4]) q.pbu = { kind: a[4], t: a[5] }; q.bob = a[6] >= 0 ? a[6] : null; q.punchT = a[7] >= 0 ? a[7] : null; q.tkKind = a[8] || null; } }
+      if (m.act) { for (const p of P) { p.move = null; p.foulAct = null; p.pbu = null; p.bob = null; p.punchT = null; p.tkKind = null; } for (const a of m.act) { const q = P[a[0]]; if (!q) continue; q.move = a[1] || null; q.foulAct = a[2] || null; if (a[3] >= 0) q.foulT = a[3]; if (a[4]) q.pbu = { kind: a[4], t: a[5] }; q.bob = a[6] >= 0 ? a[6] : null; q.punchT = a[7] >= 0 ? a[7] : null; q.tkKind = a[8] || null; ['pumpT', 'statueT', 'fakeT', 'pushT', 'tushT', 'gaveT'].forEach((k, j) => { q[k] = a[9 + j] >= 0 ? a[9 + j] : null; }); } }
+      if (m.tr) S.tr = { i: m.tr[0], done: !!m.tr[1], passer: P[m.tr[2]] || null };
+      if (m.os && S.onside) { S.onside.far = !!m.os[0]; S.onside.touchR = !!m.os[1]; S.onside.kicked = !!m.os[2]; }
       S.lat = m.lat && P[m.lat[0]] && P[m.lat[1]] ? { from: P[m.lat[0]], tgt: P[m.lat[1]], px: m.lat[2], py: m.lat[3], t0: m.lat[4], T: m.lat[5], toss: !!m.lat[6], tried: new Set() } : null;
       if (m.st != null) S.t = m.st;
       S.cm = m.cm ? { owner: P[m.cm.o] || null, tg: P[m.cm.g], tArr: m.cm.a, open: m.cm.op, q: m.cm.q, off: m.cm.off } : null;
@@ -832,7 +838,8 @@ const MP = {
     if (need === 'wait' || mine) { title = mine ? 'LOCKED IN' : 'OPPONENT IS DECIDING'; body = `<div class="mp-wait"><i></i><i></i><i></i></div>`; }
     else if (need === 'coinCall') { title = 'COIN TOSS · CALL IT'; body = `<div class="ps-grid"><button class="pcard" data-c='{"k":"coin","call":"heads"}'><b>HEADS</b><span>Call it in the air</span></button><button class="pcard" data-c='{"k":"coin","call":"tails"}'><b>TAILS</b><span>Call it in the air</span></button></div>`; }
     else if (need === 'coinPick') { title = 'YOU WON THE TOSS'; body = `<div class="ps-grid"><button class="pcard" data-c='{"k":"coinPick","pick":"recv"}'><b>RECEIVE</b><span>Ball first</span></button><button class="pcard" data-c='{"k":"coinPick","pick":"defer"}'><b>DEFER</b><span>Kick now · ball to open the 2nd half</span></button></div>`; }
-    else if (need === 'ko') { title = 'YOUR KICKOFF'; body = `<div class="ps-grid"><button class="pcard" data-c='{"k":"ko"}'><b>KICK DEEP</b><span>Aim A/D · Space ×3</span></button><button class="pcard" data-c='{"k":"ko","onside":1}'><b>ONSIDE</b><span>~12% recovery</span></button></div>`; }
+    else if (need === 'ko') { title = 'YOUR KICKOFF'; const ok = (d, n, s) => `<button class="pcard" data-c='{"k":"ko","onside":1,"dir":${d}}'><b>${n}</b><span>${s}</span></button>`;
+      body = `<div class="ps-grid"><button class="pcard" data-c='{"k":"ko"}'><b>KICK DEEP</b><span>Aim A/D · Space ×3</span></button>${ok(-1, 'ONSIDE · LEFT', 'Bunched left · big hop to the sideline')}${ok(0, 'ONSIDE · POP', 'High pop-up over the front line')}${ok(1, 'ONSIDE · RIGHT', 'Bunched right · big hop to the sideline')}</div><div class="ps-note">Onside: you kick it live (aim, power, accuracy). Your team can only recover it after it goes 10 yards or they touch it.</div>`; }
     else if (need === 'ret') { title = 'KICK RETURN'; body = `<div class="ps-grid st">${RET_CALLS.map((c) => `<button class="pcard" data-c='{"k":"ret","ret":"${c.id}"}'><b>${c.name}</b><span>${c.tag}</span></button>`).join('')}</div><p class="ps-hint">You control the returner · V: take a knee in the end zone</p>`; }
     else if (need === 'pat') { title = 'TRY'; body = `<div class="ps-grid"><button class="pcard" data-c='{"k":"xp"}'><b>EXTRA POINT</b><span>Kick it</span></button><button class="pcard" data-c='{"k":"two"}'><b>GO FOR 2</b><span>Pick a play</span></button></div>`; }
     else if (need === 'off' || need === 'off2') { title = need === 'off2' ? '2-POINT TRY' : 'YOUR CALL'; body = this.offCards(need === 'off2'); }
@@ -864,12 +871,31 @@ const MP = {
   offCards(two) {
     const G = this.G, me = this.mySide(), LG = this.lockG(me), tab = this._tab || 'pass';
     const fg4 = !two && (G.down === 4 || (this.late() && G.clock <= 30)) && 100 - G.ballOn + 17 <= 62;
-    const tabs = `<div class="ps-tabs">${[['pass', 'PASS'], ['run', 'RUN'], ['pa', 'PLAY ACTION'], ['screen', 'SCREEN'], ['trick', 'TRICK'], ['goal', two || G.ballOn >= 90 ? 'GOAL LINE' : null]].filter((t) => t[1]).map(([k, n]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}<button class="flipb ${this._flip ? 'on' : ''}" data-flip="1">⇄ FLIP</button></div>`;
+    const tabs = `<div class="ps-tabs">${[['pass', 'PASS'], ['run', 'RUN'], ['pa', 'PLAY ACTION'], ['screen', 'SCREEN'], ['short', 'SHORT YDG'], ['trick', 'TRICK'], ['situ', this.kneelOK(me) ? 'SITUATION ★' : null], ['goal', two || G.ballOn >= 90 ? 'GOAL LINE' : null]].filter((t) => t[1]).map(([k, n]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}<button class="flipb ${this._flip ? 'on' : ''}" data-flip="1">⇄ FLIP</button></div>`;
     const ST = !two && G.down === 4 ? `<div class="ps-grid st">${fg4 ? `<button class="pcard" data-c='{"k":"fg"}'><b>FIELD GOAL</b><span>${100 - G.ballOn + 17} yds</span></button>` : ''}<button class="pcard" data-c='{"k":"punt"}'><b>PUNT</b><span>Live · aim, power, accuracy</span></button></div>` : (fg4 ? `<div class="ps-grid st"><button class="pcard" data-c='{"k":"fg"}'><b>FIELD GOAL</b><span>${100 - G.ballOn + 17} yds</span></button></div>` : '');
     const list = PLAYS.filter((p) => (tab === 'pa' ? (p.cat === 'pa' || p.cat === 'rpo') : p.cat === tab) && (!p.hail || PLAYLOCK.hailOK(G)) && (!two || p.st !== 'punt'));
     const cards = list.map((p0) => { const p = this._flip ? PLAYLOCK.flipped(p0) : p0, lk = two ? null : PLAYLOCK.reason(LG, p0); return `<button class="pcard art ${lk ? 'locked' : ''}" ${lk ? 'disabled' : ''} data-play="${p0.id}"><svg class="rsvg" viewBox="0 0 120 64">${MATCH.routeArt(p, 0, false, (q) => this.artSetup(q))}</svg><b class="pname">${p.name}</b><span>${(FORMATIONS[p.form] || {}).name}</span>${lk ? `<em class="lockb">🔒 ${lk}</em>` : ''}</button>`; }).join('');
     const tempo = two ? '' : `<div class="ps-tabs tempo-row"><span>TEMPO</span><button class="${this._hurry ? '' : 'on'}" data-hurry="0">HUDDLE${G.chew ? ' · CHEW CLOCK' : ''}</button><button class="${this._hurry ? 'on' : ''}" data-hurry="1">NO-HUDDLE</button>${G.burnPending && G.down <= 4 ? `<button class="spikeb" data-c='{"k":"spike"}'>⏱ SPIKE${G.down >= 4 ? ' (4TH DOWN!)' : ''}</button>` : ''}<em class="clk-note">${G.burnPending ? (this._hurry ? 'Clock running · no-huddle snap ≈ 7 s' : G.chew ? 'Clock running · Chew Clock runs it down ≈ 28 s' : 'Clock running') : 'Clock stopped'}</em></div>`;
+    if (tab === 'trick' || tab === 'short' || tab === 'situ') return `${ST}${tempo}${tabs}${this.specialCards(tab, two, LG)}`;
     return `${ST}${tempo}${tabs}<div class="ps-grid" id="psGrid">${cards}</div>`;
+  },
+  // v30: victory formation is offered only when kneeling actually ends it: ahead, the clock in your hands
+  kneelOK(side) {
+    const G = this.G; if (!G || G.phase === 'two' || G.poss !== side) return false;
+    const lead = G.score[side] - G.score[this.other(side)], half = G.q === 2 || G.q >= 4;
+    return half && G.clock <= 150 && (G.q === 2 ? lead >= 0 : lead > 0) && G.down <= 4;
+  },
+  // trick / short-yardage / situation playsheet: bigger cards with the diagram, the formation, the exchange count and risk,
+  // what each man does, and the sequence — kept out of the standard tabs
+  specialCards(tab, two, LG) {
+    const G = this.G, flip = this._flip, lst = MP_PLAYS.filter((p) => p.cat === tab).concat(tab === 'trick' ? PLAYS.filter((p) => p.cat === 'trick') : tab === 'short' ? PLAYS.filter((p) => ['sneak', 'gl_qbsneak', 'dive'].includes(p.id)) : []);
+    const cards = lst.map((p0) => {
+      const p = flip ? PLAYLOCK.flipped(p0) : p0, lk = two ? (p0.kneel ? 'NOT ON A TRY' : null) : PLAYLOCK.reason(LG, p0) || (p0.kneel && !this.kneelOK(this.mySide()) ? 'LATE LEAD ONLY' : null);
+      const risk = p0.risk ? `<em class="risk r-${p0.risk.toLowerCase()}">${p0.risk} RISK${p0.exch ? ' · ' + p0.exch + ' EXCHANGE' + (p0.exch > 1 ? 'S' : '') : ''}</em>` : '';
+      const asg = p0.assign ? `<ul class="asg">${Object.entries(p0.assign).map(([s, t]) => `<li><b>${s}</b> ${U.esc(t)}</li>`).join('')}</ul>` : '';
+      return `<button class="pcard art spc ${lk ? 'locked' : ''}" ${lk ? 'disabled' : ''} data-play="${p0.id}"><svg class="rsvg" viewBox="0 0 120 64">${MATCH.routeArt(p, 0, false, (q) => this.artSetup(q))}</svg><b class="pname">${p0.name}</b><span>${(FORMATIONS[p0.form] || {}).name || ''}</span>${risk}<p class="pdesc">${U.esc(p0.desc || '')}</p>${asg}${lk ? `<em class="lockb">🔒 ${lk}</em>` : ''}</button>`;
+    }).join('');
+    return `<div class="ps-grid spgrid" id="psGrid">${cards || '<div class="ps-note">Nothing here right now.</div>'}</div>`;
   },
   // Madden-style defensive playsheet: front, category tabs, real diagrams for every call, your player's job, adjustments
   defCards() {
@@ -908,7 +934,7 @@ const CPUC = {
     const G = MP.G, me = MP.cpu, you = MP.other(me), diff = G.score[me] - G.score[you], late = G.q >= 4 && G.clock <= 240, endHalf = G.q === 2 && G.clock <= 60;
     if (need === 'coinCall') return { k: 'coin', call: U.chance(0.5) ? 'heads' : 'tails' };
     if (need === 'coinPick') return { k: 'coinPick', pick: U.chance(0.7) ? 'defer' : 'recv' };
-    if (need === 'ko') return { k: 'ko', onside: late && diff < 0 && diff >= -16 && G.clock <= 150 ? 1 : 0 };
+    if (need === 'ko') { const os = late && diff < 0 && diff >= -16 && G.clock <= 150; return { k: 'ko', onside: os ? 1 : 0, dir: os ? U.pick([-1, 1, 1, 0]) : 0 }; }
     if (need === 'ret') return { k: 'ret', ret: U.pick(RET_CALLS).id };
     if (need === 'pat') return G.q >= 4 && [-2, -5, -10, -9, 1].includes(diff) ? { k: 'two' } : { k: 'xp' };
     if (need === 'def') return this.def(MP);
@@ -926,6 +952,9 @@ const CPUC = {
     }
     if (!two && endHalf && fgYds <= 50 && G.clock <= 8) return { k: 'fg', hurry: 1 };
     const LG = MP.lockG(MP.cpu), ok = (p) => !p.hail && p.st !== 'punt' && !p.fake && !(LG && PLAYLOCK.reason(LG, p));
+    if (!two && MP.kneelOK(MP.cpu)) return { k: 'play', id: 'victory', flip: 0, hurry: 0 };   // up late: take a knee
+    if (!two && G.toGo <= 1 && G.down >= 3 && Math.random() < 0.5) return { k: 'play', id: 'tush', flip: 0, hurry };
+    if (!two && !late && Math.random() < 0.03) { const tl = MP_PLAYS.filter((p) => p.cat === 'trick' && !(LG && PLAYLOCK.reason(LG, p))); if (tl.length) return { k: 'play', id: U.pick(tl).id, flip: Math.random() < 0.5 ? 1 : 0, hurry }; }
     let cats;
     if (two || toGoal <= 5) cats = ['goal', 'run', 'pass', 'pa'];
     else if (hurry) cats = ['pass', 'pass', 'screen'];

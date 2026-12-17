@@ -77,7 +77,7 @@ const RN = {
     // defense cam: keep YOUR defender and the ball both in frame — higher and further back, centred between them
     const du = me && me.team === 'D' ? me : null;
     let defCam = !!kb;
-    if (!O && du && !du.down && S.phase !== 'pre' && S.kind === 'scrimmage' && car !== du) {
+    if (!O && du && !du.down && S.kind === 'scrimmage' && car !== du && !(S.phase === 'pre' && S.mpPick)) {
       const v = this.defCam(S, du, preset); fx = v.fx; fy = v.fy; back = v.back; h = v.h; defCam = true; this._camSrc = v.tag;
     }
     // receiver cam: on pass plays follow YOU, pulled back far enough to see the QB deliver it to you
@@ -89,7 +89,7 @@ const RN = {
       }
     }
     if (O) { fx = b.x; fy = b.y; back = O.back; h = O.h; }
-    const tx = fx - c.dir * back, ty = U.clamp(fy * (defCam ? 0.9 : 0.75), -18, 18); this._camT = [tx, ty, h, defCam ? this._camSrc : 'std'];
+    const tx = fx - c.dir * back, ty = U.clamp(fy * (defCam ? 0.9 : 0.75), -18, 18); this._camT = [tx, ty, h, defCam ? this._camSrc : 'std']; this._camLook = [fx, fy];
     // critically damped spring with a speed cap: framing changes (snap, throw, catch, tackle) ease in and out
     // instead of whipping the lens across the field in a frame or two
     if (snap || !(dt > 0) || c.vx == null) { if (snap || c.vx == null) { c.x = snap ? tx : c.x; c.y = snap ? ty : c.y; c.h = snap ? h : c.h; } c.vx = c.vy = c.vh = 0; }
@@ -126,21 +126,35 @@ const RN = {
     const mode = this.defMode(S, du);
     let tag = 'x'; const blend = (ax, ay, w, wy, bk, hh) => ({ fx: U.lerp(ax, du.x, w), fy: U.lerp(ay, du.y, wy), back: bk, h: hh, tag });
     if (L && this.ballCall(S, du)) { tag = 'ball'; const gap = Math.hypot(du.x - L.x, du.y - L.y); return blend(L.x, L.y, 0.45, 0.5, preset.back + 2 + Math.min(6, gap * 0.25), preset.h + 2 + Math.min(4, gap * 0.15)); }
-    if (car && (car.slot !== 'QB' || S.runPhase || S.scrambleT != null)) {   // pursuit
-      tag = 'pursuit';      const gap = Math.hypot(du.x - car.x, du.y - car.y); return blend(car.x, car.y, 0.5, 0.55, preset.back + 3 + Math.min(10, gap * 0.35), preset.h + 3 + Math.min(8, gap * 0.25));
+    if (car && (car.slot !== 'QB' || S.runPhase || S.scrambleT != null)) {   // pursuit: you and the ball carrier
+      tag = 'pursuit'; const gap = Math.hypot(du.x - car.x, du.y - car.y); return blend(car.x, car.y, 0.55, 0.6, preset.back + 2.5 + Math.min(9, gap * 0.32), preset.h + 2.5 + Math.min(7, gap * 0.22));
     }
-    // v29 ball tracking: once the pass is in the air every defender (DE, LB, CB, S) gets a frame that follows the football
-    // toward its landing spot while keeping him in the shot — the spring smooths the swing from the pre-throw view
-    if (L && !S.pass.away) { tag = 'track'; const fl2 = S.pass.T ? U.clamp((S.t - S.pass.t0) / S.pass.T, 0, 1) : 1, bx = U.lerp(b.x, L.x, 0.35 + 0.4 * fl2), by = U.lerp(b.y, L.y, 0.35 + 0.4 * fl2), gp = Math.hypot(du.x - bx, du.y - by);
-      return blend(bx, by, mode === 'rush' ? 0.3 : 0.42, mode === 'rush' ? 0.35 : 0.45, preset.back + 3 + Math.min(10, gp * 0.32), preset.h + 3 + Math.min(7, gp * 0.22)); }
-    // on a throw the anchor slides from the QB to the catch point over the flight (no one-frame cut to the landing spot)
-    const q0 = qb || b, fl = L && S.pass.T ? U.clamp((S.t - S.pass.t0) / S.pass.T, 0, 1) : 1, e = fl * fl * (3 - 2 * fl);
-    const ax = L ? U.lerp(q0.x, L.x, e) : q0.x, ay = L ? U.lerp(q0.y, L.y, e) : q0.y, gap = Math.hypot(du.x - ax, du.y - ay); tag = mode;
-    if (mode === 'rush') return blend(ax, ay, 0.62, 0.7, Math.max(5.5, preset.back - 1.5 + Math.min(4, gap * 0.25)), Math.max(2.6, preset.h - 0.6));
-    if (mode === 'man') { const t = S.P.find((p) => p.team === 'O' && p.slot === A.tgt); const tx = t ? U.lerp(ax, t.x, 0.45) : ax, ty = t ? U.lerp(ay, t.y, 0.55) : ay; return blend(tx, ty, 0.55, 0.62, preset.back + 2.5 + Math.min(7, gap * 0.25), preset.h + 2 + Math.min(4, gap * 0.12)); }
-    if (mode === 'deep') return blend(ax, ay, 0.45, 0.45, preset.back + 7 + Math.min(8, gap * 0.25), preset.h + 6.5 + Math.min(6, gap * 0.15));
-    return blend(ax, ay, 0.5, 0.55, preset.back + 3.5 + Math.min(8, gap * 0.3), preset.h + 3.5 + Math.min(6, gap * 0.2));   // underneath zone
+    // v30 position cameras: the frame is built around YOUR defender's job, never around the quarterback
+    const pos = this.defPos(du), O2 = S.P.filter((p) => p.team === 'O'), elig = O2.filter((p) => p.role !== 'OL' && p.slot !== 'QB' && p.slot !== 'C');
+    const nearest = (arr, f) => arr.filter(f || (() => true)).sort((a, c) => U.dist(a, du) - U.dist(c, du))[0];
+    let lx = du.x, ly = du.y, wMe = 0.55, bk = preset.back, hh = preset.h;
+    if (pos === 'CB') {   // you + the receiver you're covering, and the cushion between you
+      const r = (A.type === 'man' && S.P.find((p) => p.team === 'O' && p.slot === A.tgt)) || nearest(elig, (p) => Math.abs(p.y - du.y) < 12) || nearest(elig);
+      if (r) { lx = r.x; ly = r.y; } const gap = r ? U.dist(r, du) : 0; tag = 'cb'; wMe = 0.6; bk = 5.5 + Math.min(7, gap * 0.45); hh = 3 + Math.min(4, gap * 0.18);
+    } else if (pos === 'S') {   // the deep half / middle: every receiver heading into your area
+      const inA = elig.filter((p) => Math.abs(p.y - du.y) < 16 && p.x > S.los - 2), cx = inA.length ? inA.reduce((s, p) => s + p.x * (1 + Math.max(0, p.x - S.los) * 0.08), 0) / inA.reduce((s, p) => s + 1 + Math.max(0, p.x - S.los) * 0.08, 0) : S.los, cyy = inA.length ? inA.reduce((s, p) => s + p.y, 0) / inA.length : du.y;
+      lx = cx; ly = cyy; tag = 's'; wMe = 0.5; const gap = Math.hypot(du.x - cx, du.y - cyy); bk = 8 + Math.min(8, gap * 0.3); hh = 5.5 + Math.min(5, gap * 0.15);
+    } else if (pos === 'LB') {   // the formation in front of you: backs, tight ends, the blockers coming at you
+      const bf = O2.filter((p) => (p.slot === 'RB' || p.slot === 'FB' || p.slot === 'TE' || p.role === 'OL') && Math.abs(p.y - du.y) < 10), cx = bf.length ? bf.reduce((s, p) => s + p.x, 0) / bf.length : S.los, cyy = bf.length ? bf.reduce((s, p) => s + p.y, 0) / bf.length : du.y;
+      lx = cx; ly = cyy; tag = 'lb'; wMe = 0.55; bk = 6.5 + Math.min(5, Math.abs(du.x - cx) * 0.3); hh = 4.2;
+    } else if (pos === 'DE') {   // the tackle you're beating, with the QB in the background (not the subject)
+      const ot = (du.eng && du.eng.b) || nearest(O2, (p) => p.role === 'OL'), q = qb || b;
+      lx = ot ? U.lerp(ot.x, q.x, 0.3) : q.x; ly = ot ? U.lerp(ot.y, q.y, 0.25) : q.y; tag = 'de'; wMe = 0.62; bk = 5.2; hh = 2.7;
+    } else {   // DT: the interior linemen on you, and the ball if it's handed off inside
+      const ol = (du.eng && du.eng.b) || nearest(O2, (p) => p.role === 'OL'); lx = ol ? ol.x : S.los; ly = ol ? ol.y : du.y; tag = 'dt'; wMe = 0.65; bk = 5; hh = 2.9;
+    }
+    // ball in the air: stay on your man / your area, but lean the frame toward the football (CB/S/LB more, the rush less)
+    if (L && !S.pass.away) { const fl2 = S.pass.T ? U.clamp((S.t - S.pass.t0) / S.pass.T, 0, 1) : 1, bx = U.lerp(b.x, L.x, 0.35 + 0.4 * fl2), by = U.lerp(b.y, L.y, 0.35 + 0.4 * fl2), k = pos === 'DE' || pos === 'DT' ? 0.45 : 0.5;
+      lx = U.lerp(lx, bx, k); ly = U.lerp(ly, by, k); const gp = Math.hypot(du.x - bx, du.y - by); bk += Math.min(8, gp * 0.28); hh += Math.min(5, gp * 0.18); tag += '+ball'; }
+    // the camera sits behind you (downfield of you, looking back at the offense); never closer than a body length (no clipping)
+    return blend(lx, ly, wMe, wMe + 0.05, Math.max(4.6, bk), Math.max(2.5, hh));
   },
+  defPos(du) { const r = du.role, s = du.slot || ''; return r === 'CB' || /^CB/.test(s) ? 'CB' : r === 'S' || /^S\d/.test(s) || /^FS|^SS/.test(s) ? 'S' : r === 'LB' || /^LB/.test(s) ? 'LB' : r === 'DE' || /^DE/.test(s) ? 'DE' : 'DT'; },
   defMode(S, du) { const A = du.assign || {}; return A.type === 'rush' ? 'rush' : A.type === 'man' ? 'man' : A.type === 'zone' ? (A.deep ? 'deep' : 'under') : du.role === 'DL' || du.role === 'DE' ? 'rush' : du.role === 'S' ? 'deep' : du.role === 'CB' ? 'man' : 'under'; },
   // the ball is coming into YOUR area: BALL INCOMING (it's near you), DEFEND PASS (you're on the receiver), INTERCEPTION OPPORTUNITY (you're there first)
   ballCall(S, du) {

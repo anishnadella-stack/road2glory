@@ -502,10 +502,21 @@ const MATCH = {
     for (const q of S.P) {
       if (q.team !== 'O') continue;
       if (q.role === 'OL') { D.ol.push([X(q.y), Y(q.x)]); if (p.pull && p.pull.includes(q.slot)) D.pulls.push([X(q.y), Y(q.x), X(by + (p.hole || 0)), Y(L - 1.3)]); }
-      else if (q.slot === 'QB') D.qb = [X(q.y), Y(q.x)];
+      else if (q.slot === 'QB') { D.qb = [X(q.y), Y(q.x)]; if (q.route && q.route.path) D.rec.push({ slot: 'QB', col: '#ffffff', s: D.qb, pts: q.route.pts.map(([x, y]) => [X(y), Y(x)]) }); }
       else D.rec.push({ slot: q.slot, col: COL[q.slot], s: [X(q.y), Y(q.x)], pts: q.route ? q.route.pts.map(([x, y]) => [X(y), Y(x)]) : null });
     }
-    if (p.type === 'run') { const c = p.carrier === 'QB' ? S.P.find((q) => q.slot === 'QB') : S.P.find((q) => q.slot === 'RB'); const hy = by + (p.hole || 0); D.run = { col: p.carrier === 'QB' ? '#ffd23f' : '#c084fc', pts: [[X(c.y), Y(c.x)], [X(by + (p.hole || 0) * 0.3), Y(L - 3)], [X(hy), Y(L + 1)], [X(hy + Math.sign(p.hole || 0) * 2), Y(L + 12)]] }; }
+    if (p.type === 'run' && !p.seq && !p.kneel) { const c = p.carrier === 'QB' ? S.P.find((q) => q.slot === 'QB') : S.P.find((q) => q.slot === 'RB'); const hy = by + (p.hole || 0); D.run = { col: p.carrier === 'QB' ? '#ffd23f' : '#c084fc', pts: [[X(c.y), Y(c.x)], [X(by + (p.hole || 0) * 0.3), Y(L - 3)], [X(hy), Y(L + 1)], [X(hy + Math.sign(p.hole || 0) * 2), Y(L + 12)]] }; }
+    // trick plays: the ball's path from man to man (handoffs / pitches dashed white, the forward pass dotted yellow)
+    if (p.seq) {
+      const at = (slot) => { const r = D.rec.find((x) => x.slot === slot); if (r) return r.pts ? r.pts[Math.min(1, r.pts.length - 1)] : r.s; const q = S.P.find((z) => z.team === 'O' && z.slot === slot); return q ? [X(q.y), Y(q.x)] : null; };
+      const last = (slot) => { const r = D.rec.find((x) => x.slot === slot); return r && r.pts ? r.pts[r.pts.length - 1] : at(slot); };
+      let from = at(p.direct || 'QB'); D.chain = [];
+      for (const st of p.seq) {
+        const t = st.give || st.pitch || st.lat || st.catchLat; if (t) { const to = at(t); if (from && to) D.chain.push({ a: from, b: to, k: 'x' }); from = to; }
+        if (st.pass) { const to = last(st.pass[0]); if (from && to) D.chain.push({ a: from, b: to, k: 'p' }); from = to; }
+      }
+    }
+    if (p.kneel && D.qb) D.knee = D.qb;
     return (this._art[key] = D);
   },
   routeArt(p, amp, swap, mk) {
@@ -524,6 +535,8 @@ const MATCH = {
       const sx = swap ? (D.rec[i].pts ? D.rec[i].pts[0][0] - pts[0][0] : 0) : 0;
       out += `<path d="M${r.s[0]} ${r.s[1]} L${pts.map(([x, y]) => (x + sx + j()).toFixed(1) + ' ' + (y + j()).toFixed(1)).join(' L')}" stroke="${r.col}" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
     });
+    if (D.chain) D.chain.forEach((c, i) => { out += `<path d="M${c.a[0].toFixed(1)} ${c.a[1].toFixed(1)} L${c.b[0].toFixed(1)} ${c.b[1].toFixed(1)}" stroke="${c.k === 'p' ? '#ffd23f' : '#ffffff'}" stroke-width="1.3" stroke-dasharray="${c.k === 'p' ? '1.5 2' : '3 2'}" fill="none"/><circle cx="${c.b[0].toFixed(1)}" cy="${c.b[1].toFixed(1)}" r="2.6" fill="none" stroke="#ffffff" stroke-width="0.8"/><text x="${(c.b[0] + 3).toFixed(1)}" y="${(c.b[1] - 2).toFixed(1)}" font-size="5" fill="#fff">${i + 1}</text>`; });
+    if (D.knee) out += `<text x="${D.knee[0] + 4}" y="${D.knee[1] + 2}" font-size="6" fill="#ffd23f">KNEEL</text>`;
     return out;
   },
   startJumble(pv) {

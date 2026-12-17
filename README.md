@@ -1,7 +1,9 @@
-# Road to Glory: Gridiron — v29
+# Road to Glory: Gridiron — v30
 
 A College Football 26–style Road to Glory career game that runs locally in your browser.
 Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → recruiting → Early Signing Day → graduation → freshman move-in.
+**v30 (1v1):** defensive cameras built around your position (CB sees his receiver, S the deep field, LB the backfield, DE the tackle he's beating, DT the interior), live controllable onside kicks (left / pop / right, 10-yard and first-touch rules), Victory Formation with a real kneel, the Tush Push (pile physics with forward progress), and a 1v1-only trick-play book (Philly Special, flea flicker, double reverse, reverse pass, halfback pass, fake handoff boot, fake pass delay, end around, hook and lateral, Statue of Liberty, fake QB sneak, double / reverse / triple laterals) with diagrams, assignments and risk tags.
+
 **v29:** jersey names back at every level (high school included), one consistent skin tone near and far, a rebuilt football (pebbled leather, panel seams, laces, college/HS stripes), toss sweeps that are real pitches (the ball flies, the back has to catch it, it can be bobbled or hit the turf), failed handoff exchanges, bobbles, peanut-punch strips, hit-stick tackle variety, contact-based pass interference / illegal contact, pass-breakup and interception animations, fumble scrambles, size- and strength-dependent stiff arms and trucks with diminishing returns against several defenders, a ball-tracking defensive camera plus PASS BREAKUP OPPORTUNITY, thrown penalty flags with the offender acting out the foul and the referee's signal, and a coin toss (with animation) to open 1v1 / 1vCPU games.
 
 **v28:** more face variety, locs and long hair under the helmet, tattoos, corrective shape keys so the jersey doesn't stretch under raised arms, open/fist hand poses driven by gameplay, pose-driven jersey folds, and no more jersey showing through the pants in a stance.

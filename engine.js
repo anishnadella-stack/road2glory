@@ -66,7 +66,7 @@ function createPlay(setup) {
   if (setup.mp) { // head-to-head: one controller on each side of the ball
     const cpu = setup.mp.cpu;   // 1 v CPU: the computer's side has no human man (its QB / kicker / defender runs on AI)
     if (S.user) { if (cpu && setup.mp.off === cpu) { S.user.isUser = false; S.user = null; } else { S.user.ctl = setup.mp.off; S.user.camDir = 1; } }
-    const want = S.kind === 'scrimmage' ? setup.mp.defSlot : S.kind === 'kickoff' ? 'KR' : S.kind === 'punt' ? 'PR' : setup.mp.defSlot || 'R0';
+    const want = S.kind === 'scrimmage' ? setup.mp.defSlot : S.kind === 'kickoff' ? (setup.onside ? (setup.onside.dir > 0 ? 'FL2' : 'FL1') : 'KR') : S.kind === 'punt' ? 'PR' : setup.mp.defSlot || 'R0';
     const d = want && (!cpu || setup.mp.def !== cpu) && (S.P.find((p) => p.team === 'D' && p.slot === want) || S.P.find((p) => p.team === 'D' && p.role === 'LB') || (!S.user ? S.P.find((p) => p.team === 'D') : null));
     if (d) { d.isUser = true; d.ctl = setup.mp.def; d.camDir = -1; if (S.user) S.user2 = d; else { S.user = d; S.deUser = d.role === 'DE' && S.kind === 'scrimmage'; } if (d.role === 'DE') { d.maxSpd *= 1.05; d.acc *= 1.08; } }
   }
@@ -113,6 +113,12 @@ function ezSpot(S, p) {
   }
   p.ezT = S.t; p.ezSpot = best; return best;
 }
+// scripted movement for trick plays / special formations: waypoints [dx from the LOS, dy] (dy mirrored to the player's side;
+// players in the middle of the formation mirror with the play's flip)
+function setPath(S, p, pts, flip) {
+  const L = S.los, by = S.by, side = Math.abs(p.y - by) < 2 ? (flip ? -1 : 1) : Math.sign(p.y - by);
+  p.route = { name: 'path', stop: true, ez: false, path: true, pts: pts.map(([dx, dy, t]) => [L + dx, U.clamp(p.y + dy * side, -PHY.HALFW + 0.8, PHY.HALFW - 0.8), t]) }; p.ri = 0;
+}
 function setRoute(S, p, rn) {
   const L = S.los, by = S.by;
   if (!rn || rn === 'block' || !ROUTES[rn]) { p.route = null; return; }
@@ -147,6 +153,7 @@ function buildScrimmage(S) {
   for (const s of ['DE1', 'DT1', 'DT2', 'DE2', 'LB1', 'LB2', 'LB3', 'CB1', 'CB2', 'S1', 'S2']) addP(S, s, DROLE[s], 'D', L + 5, by, dR, { num: DNUM[s] });
   alignDefense(S, DF, O);
   for (const slot of ['X', 'Z', 'SL', 'TE', 'RB']) setRoute(S, O[slot], play.routes[slot]);
+  if (play.paths) for (const slot in play.paths) { const q = S_get(S, slot, 'O'); if (q) setPath(S, q, play.paths[slot], play.flip); }
   assignDefense(S, S.setup.defCall);
   if (F.st) { stDefense(S, F.st); S.ball.holder = S_get(S, 'C', 'O'); S.ball.x = L; S.ball.y = by; S.ball.z = 0.3; return; }
   // blitz tells: pressure players creep (sometimes disguised)
@@ -258,6 +265,7 @@ function buildKickoff(S) {
   [-18, -9, 0, 9, 18].forEach((y, i) => addP(S, 'BL' + i, 'OL', 'D', L + 22, y, dR, { num: 60 + i }));
   S.ball.holder = null; S.ball.st = 'tee'; S.ball.x = L; S.ball.y = 0; S.ball.z = 0.25;
   S.kick = { stage: 0, aim: 0, power: 0, acc: 0, t: 0, angle: 44 * Math.PI / 180, ko: true };
+  if (S.setup.onside) onsideAlign(S);
 }
 
 // --------------------------------------------------------------------
@@ -315,7 +323,9 @@ function mpHandoff(S) {
   if (old === S.user) S.user = c; else if (old === S.user2) S.user2 = c;
   // the other controller jumps to whoever on his side can make the tackle
   const chaser = c.team === 'D' ? S.user : S.user2;
-  if (chaser && chaser.team !== c.team) {
+  // a DB in coverage keeps his man on a trick pass / play action (Tab switches if he wants the ball carrier)
+  const dbHold = chaser && (chaser.role === 'CB' || chaser.role === 'S') && S.play && (S.play.type === 'pass' || S.play.seq) && c.team === 'O' && !S.thrown && !S.caught;
+  if (chaser && chaser.team !== c.team && !dbHold) {
     let best = null, bd = 1e9; for (const q of S.P) if (q.team === chaser.team && !q.down && !q.eng) { const d = U.dist(q, c); if (d < bd) { bd = d; best = q; } }
     if (best && best !== chaser) { chaser.isUser = false; best.isUser = true; best.ctl = chaser.ctl; best.camDir = chaser.camDir; if (chaser === S.user) S.user = best; else S.user2 = best; }
   }
@@ -384,6 +394,8 @@ function stepPlay(S, dt, inp) {
     if (sp > 0.4) p.face = [p.vx / sp, p.vy / sp];
   }
   collide(S);
+  if (S.kind === 'scrimmage' && S.phase === 'live' && S.play) { if (S.play.tush) tushStep(S, dt); if (S.play.seq) trickStep(S); if (S.play.kneel) kneelStep(S); }
+  if (S.onside) onsideTrack(S);
   const qc = S.carrier;
   if (S.kind === 'scrimmage' && qc && qc.slot === 'QB' && !S.thrown && S.play.type === 'pass' && S.scrambleT == null && S.snapT != null && S.t - S.snapT > 0.45 && (Math.abs(qc.y - S.by) > 4.8 || qc.x > S.los - 0.8)) { S.scrambleT = S.t; S.msgs.push('QB SCRAMBLE'); if (qc.isUser) S.ev.scramble = true; }
   if (S.ball.st === 'held' && S.ball.holder) { const h = S.ball.holder; S.ball.x = h.x + h.face[0] * 0.25; S.ball.y = h.y + h.face[1] * 0.25; S.ball.z = h.z + (h.down ? 0.25 : 1.05); }
@@ -444,10 +456,12 @@ function doSnap(S) {
     S.mesh = play.rbDraw ? { x: S.los - 6.2, y: S.by } : { x: S.los - (uc ? (play.quick ? 2.6 : 3.4) : 4.6), y: S.by + play.hole * 0.25 };
     S.hole = { x: S.los + 1, y: S.by + play.hole };
     if (play.carrier === 'RB' && !play.direct) rb.handoff = true;
+    if (play.carrier === 'script') { S.mesh = { x: S.los - 3, y: S.by }; }
     if (play.option) { rb.paFake = true; rb.optionRB = true; }
   }
   if (play.pa) { const rb = S_get(S, 'RB', 'O'); rb.paFake = true; S.mesh = { x: S.los - (S.form && S.form.uc ? 3.6 : 4.6), y: S.by + 1 }; }
   if (play.pull) for (const s of play.pull) { const o = S_get(S, s, 'O'); if (o) o.pull = true; }
+  if (play.seq) S.tr = { i: 0, t0: S.t, done: false, read: null };
   // reaction timers (play recognition)
   for (const p of S.P) {
     const prc = nr(p.R.PRC || p.R.AWR);
@@ -519,6 +533,8 @@ function userControl(S, p, dt, inp) {
     return [dx, dy, sprint];
   }
   if (p.snapWindow > 0) { p.snapWindow -= dt; if (dx * (p.camDir || S.camDir) > 0.3 && !p.gotOff) { p.gotOff = true; p.burst = 0.6; S.msgs.push('GREAT GET-OFF'); } }
+  if (S.kind === 'scrimmage' && S.play.seq && S.tr && !S.tr.done && p.slot === 'QB' && S.ball.st === 'snap') {   // trick play: the QB opens toward the first exchange while the snap is on its way
+    const st = trCur(S), t = st && st.give && S_get(S, st.give, 'O'); return t ? [...toward(p, U.lerp(p.x, t.x, 0.35), U.lerp(p.y, t.y, 0.35), 0.4), false] : [0, 0, false]; }
   if (S.kind === 'scrimmage' && S.play.option && p.slot === 'RB' && !S.optionDone && S.carrier !== p) return aiOffense(S, p, dt);
   if (S.kind === 'scrimmage' && S.play.option && p.slot === 'QB' && S.carrier === p && !S.optionDone && S.snapT != null) {
     const rb = S_get(S, 'RB', 'O'), te = S.t - S.snapT;
@@ -584,17 +600,21 @@ function userLineman(S, p, dt, inp, dx, dy, sprint) {
   return [dx, dy, sprint];
 }
 function userCarrier(S, p, dx, dy, sprint, inp) {
-  // QB passing (before crossing LOS)
-  const canThrow = p.slot === 'QB' && !S.thrown && p.x < S.los + 0.2 && S.kind === 'scrimmage' && S.play.type === 'pass';
+  if (S.kind === 'scrimmage' && S.play.kneel) return [0, 0, false];
+  if (S.kind === 'scrimmage' && S.play.tush && S.tush && !S.tush.done) { S.tush.drive = dx * (p.camDir || 1) > 0.3 || (inp.d('KeyW') || inp.d('ArrowUp')); return [0, 0, false]; }   // hold forward: drive your legs in the pile
+  if (S.kind === 'scrimmage' && S.play.seq && S.tr && !S.tr.done && !trUserTurn(S, p)) return aiTrick(S, p, PHY.DT) || [0, 0, false];   // the scripted exchanges run themselves
+  // QB passing (before crossing LOS) — or the scripted passer of a trick play (halfback pass, Philly Special, reverse pass...)
+  const trP = S.tr && S.tr.passer === p, keys = trP ? S.tr.read : QB_KEYS;
+  const canThrow = (p.slot === 'QB' || trP) && !S.thrown && p.x < S.los + 0.2 && S.kind === 'scrimmage' && (S.play.type === 'pass' || trP);
   if (canThrow) {
     for (let i = 0; i < 5; i++) {
       const code = 'Digit' + (i + 1);
-      if (inp.p(code)) { const tgt = S_get(S, QB_KEYS[i], 'O'); if (tgt && tgt.route) S.qbCharge = { tgt, t: 0 }; }
-      if (S.qbCharge && inp.r(code) && S.qbCharge.tgt.slot === QB_KEYS[i]) {
+      if (inp.p(code)) { const tgt = keys[i] && S_get(S, keys[i], 'O'); if (tgt && (tgt.route || trP)) S.qbCharge = { tgt, t: 0 }; }
+      if (S.qbCharge && inp.r(code) && S.qbCharge.tgt.slot === keys[i]) {
         const power = U.clamp(S.qbCharge.t / 0.75, 0, 1);
         const lead = [dx * 2.6, dy * 2.6];
         S.lastPower = power; S.lastLead = !!(dx || dy);
-        throwPass(S, p, S.qbCharge.tgt, power, lead); S.qbCharge = null; return [0, 0, false];
+        throwPass(S, p, S.qbCharge.tgt, power, lead); S.qbCharge = null; if (trP) trNext(S); return [0, 0, false];
       }
     }
     if (S.qbCharge) S.qbCharge.t += PHY.DT;
@@ -691,6 +711,7 @@ function aiScrimmage(S, p, dt) {
   if (S.phase !== 'live') return [0, 0, false];
   if (S.setup.practice && S.setup.userSide === 'O' && p.team === 'D') return [0, 0, false];
   const b = S.ball, car = S.carrier;
+  if (p.team === 'O' && S.play && S.play.seq && S.tr && !S.tr.done && p === b.holder) { const r = aiTrick(S, p, dt); if (r) return r; }
   if (p === car && !(p.slot === 'QB' && !S.thrown && !S.runPhase)) return aiCarrier(S, p);
   // a defender fooled by a fake keeps playing the kick until he reads it: rushers go for the punter / hold spot,
   // the return men turn and run back to set up the return
@@ -708,8 +729,10 @@ function aiOffense(S, p, dt) {
   const car = S.carrier, play = S.play || S.setup.play, b = S.ball;
   // turnover: chase
   if (car && car.team === 'D') return pursue(S, p, car);
-  if (b.st === 'lat' && S.lat) { if (p === S.lat.tgt) return [...toward(p, S.lat.px, S.lat.py, 0.2), true]; if (S.lat.tgt.team === 'O') return aiBlockFor(S, p, S.lat.tgt); return pursue(S, p, S.lat.tgt); }
+  if (b.st === 'lat' && S.lat) { if (p === S.lat.tgt) return arrive(p, { x: S.lat.px, y: S.lat.py }, Math.max(0.05, S.lat.t0 + S.lat.T - S.t)); if (S.lat.tgt.team === 'O') return aiBlockFor(S, p, S.lat.tgt); return pursue(S, p, S.lat.tgt); }
   if (b.st === 'loose') return [...toward(p, b.x, b.y, 0.3), true];
+  if (play.seq && S.tr) { const r = aiTrick(S, p, dt); if (r) return r; }
+  if (play.tush && S.tush && !S.tush.done) { const r = tushMove(S, p); if (r) return r; }
   // QB
   if (p.slot === 'QB') return aiQB(S, p, dt);
   // RB handoff / fake
@@ -827,6 +850,9 @@ function aiBlockFor(S, p, car) {
 
 function aiQB(S, p, dt) {
   const play = S.play, b = S.ball;
+  if (play.kneel) return [0, 0, false];
+  if (S.thrown && S.pass && S.pass.target === p && b.st === 'air') { const L = S.pass.land, tl = S.pass.t0 + S.pass.T - S.t; return arrive(p, { x: L.x + 0.3, y: L.y }, Math.max(0.05, tl + 0.05)); }   // trick play: the QB is the receiver
+  if (b.holder !== p && p.route && p.route.path) { if (p.ri < p.route.pts.length) return runRoute(S, p); return [0, 0, false]; }
   if (b.holder !== p) {
     if (play.type === 'run' && S.mesh && !S.handT) return [...toward(p, S.mesh.x - 0.4, S.mesh.y - 0.95, 0.2), false];
     return [0, 0, false];
@@ -972,7 +998,11 @@ function aiDefense(S, p, dt) {
   if (A.type === 'spy') { const q = qbOf(S); if (car && car.slot === 'QB' && (car.x > S.los - 0.5 || S.scrambleT != null)) return pursue(S, p, car); if (car && car.slot !== 'QB' && te > p.reactAt) return pursue(S, p, car); return [...toward(p, S.los + 4.5, q.y, 0.3), true]; }
   const qbRun = S.play && S.play.type === 'run' && S.play.carrier === 'QB';
   let runRead = car && (car.slot !== 'QB' || S.caught || (qbRun ? te > (A.type === 'rush' ? 0.4 : S.play.draw ? 1.1 : 0.85) : car.x > S.los + 0.5));
+  // trick passes: a disciplined defender keeps his man / his deep zone even though somebody else is carrying it
+  if (runRead && S.play && S.play.seq && S.play.type === 'pass' && !S.thrown && !S.caught && !S.runPhase && A.type !== 'rush') { if (p.bite == null) p.bite = U.chance((A.deep ? 0.3 : 0.62) - 0.35 * nr(p.R.PRC || p.R.AWR)); if (!p.bite) runRead = false; }
   // coverage players are slow to notice a QB scramble (eyes on receivers)
+  // trick runs (reverses, laterals): the force players keep leverage at the line instead of chasing into the backfield
+  if (runRead && te > p.reactAt && S.play && S.play.seq && car.x < S.los - 0.5 && (p.role === 'CB' || p.role === 'S') && U.dist(p, car) > 3.5) return [...toward(p, Math.max(S.los + 1.2, Math.min(p.x, S.los + 4)), car.y + Math.sign(car.vy || car.y || 1) * 2.5, 0.2), true];
   if (runRead && te > p.reactAt) return pursue(S, p, car);
   if (A.type === 'rush' && A.delay && te < A.delay && !runRead && !S.thrown) { const q = qbOf(S); return [...toward(p, S.los + 3.2, q ? q.y : S.by, 0.4), false]; }   // delayed blitz: sit, then go
   if (A.type === 'rush') {
@@ -1048,6 +1078,7 @@ function pursue(S, p, c) {
 // --------------------------------------------------------------------
 function tryEngage(S, b, r) {
   if (b.eng || r.eng || r.shedCD > 0 || b.stun > 0 || r === S.carrier || r.down || b.down) return;
+  if (S.tr && !S.tr.done && ((b.route && b.route.path) || (r.route && r.route.path))) return;   // the men in a trick-play chain aren't blocking or being blocked
   if (U.dist(b, r) < b.rad + r.rad + 0.28) {
     // a downfield block from behind (defender running away from the blocker toward the ball): illegal block in the back / clipping
     const car = S.carrier, downfield = S.kind === 'kickoff' || S.kind === 'punt' ? !!car : (S.kind === 'scrimmage' && car && car.team === b.team && (S.runPhase || S.caught || car.slot !== 'QB') && b.x > S.los + 1);
@@ -1227,6 +1258,7 @@ function collide(S) {
 function pw(q) { return q.mass * (0.55 + 0.9 * nr(q.R.STR)); }
 function tackles(S, dt) {
   const c = S.carrier; if (!c || c.down) return;
+  if (S.tush && !S.tush.done && c.slot === 'QB') return;
   // bobble: a ball jarred loose in the carrier's hands — secured after ~0.6 s unless someone gets to it first
   if (c.bob != null) { if (S.t - c.bob > 0.6) { c.bob = null; if (c.isUser) S.msgs.push('SECURED IT'); } else { c.vx *= 0.985; c.vy *= 0.985; } }
   const touching = [];
@@ -1455,13 +1487,163 @@ function exchangeFails(S, giver, taker) {
   S.fumbleTeam = giver.team; S.ev.fumbleBy = taker; taker.bobbleT = S.t; S.msgs.push('FUMBLED EXCHANGE!'); sfx(S, 'roar', { v: 0.8 });
   return true;
 }
+// =====================================================================================================================
+//  v30 · 1v1 special plays: onside kicks, trick-play scripts, tush push, victory formation
+// =====================================================================================================================
+// ONSIDE: the kicking team bunches to the called side, the receiving hands team moves up; the ball is a live loose ball
+// from the tee. The kicking team may only recover once it has gone 10 yards or a receiver has touched it.
+function onsideAlign(S) {
+  const L = S.los, dir = S.setup.onside.dir || 0;
+  const lanes = dir === 0 ? [-14, -10, -6, -3, -1, 1, 3, 6, 10, 14] : [-12, -7, -3, 1, 4, 7, 10, 13, 16, 19].map((y) => y * dir);
+  for (let i = 0; i < 10; i++) { const p = S_get(S, 'KC' + i, 'O'); if (p) { p.y = p.startY = U.clamp(lanes[i], -PHY.HALFW + 1, PHY.HALFW - 1); p.x = p.startX = L - 1; } }
+  const K = S_get(S, 'K', 'O'); if (K) { K.x = K.startX = L - 5.5; K.y = K.startY = dir * 1.5; }
+  [-15, -6, 6, 15].forEach((y, i) => { const p = S_get(S, 'FL' + i, 'D'); if (p) { p.x = p.startX = L + 10.6; p.y = p.startY = y; p.role = 'TE'; } });
+  [-18, -9, 0, 9, 18].forEach((y, i) => { const p = S_get(S, 'BL' + i, 'D'); if (p) { p.x = p.startX = L + 15.5; p.y = p.startY = y; } });
+  const kr = S_get(S, 'KR', 'D'), k2 = S_get(S, 'KR2', 'D'); if (kr) { kr.x = kr.startX = L + 24; kr.y = kr.startY = 0; } if (k2) { k2.x = k2.startX = L + 20; k2.y = k2.startY = dir ? dir * 10 : 8; }
+  S.onside = { dir, L, far: false, touchR: false, kicked: false };
+}
+function onsideLaunch(S, K) {
+  const k = S.kick, b = S.ball, O = S.onside, dir = O.dir;
+  if (!K.isUser) { k.power = U.clamp(0.5 + U.gauss() * 0.08, 0.3, 0.75); k.acc = U.clamp(U.gauss() * (0.1 + 0.3 * (1 - nr(K.R.KAC))), -1, 1); }
+  // side onside: driven into the turf so it takes a big first hop then skips toward the sideline; middle: the high pop-up
+  const pw = k.power, pop = dir === 0;
+  const v = pop ? 10.5 + 3 * pw : 11 + 10 * pw, el = (pop ? 52 : 12 + U.gauss() * 3) * Math.PI / 180;
+  const yaw = dir * 0.5 + k.aim + k.acc * (0.12 + 0.12 * (1 - nr(K.R.KAC)));
+  b.st = 'loose'; b.holder = null; b.x = S.los; b.y = 0; b.z = 0.25; S.fumbleTeam = 'O';
+  b.vx = v * Math.cos(el) * Math.cos(yaw); b.vy = v * Math.cos(el) * Math.sin(yaw); b.vz = pop ? v * Math.sin(el) : -5.5 - 2 * pw; b.vz0 = b.vz;   // side kick: top of the ball, driven into the turf -> the big first hop
+  k.launched = S.t; k.v = v; O.kicked = true; O.t0 = S.t; sfx(S, 'kick', { v: 0.5 }); S.msgs.push(pop ? 'ONSIDE · POP KICK!' : 'ONSIDE KICK!');
+  K.vx *= 0.4; K.vy *= 0.4; k.stage = 4;
+  // the kicking side's controller takes the cover man closest to where the ball is going
+  if (K.isUser && S.setup.mp) { const ax = S.los + 10, ay = dir * 9; let best = null, bd = 1e9; for (const q of S.P) if (q.team === 'O' && q !== K) { const d = Math.hypot(q.x - ax, q.y - ay); if (d < bd) { bd = d; best = q; } }
+    if (best) { best.isUser = true; best.ctl = K.ctl; best.camDir = K.camDir; K.isUser = false; if (S.user === K) S.user = best; else if (S.user2 === K) S.user2 = best; } }
+  for (const p of S.P) if (p.team === 'D') p.reactAt = 0.15 + 0.35 * (1 - nr(p.R.PRC || p.R.AWR));
+}
+function onsideTrack(S) { const O = S.onside, b = S.ball; if (O.kicked && b.x >= O.L + 10) O.far = true; }
+// can this player legally take possession? receivers always; the kicking team only after 10 yards or a receiver's touch
+function onsideOK(S, p) { const O = S.onside; return p.team === 'D' || O.far || O.touchR; }
+// first touch / a clean catch of the pop-up / a muff that keeps it alive
+function onsideTouch(S) {
+  const b = S.ball, O = S.onside;
+  for (const p of S.P) {
+    if (p.down) continue; const d = Math.hypot(p.x - b.x, p.y - b.y);
+    if (b.z > 0.8 && b.z < 2.4 && d < 0.9 && onsideOK(S, p) && S.t - O.t0 > 0.35) {   // fielding it in the air
+      if (U.chance(0.08 * (0.6 + 0.8 * nr(p.R.CTH)))) { b.st = 'held'; b.holder = p; S.recovered = p; S.carrier = null; S.msgs.push(p.team === 'O' ? 'KICKING TEAM CATCHES IT!' : 'CAUGHT BY THE HANDS TEAM'); endPlay(S, 'fumble', p.x); return true; }
+    }
+    if (p.team === 'D' && !O.touchR && d < p.rad + 0.3 && b.z < 1.6 && U.chance(0.25)) {   // got a hand on it without securing it: it's live for both teams now
+      O.touchR = true; b.vx = b.vx * -0.3 + U.rand(-2, 2); b.vy += U.rand(-2.5, 2.5); b.vz = Math.abs(b.vz) * 0.5 + 1; S.msgs.push('MUFFED!');
+    }
+  }
+  return false;
+}
+// TRICK PLAYS: a play's `seq` is run step by step: give (handoff), pitch / lat (backward toss that flies and must be
+// caught), pass (forward pass by whoever holds it), fake, wait, catchLat (lateral after a catch), run (script ends).
+function trMeet(a, b) { return { x: (a.x + b.x) / 2 + (a.vx + b.vx) * 0.12, y: (a.y + b.y) / 2 + (a.vy + b.vy) * 0.12 }; }
+function trCur(S) { return S.tr && !S.tr.done ? S.play.seq[S.tr.i] : null; }
+function trNext(S) { const T = S.tr; T.i++; T.t0 = S.t; T.pending = null; T.passer = null; if (T.i >= S.play.seq.length) T.done = true; else { const st = S.play.seq[T.i]; if (st.run) { T.done = true; S.runPhase = true; } } }
+// the user drives the ball only at the "pass" step (and once the script is over)
+function trUserTurn(S, p) { const st = trCur(S); return !st || (st.pass && S.ball.holder === p) || S.ball.holder !== p; }
+function trickStep(S) {
+  const T = S.tr, st = trCur(S), b = S.ball; if (!st) return;
+  if (b.st === 'loose' || S.intBy || (S.thrown && !st.catchLat)) { T.done = true; return; }
+  const h = b.st === 'held' ? b.holder : null, age = S.t - T.t0, tgtSlot = st.give || st.pitch || st.lat || st.fake || st.catchLat, tgt = tgtSlot && S_get(S, tgtSlot, 'O');
+  if (T.pending) { if (b.st === 'held' && b.holder === T.pending) { S.carrier = T.pending; S.handT = S.handT || S.t; trNext(S); const nx = trCur(S); if (nx && (nx.pass || nx.give || nx.lat || nx.pitch)) S.runPhase = false; } return; }   // waiting for a pitch to be caught
+  if (!h || h.team !== 'O' || h.down) return;
+  if (st.wait != null) { if (st.pump && !h.pumpT) { h.pumpT = S.t; S.msgs.push('PUMP FAKE'); } if (st.statue) h.statueT = h.statueT || S.t; if (age >= st.wait) trNext(S); return; }
+  if (st.give && tgt) {
+    if (U.dist(h, tgt) < 1.45 && age > (st.min || 0)) {
+      if (exchangeFails(S, h, tgt)) { T.done = true; return; }
+      b.holder = tgt; S.carrier = tgt; S.handT = S.t; tgt.meshDone = true; h.gaveT = S.t; S.msgs.push(st.call || 'HANDOFF'); trNext(S);
+      if (st.after) { const q = S_get(S, st.after, 'O'); }
+    } else if (age > 3.2) T.done = true;   // busted: the holder just runs
+    return;
+  }
+  if (st.fake && tgt) { if (U.dist(h, tgt) < 1.3 || age > 1.2) { tgt.fakeT = S.t; S.msgs.push('FAKE!'); for (const d of S.P) if (d.team === 'D' && (d.role === 'LB' || d.role === 'S') && !U.chance(0.25 + 0.5 * nr(d.R.PRC || d.R.AWR))) { d.reactAt = Math.max(d.reactAt || 0, S.t - S.snapT + 0.55); d.fooled = 0.45; } trNext(S); } return; }
+  if ((st.pitch || st.lat || st.catchLat) && tgt) {
+    if (st.catchLat && S.caught !== h) return;   // hook-and-lateral: wait for the catch
+    const dir = 1, behind = (h.x - tgt.x) * dir, d = U.dist(h, tgt);
+    if (age > (st.min || 0) && behind > 0.3 && d > 2 && d < 8 && !tgt.down) { lateral(S, h, tgt, { toss: !!st.pitch }); S.msgs.push(st.call || (st.pitch ? 'PITCH' : 'LATERAL!')); T.pending = tgt; }
+    else if (age > 3.5) T.done = true;
+    return;
+  }
+  if (st.pass) {
+    T.passer = h; T.read = st.pass;
+    if (!h.isUser && age > (st.after || 0.6)) {
+      if (h.x > S.los + 0.1) { T.done = true; return; }   // across the line: can't throw it, run
+      let best = null, bo = -1e9; for (const sl of st.pass) { const r = S_get(S, sl, 'O'); if (!r || r.down) continue; const o = openness(S, h, r) + (sl === st.pass[0] ? 3 : 0); if (o > bo) { bo = o; best = r; } }   // the designed target first
+      if (best) { throwPass(S, h, best, 0.7, [0, 0]); trNext(S); }
+    } else if (h.isUser && age < 0.05) S.msgs.push('THROW IT: ' + st.pass.map((s, i) => (i + 1) + '→' + s).join('  '));
+    return;
+  }
+}
+// movement during the script: the ball holder works toward the next exchange, the next man in the chain runs his path
+function aiTrick(S, p, dt) {
+  const T = S.tr; if (!T) return null; const st = trCur(S), b = S.ball, h = b.st === 'held' ? b.holder : null;
+  if (!st) { if (p === h && p.route && p.route.path && !S.runPhase && S.play.type === 'pass') return null; return null; }
+  const tgt = S_get(S, st.give || st.pitch || st.lat || st.fake || st.catchLat || '', 'O');
+  if (p === h) {
+    if (st.give && tgt) { const d = U.dist(p, tgt); if (d < 3.5) { const m = trMeet(p, tgt); return [...toward(p, m.x, m.y, 0.15), d > 1.6]; }   // meet where the two paths cross
+      if (p.route && p.route.path && p.ri < p.route.pts.length) return runRoute(S, p);   // sell it: keep running your path, the next man is coming
+      if (p.slot === 'QB' && !p.gaveT && S.handT == null) return [...toward(p, U.lerp(p.x, tgt.x, 0.25), U.lerp(p.y, tgt.y, 0.25), 0.4), false];   // the QB opens to the man coming for it
+      return [...toward(p, U.lerp(p.x, tgt.x, 0.3), U.lerp(p.y, tgt.y, 0.3), 0.5), false]; }
+    if (st.fake && tgt) return [...toward(p, tgt.x - 0.2, tgt.y, 0.15), false];
+    if (st.statue || st.pump) return [0, 0, false];
+    if (st.pass) return p.isUser ? null : [...toward(p, p.x - 0.2, p.y, 0.3), false];
+    if (st.catchLat) return null;   // the receiver runs with it until the trailer is in position
+    if (p.route && p.ri < p.route.pts.length) return runRoute(S, p);
+    if ((st.pitch || st.lat) && p.route && p.route.path) return [...toward(p, p.x + 0.15, p.y, 0.5), false];   // end of his path: plant and look for the trailer
+    return [...toward(p, p.x + 0.6, p.y, 0.2), false];
+  }
+  if (p === tgt && p.eng) { const e = p.eng; e.b.eng = null; e.r.eng = null; S.engs = S.engs.filter((x) => x !== e); }
+  if (p === tgt && st.give && h && U.dist(p, h) < 3.5) { const m = trMeet(h, p); return [...toward(p, m.x, m.y, 0.15), U.dist(p, h) > 1.6]; }
+  if (p.route && p.route.path && !(p === h)) { const pt = p.route.pts[p.ri]; if (pt && pt[2] != null && S.t - S.snapT < pt[2]) return [...toward(p, pt[0], pt[1], 0.3), false];   // timed waypoint: get there and wait
+    if (p.ri < p.route.pts.length) return runRoute(S, p); return [0, 0, false]; }
+  return null;
+}
+// TUSH PUSH: the pile moves as one. Offense = line in the box + the pushers on the QB's back + the QB's own drive;
+// defense = everybody in the box in front of him. Forward progress is the furthest point the QB reached.
+function tushMove(S, p) {
+  const q = S_get(S, 'QB', 'O'); if (!q) return [0, 0, false];
+  if (p.role !== 'OL' && p !== q && Math.abs(p.y - S.by) < 3 && p.x < q.x + 0.2) return [...toward(p, q.x - 0.75, q.y + (p.y > q.y ? 0.35 : -0.35), 0.05), true];   // pushers fit on the QB's hips
+  if (p.role === 'OL') return [...toward(p, p.x + 1, p.y, 0.2), true];
+  return null;
+}
+function tushStep(S, dt) {
+  const q = S_get(S, 'QB', 'O'), b = S.ball; if (!q || b.holder !== q || S.ball.st !== 'held') return;
+  const T = S.tush = S.tush || { t0: S.t, stall: 0, done: false, maxX: q.x, v: 0 }; if (T.done) return;
+  const lane = (p) => Math.abs(p.y - q.y) < 3.4, el = S.t - T.t0;
+  const pushers = S.P.filter((p) => p.team === 'O' && p !== q && p.role !== 'OL' && !p.down && U.dist(p, q) < 1.5 && p.x < q.x);
+  const ol = S.P.filter((p) => p.team === 'O' && p.role === 'OL' && !p.down && lane(p));
+  const box = S.P.filter((p) => p.team === 'D' && !p.down && lane(p) && p.x > q.x - 0.4 && p.x < q.x + 3.4);
+  const f = (p, k) => p.mass * (0.55 + 0.9 * nr(p.R.STR)) * (0.6 + 0.4 * nr(k));
+  let off = ol.reduce((s, p) => s + f(p, p.R.RBK || p.R.STR), 0) + pushers.reduce((s, p) => s + 0.9 * f(p, p.R.STR), 0) + f(q, q.R.BTK || q.R.STR) * 0.8;
+  let def = box.reduce((s, p) => s + f(p, p.R.BSH || p.R.TAK || p.R.STR) * (p.role === 'DL' || p.role === 'DE' ? 1.15 : 0.85), 0);
+  if (T.drive) off *= 1.08;
+  if (el < 0.3) off *= 1.15;   // get-off: the offense knows the snap count
+  const ratio = (off - def) / Math.max(1, off + def);
+  T.v = U.lerp(T.v, U.clamp(ratio * 5.5 + U.gauss() * 0.5, -0.8, 2.6), 0.08);
+  const dx = T.v * dt;
+  // move the pile together (nobody passes through anybody)
+  for (const p of [q, ...pushers, ...ol, ...box]) { p.x += dx; p.vx = T.v; p.vy *= 0.6; }
+  T.maxX = Math.max(T.maxX, q.x); q.tushT = S.t; for (const p of pushers) p.pushT = S.t;
+  if (T.v < 0.22) T.stall += dt; else T.stall = Math.max(0, T.stall - dt * 0.5);
+  if (q.x > S.los + 2.3 && box.every((d) => d.x < q.x - 0.3)) { T.done = true; S.runPhase = true; S.msgs.push('THROUGH THE PILE!'); return; }
+  if ((el > 0.6 && T.stall > 0.35) || el > 2.0) { T.done = true; S.msgs.push('FORWARD PROGRESS'); fall(q, 'stomach', 9, 'tackled'); sfx(S, 'tackle', { x: q.x, v: 0.8 }); endPlay(S, 'tackle', T.maxX); }
+}
+// VICTORY FORMATION: snap, the QB takes a knee, play over (forward progress where his knee went down)
+function kneelStep(S) {
+  const q = S_get(S, 'QB', 'O'); if (!q || S.ball.holder !== q || S.ball.st !== 'held') return;
+  if (!q.kneelT && S.t - S.snapT > 0.5) { q.kneelT = S.t; q.vx = q.vy = 0; fall(q, 'knee', 9, 'kneel'); S.msgs.push('QB TAKES A KNEE'); }
+  if (q.kneelT && S.t - q.kneelT > 0.6) endPlay(S, 'tackle', q.x);
+}
 function lateral(S, c, tgt, o) {
   o = o || {};
   const dir = c.team === 'O' ? 1 : -1, d = U.dist(c, tgt), T = U.clamp(d / 13 + 0.08, 0.2, 0.75);
   let px = tgt.x + tgt.vx * T, py = tgt.y + tgt.vy * T;
+  if (tgt.route && tgt.route.path && tgt.ri < tgt.route.pts.length) { const pr = predictRoute(tgt, T); px = U.lerp(px, pr.x, 0.5); py = U.lerp(py, pr.y, 0.5); }   // he's running a set path: lead him along it
   if ((px - c.x) * dir > 0) px = c.x - dir * 0.15; // must go backward (or flat)
   const b = S.ball; b.st = 'lat'; b.holder = null; b.x = c.x; b.y = c.y; b.z = 1.1; b.vx = (px - c.x) / T; b.vy = (py - c.y) / T; b.vz = 0.5 * PHY.G * T; b.wobble = 0.15;
   S.lat = { from: c, tgt, t0: S.t, T, px, py, tried: new Set(), toss: !!o.toss };
+  if (S.kind === 'scrimmage' && (px - c.x) * dir > 0.4 && (S.thrown || (c.x - S.los) * dir > 0)) maybeFlag(S, 'ifp', c, 6, { spot: c.x });   // pitched forward: that's a (second / illegal) forward pass
   S.carrier = null; c.tossT = S.t;
   if (!o.toss) { S.laterals = (S.laterals || 0) + 1; S.latFrom = S.latFrom || c; S.msgs.push(c.slot === 'QB' && !S.thrown ? 'PITCH!' : 'LATERAL!'); sfx(S, 'roar', { v: 0.5 }); }
   c.vx *= 0.85; c.vy *= 0.85; sfx(S, 'throw', { v: 0.35 });
@@ -1470,10 +1652,10 @@ function latCheck(S) {
   const b = S.ball, L = S.lat; if (!L) return;
   for (const p of S.P) {
     if (p.down || L.tried.has(p) || b.z > 2.3 || p === L.from) continue;
-    const dh = Math.hypot(b.x - p.x, b.y - p.y); if (dh > (p === L.tgt ? 0.95 : 0.7)) continue;
+    const dh = Math.hypot(b.x - p.x, b.y - p.y); if (dh > (p === L.tgt ? 1.2 : p.role === 'OL' || p.role === 'DL' ? 0.4 : 0.7) || (b.z > 1.9 && p !== L.tgt)) continue;   // linemen rarely get a hand on a pitch
     L.tried.add(p);
     if (p.team === L.tgt.team) {
-      let pc = (p === L.tgt ? (L.toss ? 0.95 : 0.9) : 0.6) + 0.12 * nr(p.R.CTH) - (S.setup.weather ? S.setup.weather.catchPen * 1.5 : 0);
+      let pc = (p === L.tgt ? (L.toss ? 0.95 : 0.8) : p.role === 'OL' ? 0.12 : 0.6) + 0.12 * nr(p.R.CTH) - (S.setup.weather ? S.setup.weather.catchPen * 1.5 : 0);
       if (U.chance(pc)) { b.st = 'held'; b.holder = p; S.carrier = p; S.runPhase = true; if (L.toss) { S.handT = S.t; p.meshDone = true; } S.lat = null; p.vx *= 0.8; p.vy *= 0.8; p.secureT = S.t; sfx(S, 'catch', { v: 0.5 }); return; }
       b.vx *= 0.3; b.vy *= 0.3; b.vz = Math.abs(b.vz) * 0.3 + 1.2; p.bobbleT = S.t; S.msgs.push(L.toss ? 'BOBBLED THE TOSS!' : 'BOBBLED!');
     } else if (U.chance(0.12 + 0.2 * nr(p.R.CTH))) {
@@ -1515,15 +1697,17 @@ function ballPhysics(S, dt, deadOnly) {
   if (b.st === 'loose' || (b.st === 'kick' && b.bounced)) {
     if (b.z <= 0.1) { // prolate spheroid bounce — erratic
       b.z = 0.1; b.vz = Math.abs(b.vz) * U.rand(0.25, 0.55);
-      const r = U.rand(-1, 1); const vx = b.vx, vy = b.vy; b.vx = (vx * 0.6 - vy * r * 0.5); b.vy = (vy * 0.6 + vx * r * 0.5);
+      if (S.onside && S.onside.kicked && !S.onside.hop) { S.onside.hop = true; if (S.onside.dir) b.vz = Math.abs(b.vz0 || 6) * U.rand(0.7, 0.85); }   // the big first hop off the turf
+      const r = U.rand(-1, 1), keep = S.onside && S.onside.kicked && !S.onside.touchR ? 0.84 : 0.6, tw = S.onside ? 0.25 : 0.5; const vx = b.vx, vy = b.vy; b.vx = (vx * keep - vy * r * tw); b.vy = (vy * keep + vx * r * tw);   // a kicked ball skips on; a fumble dies
       if (Math.hypot(b.vx, b.vy) < 0.5 && b.vz < 0.6) { b.vx = 0; b.vy = 0; b.vz = 0; }
     }
     // recovery
     // scramble: AI players near a ball on the ground dive on it; the diver reaches further, a crowd makes it a scrum
     if (b.st === 'loose' && b.z < 0.6) for (const p of S.P) if (!p.down && !p.isUser && !p.move && p.fumT == null && Math.hypot(p.x - b.x, p.y - b.y) < 1.7 && U.chance(0.04)) { const [ux, uy] = U.unit(b.x - p.x, b.y - p.y); p.move = 'dive'; p.moveT = 0.45; p.vx += ux * 3; p.vy += uy * 3; }
     if (b.st === 'loose') { let near = 0; for (const p of S.P) if (!p.down && Math.hypot(p.x - b.x, p.y - b.y) < 1.4) near++;
-    for (const p of S.P) if (b.z < 0.8 && Math.hypot(p.x - b.x, p.y - b.y) < p.rad + (p.move === 'dive' ? 0.75 : 0.35) && (!p.down || p.move === 'dive') && U.chance(0.15 / Math.max(1, near * 0.6) * (0.7 + 0.6 * nr(p.R.AWR)))) {
-      b.st = 'held'; b.holder = p; S.recovered = p; if (!p.down) fall(p, 'stomach', 1.4); S.msgs.push(p.team === S.fumbleTeam ? 'RECOVERED IT' : 'TURNOVER!');
+    if (S.onside) { const r = onsideTouch(S); if (r) return; }
+    for (const p of S.P) if (b.z < 0.8 && (!S.onside || onsideOK(S, p)) && Math.hypot(p.x - b.x, p.y - b.y) < p.rad + (p.move === 'dive' ? 0.75 : 0.35) && (!p.down || p.move === 'dive') && U.chance(0.15 / Math.max(1, near * 0.6) * (0.7 + 0.6 * nr(p.R.AWR)) * (S.onside ? 0.55 + 0.5 * nr(p.R.AGI) : 1))) {
+      b.st = 'held'; b.holder = p; S.recovered = p; if (!p.down) fall(p, 'stomach', 1.4); S.msgs.push(S.onside ? (p.team === 'O' ? 'KICKING TEAM RECOVERS!' : 'HANDS TEAM RECOVERS') : p.team === S.fumbleTeam ? 'RECOVERED IT' : 'TURNOVER!');
       // NFHS: a fumble that touched the ground can't be advanced -> dead at spot
       endPlay(S, 'fumble', p.x); return;
     } }
@@ -1696,6 +1880,7 @@ function launchKick(S, K) {
   b.vx = v * Math.cos(el) * Math.cos(yaw); b.vy = v * Math.cos(el) * Math.sin(yaw); b.vz = v * Math.sin(el);
   k.launched = S.t; k.v = v; sfx(S, 'kick', { v: k.power });
   K.vx *= 0.4; K.vy *= 0.4;
+  if (S.kind === 'kickoff' && S.setup.onside) return onsideLaunch(S, K);
   if (S.kind === 'kickoff') {
     const land = simulateFlight(b.x, b.y, b.z, b.vx, b.vy, b.vz, 1.2, { x: S.wind.x / 0.3, y: S.wind.y / 0.3 });
     S.pass = { target: S_get(S, 'KR', 'D'), t0: S.t, T: land.t, land, tried: new Set(), prev: {}, ko: true };
@@ -1902,9 +2087,14 @@ function endPlay(S, type, endX) {
   } else if (S.kind === 'kickoff') {
     const k = S.kick;
     if (!k.tb && type !== 'td' && c && c.team === 'D' && endX >= 100) { k.tb = true; S.msgs.push('DOWNED IN THE END ZONE · TOUCHBACK'); }
-    if (type === 'fumble' && S.recovered && S.recovered.team === 'O') { R.kickTeamBall = U.clamp(endX, 1, 99); R.desc = 'FUMBLE · KICKING TEAM RECOVERS AT THE ' + yardName(100 - R.kickTeamBall); R.grade = 97; }
+    if (S.onside) { R.onside = true; const who = S.recovered || c;
+      if (who && who.team === 'O') { R.kickTeamBall = U.clamp(endX, 1, 99); R.desc = 'RECOVERS ITS OWN ONSIDE KICK AT THE ' + yardName(100 - R.kickTeamBall) + '!'; R.grade = 99; }
+      else { R.retSpot = U.clamp(endX, 1, 99); R.desc = (S.fumbleOOB ? 'TAKES OVER: ONSIDE KICK OUT OF BOUNDS · ' : 'RECOVERS THE ONSIDE KICK · ') + 'BALL AT THE ' + yardName(100 - R.retSpot); R.grade = 20; }
+    }
+    else if (type === 'fumble' && S.recovered && S.recovered.team === 'O') { R.kickTeamBall = U.clamp(endX, 1, 99); R.desc = 'FUMBLE · KICKING TEAM RECOVERS AT THE ' + yardName(100 - R.kickTeamBall); R.grade = 97; }
     else if (c && c.team === 'O' && !k.tb) { R.kickTeamBall = U.clamp(endX, 1, 99); R.desc = 'KICKING TEAM RECOVERS AT THE ' + yardName(100 - R.kickTeamBall); R.grade = 96; }
-    if (k.tb) { R.retSpot = 80; R.desc = 'TOUCHBACK'; R.grade = 86; }
+    if (S.onside) { }
+    else if (k.tb) { R.retSpot = 80; R.desc = 'TOUCHBACK'; R.grade = 86; }
     else if (k.oob) { R.retSpot = 65; R.desc = 'KICK OUT OF BOUNDS'; R.grade = 25; }
     else if (type === 'td') { R.retSpot = 0; R.retTD = true; R.desc = 'KICK RETURNED FOR A TOUCHDOWN'; R.grade = 20; }
     else { R.retSpot = U.clamp(endX, 1, 99); R.retYds = k.fielded != null ? Math.round(k.fielded - endX) : 0; R.desc = 'RETURNED TO THE ' + yardName(100 - R.retSpot);
@@ -1918,6 +2108,9 @@ function endPlay(S, type, endX) {
       intBy: S.intBy ? n(S.intBy) : null, pd: S.pd ? n(S.pd) : null, ff: S.ev.forcedBy ? n(S.ev.forcedBy) : null, sacker: R.sack && S.ev.tackler ? n(S.ev.tackler) : null };
   }
   if (S.kind === 'scrimmage') judge(S, R);
+  if (S.kind === 'scrimmage' && S.play && S.play.kneel && R.type !== 'penalty') R.desc = 'VICTORY FORMATION · QB TAKES A KNEE (' + (R.yards >= 0 ? '+' : '') + R.yards + ')';
+  if (S.kind === 'scrimmage' && S.play && S.play.tush && R.type !== 'penalty' && !R.td) R.desc = 'TUSH PUSH · ' + (R.yards > 0 ? 'GAIN OF ' + R.yards : R.yards === 0 ? 'NO GAIN' : 'LOSS OF ' + -R.yards) + (R.firstDown ? ' · FIRST DOWN' : '') + ' (forward progress)';
+  if (S.kind === 'scrimmage' && S.play && S.play.seq && R.type !== 'penalty') { R.trick = S.play.id; if (R.box) R.box.trick = S.play.id; R.desc = S.play.name.toUpperCase() + '! ' + R.desc; }
   if (S.kind === 'scrimmage' && S.play && (S.play.fake || S.play.direct) && R.type !== 'penalty') {   // trick plays are tagged for the log, the box score and team stats
     R.trick = S.play.id; R.fake = !!S.play.fake;
     if (S.play.fake) R.desc = (S.play.st === 'punt' ? 'FAKE PUNT! ' : 'FAKE FIELD GOAL! ') + R.desc;

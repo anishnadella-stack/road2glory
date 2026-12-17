@@ -102,6 +102,7 @@ const A3 = {
     const fAct = p.foulAct && p.foulT != null && S.t - p.foulT < 0.8 && S.t >= p.foulT ? p.foulAct : null, fk = fAct ? (S.t - p.foulT) / 0.8 : 0;
     if (fAct === 'lurch' || fAct === 'jump') crouchT = Math.max(crouchT, 0.42 * (1 - fk));
     if (fAct === 'flinch') crouchT = Math.max(crouchT, 0.25);
+    if ((p.pushT != null && S.t - p.pushT < 0.2) || (p.tushT != null && S.t - p.tushT < 0.2)) crouchT = Math.max(crouchT, 0.5);   // low man wins the pile
     const punch = p.punchT != null && S.t - p.punchT < 0.35 && S.t >= p.punchT && !p.down;
     const pbu = p.pbu && S.t - p.pbu.t < 0.5 && S.t >= p.pbu.t ? p.pbu : null;
     const bobble = p.bob != null && S.ball.holder === p && !p.down;
@@ -113,6 +114,7 @@ const A3 = {
     if (S.ball.st === 'air' && S.pass && !S.pass.away && p.slot !== 'QB' && !p.down) { const L = S.pass.land, tl = S.pass.t0 + S.pass.T - S.t; if (tl < 0.75 && Math.hypot(L.x - p.x, L.y - p.y) < 2.8) { catchT = 1; if (Math.hypot(S.ball.x - p.x, S.ball.y - p.y) < 1.7) ballT = S.ball; } }
     const holds = S.ball.holder === p && S.ball.st !== 'air';
     if (holds && p.slot !== 'QB' && !(p.bob != null)) tuckT = 1;
+    if (p.fakeT != null && S.t - p.fakeT < 0.9 && !holds) tuckT = 1;   // sells the fake: arms wrapped around a ball he doesn't have
     const qbHold = holds && p.slot === 'QB' && !S.thrown && live;
     // ---- smoothed parameters ----
     const crouch = this.sm(ch, 'crouch', crouchT, 7, dt), block = this.sm(ch, 'block', blockT, 9, dt), catchW = this.sm(ch, 'catchW', catchT, 12, dt), tuck = this.sm(ch, 'tuck', tuckT, 10, dt);
@@ -149,6 +151,7 @@ const A3 = {
     if (fAct === 'jump') leanAdd += 0.3 * Math.sin(Math.PI * Math.min(1, fk * 1.8));
     if (fAct === 'flinch') leanAdd -= 0.18 * Math.sin(Math.PI * Math.min(1, fk * 2.5));
     if (punch) leanAdd += 0.2;
+    if ((p.pushT != null && S.t - p.pushT < 0.2) || (p.tushT != null && S.t - p.tushT < 0.2)) leanAdd += 0.55;
     sm.yawOff = yawOff; ch.yawOff = yawOff;
     // ---- torso lean, bank, twist ----
     let lean = leanX + st.lean + run * 0.2 + sprint * 0.12 + U.clamp(sm.acc * 0.03, -0.15, 0.32) + crouch * 0.95 + (threePt ? 0.5 : 0) + leanAdd + (back ? 0.12 : 0);
@@ -160,7 +163,9 @@ const A3 = {
     lean = this.sm(ch, 'lean', lean, fresh ? 1e3 : 12, dt);
     const roll = this.sm(ch, 'lat', U.clamp(Math.atan(sp * sm.yr / 10.7) * 0.85, -0.42, 0.42) + rollAdd, 10, dt);
     const ph2 = sm.ph * 2 * Math.PI, pYaw = 0.13 * run * Math.sin(ph2) * g, cYaw = -pYaw * 1.5;
-    let twist = 0; if (S.qbCharge && p.slot === 'QB') twist = -0.55; else if (S.pass && S.pass.thrower === p && S.t - S.pass.t0 < 0.3) twist = 0.35; if (cel === 'dance') twist = Math.sin((S.t || 0) * 8) * 0.5;
+    const isPasser = p.slot === 'QB' || (S.tr && S.tr.passer === p);
+    const statue = p.statueT != null && !p.gaveT && S.ball.holder === p, pump = p.pumpT != null && S.t - p.pumpT < 0.45 && S.ball.holder === p;
+    let twist = 0; if ((S.qbCharge && isPasser) || statue || pump) twist = -0.55; else if (S.pass && S.pass.thrower === p && S.t - S.pass.t0 < 0.3) twist = 0.35; if (cel === 'dance') twist = Math.sin((S.t || 0) * 8) * 0.5;
     // ---- legs ----
     const md = sp > 0.3 ? [vf / sp, vl / sp] : [1, 0], stepM = step / X.sc, Lc = 0.95 * (C.lT + C.lS);
     // duty factor: the foot is on the turf for one contact length (~1 leg); faster = shorter stance, longer flight
@@ -279,7 +284,9 @@ const A3 = {
       if (threePt && right) { oU = V(0.35, -0.05, -0.94); oF = V(0.25, 0, -0.97); } else if (threePt) { oU = V(0.2, 0.35, -0.9); oF = V(0.5, 0.1, -0.85); }
       if (armsUp) { oU = V(0.25, 0.28 * sg, 0.93); oF = V(0.15, 0.08 * sg, 1); }
       if (tuck > 0.05 && right) { oU = V(0.15, -0.25, -0.95); oF = V(0.85, 0.35, 0.3); }
-      if (S.qbCharge && p.slot === 'QB' && right) { oU = V(-0.45, -0.65, 0.55); oF = V(-0.25, -0.05, 1); }
+      if (((S.qbCharge && isPasser) || pump) && right) { oU = V(-0.45, -0.65, 0.55); oF = V(-0.25, -0.05, 1); }
+      if (statue && right) { oU = V(-0.15, -0.35, 0.95); oF = V(-0.05, -0.1, 1); }   // statue of liberty: ball held high, cocked
+      if (p.pushT != null && S.t - p.pushT < 0.2 && !p.down) { const q = S.carrier; if (q) { const bl = this.toLocal(this.v(), q.x, q.y, 1.0, X), tgt = this.v(bl.x, bl.y + 0.1 * sg, bl.z), dd = this.v().subVectors(tgt, SH), Lr = (C.lU + C.lF) * 0.95; T = dd.length() > Lr ? dd.setLength(Lr).add(SH) : tgt; ikW = 1; } }   // tush push: both hands on the QB's back
       if (S.pass && S.pass.thrower === p && S.t - S.pass.t0 < 0.3 && right) { oU = V(0.7, -0.25, 0.65); oF = V(0.95, 0.1, -0.2); }
       if (beaten) { oU = V(0.55, 0.55 * sg, -0.35); oF = V(0.95, 0.15 * sg, -0.05); }   // beaten: reaching to grab the man going by
       if (missed) { oU = V(0.9, 0.35 * sg, -0.1); oF = V(1, 0.1 * sg, -0.2); }

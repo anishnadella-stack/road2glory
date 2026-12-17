@@ -216,6 +216,92 @@ const CALLER = {
 // Call the same shot play too often and the defense sits on it: deep shots lock after 2 calls a half,
 // any pass after 4 a game (6 for runs) — unless it's desperation time (3rd/4th & 20+, or the last 2:00 of a half).
 // Every repeat also "keys" the defense: faster breaks on the ball, more INTs, tighter coverage.
+// =====================================================================================================================
+//  v30 · 1v1-ONLY PLAYBOOK. These plays live in MP_PLAYS (not PLAYS), so career, franchise, practice and the AI play
+//  callers elsewhere never see them. `seq` is executed by the engine (trickStep): every exchange is a real handoff or a
+//  pitch that flies and has to be caught; `paths` are scripted waypoints [dx from LOS, dy] for the men in the chain.
+// =====================================================================================================================
+Object.assign(FORMATIONS, {
+  TUSH:    { name: 'Tush Push', pers: '22', qb: -1.1, uc: true, slots: { RB: [-2.3, 0.55], SL: [-2.3, -0.55], TE: [-0.8, 3.9], X: [-0.8, -3.9], Z: [-1.2, 6.2] }, roles: { SL: 'RB', X: 'TE', Z: 'TE' } },
+  VICTORY: { name: 'Victory', pers: '22', qb: -1.1, uc: true, slots: { RB: [-7.5, 0], SL: [-2.6, -1.6], TE: [-2.6, 1.6], X: [-0.8, -3.9], Z: [-0.8, 3.9] }, roles: { SL: 'RB', X: 'TE', Z: 'TE' } },
+  PHILLY:  { name: 'Gun Philly', pers: '11', qb: -5, slots: { RB: [-5, 1.5], TE: [-0.8, -4], SL: [-1.2, 10], X: [-0.5, -18], Z: [-0.5, 18] } },
+});
+const B5 = { X: 'block', Z: 'block', SL: 'block', TE: 'block', RB: 'block' };
+const MP_PLAYS = [
+  // ---- special situations / short yardage
+  { id: 'victory', name: 'Victory Formation', cat: 'situ', type: 'run', form: 'VICTORY', carrier: 'QB', kneel: true, hole: 0, routes: B5, risk: 'LOW', exch: 0,
+    desc: 'Snap, the QB takes a knee. Burns the clock while you protect a lead.', assign: { QB: 'Take the snap, kneel', RB: 'Safety valve deep', SL: 'Up-back protect', TE: 'Up-back protect', X: 'Wing block', Z: 'Wing block' } },
+  { id: 'tush', name: 'Tush Push', cat: 'short', type: 'run', form: 'TUSH', carrier: 'QB', tush: true, hole: 0.2, routes: B5, risk: 'LOW', exch: 0,
+    desc: 'QB under center, two backs on his hips. The line fires out and the pile pushes him over. Forward progress decides it.', assign: { QB: 'Sneak behind the center', RB: 'Push (right hip)', SL: 'Push (left hip)', TE: 'Down block', X: 'Down block', Z: 'Wing seal' } },
+  // ---- trick plays
+  { id: 'philly', name: 'Philly Special', cat: 'trick', type: 'pass', form: 'PHILLY', direct: 'RB', carrier: 'script', hole: -4, risk: 'HIGH', exch: 2,
+    routes: { X: 'go', Z: 'post', SL: 'corner', TE: 'block', RB: 'block' },
+    paths: { RB: [[-5.3, -3], [-5, -7], [-4.2, -10]], TE: [[-2.5, -1], [-6.5, -4], [-7, -9]], QB: [[-4.5, 3.5], [0, 7], [4, 9], [8, 10]] },
+    seq: [{ pitch: 'TE', min: 0.25, call: 'REVERSE PITCH TO THE TE' }, { pass: ['QB', 'SL', 'Z'], after: 0.55 }],
+    desc: 'Direct snap to the back, he pitches to the tight end coming the other way, and the tight end throws to the QB who slipped out.', assign: { RB: 'Direct snap · run left · pitch', TE: 'Reverse · catch pitch · throw', QB: 'Leak to the right flat', X: 'Go', Z: 'Post', SL: 'Corner' } },
+  { id: 'flea', name: 'Flea Flicker', cat: 'trick', type: 'pass', form: 'SINGLEBACK', carrier: 'script', hole: 0, risk: 'HIGH', exch: 2,
+    routes: { X: 'post', Z: 'go', SL: 'seam', TE: 'block' },
+    paths: { RB: [[-3.4, 0.3], [-2.8, 1.6], [-2.7, 1.8]], QB: [[-3, -0.6], [-7.5, -0.3]] },
+    seq: [{ give: 'RB' }, { lat: 'QB', min: 0.75, call: 'FLEA FLICKER!' }, { pass: ['Z', 'X', 'SL'], after: 0.65 }],
+    desc: 'Handoff, the back runs to the line and pitches it back to the QB, who throws deep while the safeties bite.', assign: { QB: 'Hand off · drop · catch pitch · throw', RB: 'Run fake · pitch back', Z: 'Go', X: 'Post', SL: 'Seam' } },
+  { id: 'dbl_rev', name: 'Double Reverse', cat: 'trick', type: 'run', form: 'SINGLEBACK', carrier: 'script', hole: 9, risk: 'HIGH', exch: 3, routes: B5,
+    paths: { RB: [[-4, -2], [-3.8, -4.5]], SL: [[-1.5, -4], [-3.8, -10], [-4, -18], [-4, -24]], X: [[-1, -1, 1.1], [-5.5, -9], [-6, -20], [-3, -32]] },
+    seq: [{ give: 'RB' }, { give: 'SL', call: 'REVERSE!' }, { give: 'X', call: 'DOUBLE REVERSE!' }, { run: true }],
+    desc: 'Handoff left, reverse to the slot coming back, then a second reverse to the X heading right.', assign: { QB: 'Hand off', RB: 'Run left · hand to SL', SL: 'Reverse · hand to X', X: 'Double reverse · run' } },
+  { id: 'rev_pass', name: 'Reverse Pass', cat: 'trick', type: 'pass', form: 'SINGLEBACK', carrier: 'script', hole: -6, risk: 'HIGH', exch: 2,
+    routes: { X: 'go', TE: 'seam', Z: 'post', RB: 'block' },
+    paths: { RB: [[-4, -2], [-3.8, -4.5]], SL: [[-1.5, -4], [-3.8, -10], [-4.5, -16], [-5, -21]] },
+    seq: [{ give: 'RB' }, { give: 'SL', call: 'REVERSE!' }, { pass: ['X', 'TE', 'Z'], after: 0.7 }],
+    desc: 'Handoff, reverse to the slot, and he pulls up and throws deep.', assign: { QB: 'Hand off', RB: 'Run left · hand to SL', SL: 'Reverse · throw', X: 'Go', TE: 'Seam', Z: 'Post' } },
+  { id: 'hb_pass', name: 'Halfback Pass', cat: 'trick', type: 'pass', form: 'I_FORM', carrier: 'script', hole: 7, risk: 'MED', exch: 1,
+    routes: { TE: 'corner', X: 'post', Z: 'go', SL: 'block' },
+    paths: { RB: [[-6.5, 4], [-5.5, 9], [-4.5, 12]] },
+    seq: [{ pitch: 'RB', min: 0.15, call: 'TOSS' }, { pass: ['TE', 'Z', 'X'], after: 0.9 }],
+    desc: 'Toss sweep look; the back pulls up and throws.', assign: { QB: 'Toss to the back', RB: 'Catch the toss · throw', TE: 'Corner', Z: 'Go', X: 'Post', SL: 'Lead block' } },
+  { id: 'fk_hand_pass', name: 'Fake Handoff · Boot', cat: 'trick', type: 'pass', form: 'SINGLEBACK', carrier: 'script', hole: 1, risk: 'LOW', exch: 0,
+    routes: { X: 'deepcross', Z: 'go', TE: 'flat', SL: 'post' },
+    paths: { RB: [[-3.5, 0.8], [0, 3], [1, 6]], QB: [[-3.2, 0.6], [-6, -5], [-6.5, -9]] },
+    seq: [{ fake: 'RB' }, { pass: ['TE', 'X', 'Z'], after: 0.9 }],
+    desc: 'Fake the handoff, the QB boots away from the flow and throws.', assign: { QB: 'Fake · boot left · throw', RB: 'Fake through the line', TE: 'Flat', X: 'Deep cross', Z: 'Go', SL: 'Post' } },
+  { id: 'fk_pass_hand', name: 'Fake Pass · Delay Handoff', cat: 'trick', type: 'pass', form: 'SINGLEBACK', carrier: 'script', hole: 1, risk: 'MED', exch: 1,
+    routes: { X: 'go', Z: 'go', SL: 'seam', TE: 'block' },
+    paths: { QB: [[-4.5, 0], [-5.2, 0]], RB: [[-5.6, 0.9], [-5.4, 0.5]] },
+    seq: [{ wait: 0.85, pump: true }, { give: 'RB', call: 'DELAYED HANDOFF' }, { run: true }],
+    desc: 'Show pass: the QB drops and pumps, then hands it to the back sitting in protection.', assign: { QB: 'Drop · pump · hand off', RB: 'Show protection · take the delay', X: 'Clear', Z: 'Clear', SL: 'Clear' } },
+  { id: 'end_around', name: 'End Around', cat: 'trick', type: 'run', form: 'SINGLEBACK', carrier: 'script', hole: -10, risk: 'MED', exch: 1, routes: B5,
+    paths: { Z: [[-1.5, -6], [-3.4, -13], [-3, -20], [1, -28]] },
+    seq: [{ give: 'Z', min: 0.3, call: 'END AROUND!' }, { run: true }],
+    desc: 'The Z comes back behind the QB and takes it around the other end.', assign: { QB: 'Hand to Z', Z: 'End around', RB: 'Lead block' } },
+  { id: 'hook_lat', name: 'Hook and Lateral', cat: 'trick', type: 'pass', form: 'GUN_TRIPS', carrier: 'script', hole: -10, risk: 'HIGH', exch: 2,
+    routes: { SL: 'hitch', Z: 'go', X: 'post', TE: 'block' },
+    paths: { RB: [[-3, 5], [-1, 8.5], [1, 10.5], [1.5, 11.5]] },
+    seq: [{ pass: ['SL'], after: 1.45 }, { catchLat: 'RB', min: 0.05, call: 'HOOK AND LATERAL!' }, { run: true }],
+    desc: 'Hitch to the slot, the back trails him and takes the lateral up the sideline.', assign: { QB: 'Throw the hitch', SL: 'Hitch · catch · lateral', RB: 'Trail the slot', Z: 'Go (clear)', X: 'Post', TE: 'Flat' } },
+  { id: 'statue', name: 'Statue of Liberty', cat: 'trick', type: 'pass', form: 'SINGLEBACK', carrier: 'script', hole: 8, risk: 'MED', exch: 1,
+    routes: { X: 'go', Z: 'go', SL: 'seam', TE: 'block' },
+    paths: { QB: [[-5.5, 0], [-6, 0]], RB: [[-4, -1.5], [-6.6, -1.4], [-6.9, 1.2], [-4.5, 6], [0, 9]] },
+    seq: [{ wait: 1.0, statue: true }, { give: 'RB', call: 'STATUE OF LIBERTY!' }, { run: true }],
+    desc: 'The QB drops and holds the ball up like he is about to throw; the back circles behind and takes it from his hand.', assign: { QB: 'Drop · statue pose', RB: 'Circle behind · take it', X: 'Clear', Z: 'Clear', SL: 'Clear' } },
+  { id: 'fk_sneak', name: 'Fake QB Sneak · Pitch', cat: 'trick', type: 'run', form: 'I_FORM', carrier: 'script', hole: 8, risk: 'MED', exch: 1, routes: B5,
+    paths: { QB: [[-0.6, 0], [-0.5, 0]], RB: [[-6.5, 3], [-5, 8], [-3, 12]] },
+    seq: [{ wait: 0.45 }, { pitch: 'RB', call: 'FAKE SNEAK · PITCH!' }, { run: true }],
+    desc: 'The line surges like a sneak, the QB spins and pitches to the back on the edge.', assign: { QB: 'Sneak step · pitch', RB: 'Sweep right', SL: 'Lead' } },
+  { id: 'dbl_lat', name: 'Double Lateral', cat: 'trick', type: 'run', form: 'GUN_TRIPS', carrier: 'script', hole: 10, risk: 'HIGH', exch: 2, routes: B5,
+    paths: { RB: [[-5, 4], [-3.5, 9], [-1.5, 13]], SL: [[-3, -2], [-6, -1], [-5, 2], [-3, 6], [-1, 9]] },
+    seq: [{ pitch: 'RB', min: 0.15 }, { lat: 'SL', min: 0.5, call: 'DOUBLE LATERAL!' }, { run: true }],
+    desc: 'Pitch to the back on the sweep, he laterals to the slot trailing outside.', assign: { QB: 'Pitch', RB: 'Sweep · lateral', SL: 'Trail outside · finish' } },
+  { id: 'rev_lat', name: 'Reverse Lateral', cat: 'trick', type: 'run', form: 'SINGLEBACK', carrier: 'script', hole: -12, risk: 'HIGH', exch: 3, routes: B5,
+    paths: { RB: [[-4, -2], [-3.8, -4.5]], SL: [[-1.5, -4], [-3.8, -10], [-4, -20], [-2, -26]], X: [[-3, -1], [-8, -1.5], [-8.5, -3]] },
+    seq: [{ give: 'RB' }, { give: 'SL', call: 'REVERSE!' }, { lat: 'X', min: 0.6, call: 'LATERAL!' }, { run: true }],
+    desc: 'Handoff, reverse to the slot, and he laterals to the X trailing behind him.', assign: { QB: 'Hand off', RB: 'Run left · hand to SL', SL: 'Reverse · lateral', X: 'Trail · finish' } },
+  { id: 'multi_lat', name: 'Triple Lateral', cat: 'trick', type: 'run', form: 'GUN_TRIPS', carrier: 'script', hole: 12, risk: 'HIGH', exch: 3, routes: B5,
+    paths: { RB: [[-5, 4], [-3, 9], [-1, 12]], SL: [[-3, -2], [-6, -1], [-5, 2], [-3, 6], [-1, 9]], Z: [[-2, -3], [-7, -4], [-7.5, -2], [-6.5, 1]] },
+    seq: [{ pitch: 'RB', min: 0.15 }, { lat: 'SL', min: 0.6 }, { lat: 'Z', min: 0.6, call: 'TRIPLE LATERAL!' }, { run: true }],
+    desc: 'Pitch, lateral, lateral: the back, the slot and the Z each have to secure it before it goes again.', assign: { QB: 'Pitch', RB: 'Sweep · lateral', SL: 'Trail · lateral', Z: 'Trail wide · finish' } },
+];
+MP_PLAYS.forEach((p) => { p.mp = true; p.read = p.read || (p.seq && (p.seq.find((s) => s.pass) || {}).pass) || ['X']; p.drop = p.drop || 1; p.depth = p.depth || 7; p.tag = p.tag || (p.cat === 'trick' ? 'Trick' : p.cat === 'short' ? 'Short yardage' : 'Situational'); });
+// play lookup for 1v1 (stock playbook + the 1v1-only plays)
+function mpPlayById(id) { return PLAYS.find((p) => p.id === id) || MP_PLAYS.find((p) => p.id === id) || null; }
 const PLAYLOCK = {
   deep(p) { return p.tag === 'Deep' || p.id === 'pa_post' || p.id === '4v'; },
   desperate(G) { return (G.down >= 3 && G.toGo >= 20) || ((G.q === 2 || G.q >= 4) && G.clock <= 120); },
@@ -227,6 +313,8 @@ const PLAYLOCK = {
   trickOK(G, p, two) { if (p.st === 'punt') return !two && G.down === 4; if (p.st === 'fg') return two || (G.down === 4 && 100 - G.ballOn + 17 <= 62); return true; },
   reason(G, p) {
     if (p.st && !this.trickOK(G, p, G.two)) return p.st === 'punt' ? '4TH DOWN ONLY' : '4TH DOWN / TRY';
+    if (p.mp && p.cat === 'trick' && this.hUse(G, p) >= 1) return 'USED THIS HALF';   // they've seen it
+    if (p.kneel || p.tush) return null;
     if (p.hail) return this.hailOK(G) ? null : 'LATE ONLY';
     if (this.desperate(G)) return null;
     if (this.deep(p) && this.hUse(G, p) >= 2) return 'SCOUTED';

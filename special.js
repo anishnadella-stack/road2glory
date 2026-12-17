@@ -79,12 +79,27 @@ const ST = {
     const k = S.kick, car = S.carrier;
     const kicked = S.kind === 'punt' ? k && k.stage >= 5 : k && k.stage >= 4;
     if (!kicked) return this.preKick(S, p);
+    if (S.onside && !car) return this.onsideAI(S, p);
     if (S.ret == null) this.assign(S);
     if (car === p) return this.returnerRun(S, p);
     if (p.team === 'O') return this.cover(S, p);
     if (car && car.team === 'O') return pursue(S, p, car);     // muff / blocked punt picked up by the kicking team
     if (['KR', 'KR2', 'PR'].includes(p.slot) && !car) return this.field(S, p);
     return this.block(S, p, car);
+  },
+  // onside kick: everybody near it attacks the ball; the receiving team's second level blocks the cover men off it
+  onsideAI(S, p) {
+    const b = S.ball, O = S.onside, el = S.t - O.t0;
+    if (p.team === 'D' && el < (p.reactAt || 0.3)) return [0, 0, false];
+    const lead = Math.min(0.5, Math.hypot(b.vx, b.vy) * 0.08), tx = b.x + b.vx * lead, ty = b.y + b.vy * lead, d = Math.hypot(p.x - b.x, p.y - b.y);
+    // kicking team: can't get there before it's gone 10 yards anyway, but everyone runs to the ball; the kicker trails
+    if (p.team === 'O') { if (p.slot === 'K' && d > 8) return [...toward(p, tx - 3, ty, 0.5), true]; return [...toward(p, tx, ty, 0.2), true]; }
+    // receiving team: the closest few go get it, the rest put a body on a cover man between them and the ball
+    const rank = S.P.filter((q) => q.team === 'D' && !q.down && Math.hypot(q.x - b.x, q.y - b.y) < d).length;
+    if (rank < 3 || d < 4) return [...toward(p, tx, ty, 0.15), true];
+    const cov = S.P.filter((q) => q.team === 'O' && !q.down && !q.eng && Math.hypot(q.x - b.x, q.y - b.y) < 12).sort((a, c) => U.dist(a, p) - U.dist(c, p))[0];
+    if (cov) { if (U.dist(cov, p) < 1.2) tryEngage(S, p, cov); return [...toward(p, U.lerp(cov.x, b.x, 0.3), U.lerp(cov.y, b.y, 0.3), 0.2), true]; }
+    return [...toward(p, tx, ty, 0.3), true];
   },
   // before the ball is kicked: punt team protects, punt rushers go at the snap, everybody else holds
   preKick(S, p) {

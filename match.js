@@ -610,6 +610,8 @@ const MATCH = {
       offUni: this.uniFor(us ? M.usCol : M.oppCol, us ? M.home : !M.home, us ? M.usAbbr : M.oppAbbr), defUni: this.uniFor(us ? M.oppCol : M.usCol, us ? !M.home : M.home, us ? M.oppAbbr : M.usAbbr),
       targetBias: this.pos() === 'WR' ? 0.3 + trust / 250 : this.pos() === 'HB' ? 0.25 : 0,
       offAbbr: us ? M.usAbbr : M.oppAbbr, defAbbr: us ? M.oppAbbr : M.usAbbr, gameday: !!M.gameday, chem: CAREER.chemOf(this.C), rosters: this.rostersFor(us), userSlot: kind === 'scrimmage' ? this._uslot || undefined : undefined, keyed: us && this.pos() === 'QB' && play ? PLAYLOCK.keyed(M, play) * 0.8 : 0,
+      // v32: late in a half the offense wants the clock stopped: AI ball carriers near the sideline get out of bounds
+      clockOut: kind === 'scrimmage' && ((M.q === 2 && M.clock <= 120) || (M.q >= 4 && M.clock <= 180 && (us ? M.score.us <= M.score.them : M.score.them <= M.score.us))),
       desperate: (M.q === 2 || M.q >= 4) && M.clock <= 10 && (M.q < 4 || (M.score.us < M.score.them && M.score.them - M.score.us <= 8 && us) || (M.score.them < M.score.us && M.score.us - M.score.them <= 8 && !us)),
     };
     if (((this.C.pro && this.C.pro.perks && this.C.pro.perks.mind) || (this.C.perks && this.C.perks.cmind)) && s.pulse) s.pulse.v *= 0.6;

@@ -1,7 +1,8 @@
-# Road to Glory: Gridiron — v31
+# Road to Glory: Gridiron — v32
 
 A College Football 26–style Road to Glory career game that runs locally in your browser.
 Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → recruiting → Early Signing Day → graduation → freshman move-in.
+**v32:** real sidelines — no catches out of bounds or past the end line (two feet in the NFL, one in college/HS), players stay in bounds on routes and coverage, ball carriers get out to stop the clock late.
 **v31:** performance and reliability pass — faster model download (compressed, parallel, no failed requests), smoother 3D on smaller windows, smoother online play for the joining player, and bug fixes (draw-play handoff, drill key handlers).
 **v30 (1v1):** defensive cameras built around your position (CB sees his receiver, S the deep field, LB the backfield, DE the tackle he's beating, DT the interior), live controllable onside kicks (left / pop / right, 10-yard and first-touch rules), Victory Formation with a real kneel, the Tush Push (pile physics with forward progress), and a 1v1-only trick-play book (Philly Special, flea flicker, double reverse, reverse pass, halfback pass, fake handoff boot, fake pass delay, end around, hook and lateral, Statue of Liberty, fake QB sneak, double / reverse / triple laterals) with diagrams, assignments and risk tags.
 

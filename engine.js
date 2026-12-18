@@ -302,6 +302,64 @@ function steer(p, dx, dy, sprint, dt) {
   else if (p.isUser) { if (sp > p.maxSpd * 0.6) p.stamina = Math.max(0, p.stamina - dt * 0.004); } // your gas tank only refills on the sideline
   else p.stamina = Math.min(1, p.stamina + dt * 0.05);
 }
+// ---- field boundaries (v32) ---------------------------------------------------------------------------------------
+// The field of play is |y| <= HALFW (sidelines) and -10 <= x <= 110 (end lines); the lines themselves are out of bounds.
+// footOut: a man's feet are on or beyond a boundary line (feet sit within ~0.12 yd of the body centre).
+const FOOT = 0.12;
+function footOut(p) { return Math.abs(p.y) + FOOT >= PHY.HALFW || p.x + FOOT >= 110 || p.x - FOOT <= -10; }
+// AI boundary awareness: anticipates the sideline / end line from position, velocity and braking ability and bends the
+// desired heading parallel to the line before the man gets there (speed is kept, only the outward share is removed, so a
+// route still breaks toward the sideline and then runs along it). Contact can still push anyone out (collide() is
+// untouched) and user-controlled men are never steered. A ball carrier goes out on purpose when the clock calls for it,
+// or to avoid a hit he can't escape when he's already on the boundary.
+function boundAware(S, p, mx, my, sprint) {
+  const car = S.carrier === p, H = PHY.HALFW, mg = 0.8;   // margin: centre of mass stays ~0.8 yd inside the line
+  let mag = Math.min(1, Math.hypot(mx, my));
+  if (mag < 0.01) {   // standing still: a man left outside the field (shoved out, overran it) walks back in
+    if (car || (Math.abs(p.y) < H && p.x < 110 && p.x > -10)) return [mx, my];
+    mx = Math.abs(p.y) >= H ? 0 : p.x >= 110 ? -1 : 1; my = Math.abs(p.y) >= H ? -Math.sign(p.y) : 0; mag = 0.5; mx *= 0.5; my *= 0.5;
+  }
+  if (car) {
+    if (S.setup.clockOut && p.team === 'O' && !S.intBy && Math.abs(p.y) > PHY.HALFW - 10 && p.x < 100) {   // late and needing time: get to the sideline and stop the clock
+      const s = Math.sign(p.y), nx = mx, ny = my + s * 0.8 * mag, n = Math.hypot(nx, ny) || 1; return [nx / n * mag, ny / n * mag];
+    }
+    if (Math.abs(p.y) > H - 2.6) {   // pinned on the boundary with a tackler arriving from inside: some backs step out, some lower the shoulder
+      const dir = p.team === 'O' ? 1 : -1;
+      const near = S.P.some((o) => o.team !== p.team && !o.down && !o.eng && Math.hypot(o.x - p.x, o.y - p.y) < 2.6 && Math.abs(o.y) < Math.abs(p.y) + 0.5 && (o.x - p.x) * dir > -1.2);
+      if (near) {
+        if (p.stepOut == null) p.stepOut = U.chance(p.slot === 'QB' ? 0.8 : 0.45 + 0.25 * (1 - nr(p.R.BTK != null ? p.R.BTK : p.R.STR)));   // decided once per run
+        if (p.stepOut) { const s = Math.sign(p.y), ny = my + s * 0.9 * mag, n = Math.hypot(mx, ny) || 1; return [mx / n * mag, ny / n * mag]; }
+        return [mx, my];
+      }
+    }
+  }
+  const spd = p.maxSpd * (sprint ? 1 : 0.72) * mag, brake = Math.max(2.5, p.acc * (0.75 + 0.45 * (p.agi || 0.5)) * 0.4);   // the lateral decel steer() actually delivers at speed (cuts are weaker at top speed)
+  let ux = mx / mag, uy = my / mag, tvx = ux * spd, tvy = uy * spd;
+  const lim = (dist) => Math.sqrt(2 * brake * Math.max(0, dist));   // the fastest outward speed he can still stop from in time
+  let hit = false;
+  for (const s of [1, -1]) {   // sidelines
+    const D = H - mg - s * p.y, vo = s * p.vy, L = lim(D - Math.max(vo, 0) * 0.25);   // momentum look-ahead
+    if (vo > L + 0.3 && D < 6) { tvy = -s * Math.min(spd, (vo - L) * 2.5); hit = true; continue; }   // drifting out on momentum: plant and pull back
+    if (s * tvy <= 0) continue;
+    if (s * tvy > L) { tvy = D < 0 ? -s * Math.min(2, -D * 3) : s * L; hit = true; }   // inside the margin already: ease back in
+  }
+  if (!car || p.team === 'D') for (const s of [1, -1]) {   // end lines (a ball carrier on offense scores at the goal line long before)
+    const line = s > 0 ? 110 : -10, D = s * (line - p.x) - mg, vo = s * p.vx, L = lim(D - Math.max(vo, 0) * 0.25);
+    if (vo > L + 0.3 && D < 6) { tvx = -s * Math.min(spd, (vo - L) * 2.5); hit = true; continue; }
+    if (s * tvx <= 0) continue;
+    if (s * tvx > L) { tvx = D < 0 ? -s * Math.min(2, -D * 3) : s * L; hit = true; }
+  }
+  if (!hit) return [mx, my];
+  // a man angling along the boundary (streak, fade, wheel, pursuit) keeps his speed: what came off the outward component goes
+  // along the line. A man heading straight at it (a flat, an out) has reached the end of that path: he settles at the
+  // boundary instead of being turned into an upfield sprint his route never called for.
+  const rest = spd * spd - tvx * tvx - tvy * tvy, along = Math.min(Math.abs(ux), Math.abs(uy)) / Math.max(Math.abs(ux), Math.abs(uy), 1e-6);
+  if (rest > 0 && (along > 0.35 || car)) {
+    if (Math.abs(uy) > Math.abs(ux) && Math.abs(tvy) < Math.abs(uy * spd) - 1e-6) { const sx = Math.sign(ux) || Math.sign(p.vx) || (p.team === 'O' ? 1 : -1); tvx = sx * Math.sqrt(tvx * tvx + rest); }
+    else if (Math.abs(tvx) < Math.abs(ux * spd) - 1e-6) { const sy = Math.sign(uy) || Math.sign(p.vy) || -Math.sign(p.y) || 1; tvy = sy * Math.sqrt(tvy * tvy + rest); }
+  }
+  const n = Math.hypot(tvx, tvy) || 1; return [tvx / n * mag, tvy / n * mag];
+}
 function toward(p, tx, ty, slow = 1.2) {
   const dx = tx - p.x, dy = ty - p.y, d = Math.hypot(dx, dy);
   if (d < 0.08) return [0, 0];
@@ -382,6 +440,7 @@ function stepPlay(S, dt, inp) {
     else c = S.kind === 'scrimmage' ? aiScrimmage(S, p, dt) : aiSpecial(S, p, dt);
     if (p.eng) continue; // engaged players move through block physics
     p.cutBoost = c[3] || 0;
+    if (!p.isUser && S.kind === 'scrimmage') { const w = boundAware(S, p, c[0], c[1], c[2]); c[0] = w[0]; c[1] = w[1]; }
     steer(p, c[0], c[1], c[2], dt);
   }
   if (S.kind !== 'scrimmage') kickStep(S, dt, inpFor(S, S.user || S.P.find((p) => p.team === 'O' && (p.slot === 'K' || p.slot === 'P'))));
@@ -1399,7 +1458,9 @@ function throwPass(S, qb, tgt, power, lead) {
   let corr = { x: 0, y: 0 };
   for (let it = 0; it < 6; it++) {
     const pr = predictRoute(tgt, T);
-    const want = { x: pr.x + lead[0], y: U.clamp(pr.y + lead[1], -PHY.HALFW + 0.5, PHY.HALFW - 0.5) };
+    // v32: the catch point is kept where a receiver can legally make the catch (his body stays ~0.8 yd inside the
+    // line, his hands reach ~0.85 yd): a ball led out of bounds is one only an illegal catch could complete
+    const want = { x: Math.min(pr.x + lead[0], EZ_BACK), y: U.clamp(pr.y + lead[1], -PHY.HALFW + 1.1, PHY.HALFW - 1.1) };
     aim = { x: want.x + corr.x, y: want.y + corr.y };
     const D = Math.hypot(aim.x - qb.x, aim.y - qb.y);
     const vh = Math.min(vmax * 0.95, (11 + 13 * power) + D * 0.12 * power);
@@ -1760,6 +1821,9 @@ function catchCheck(S) {
   cands.sort((a, b2) => a.dh - b2.dh);
   for (const c of cands) {
     P.tried.add(c.p);
+    // v32: the ball is dead the moment it touches a player who is out of bounds (sideline or beyond the end line):
+    // no catch, no interception, the pass is incomplete
+    if (footOut(c.p)) { S.oobInc = { p: c.p, why: c.p.x + FOOT >= 110 ? 'end' : 'side' }; if (S.kind === 'scrimmage' && !P.away && c.p.team === 'O') piCall(S, c.p, false); b.vx *= 0.3; b.vy *= 0.3; b.vz = Math.abs(b.vz) * 0.2; S.msgs.push(c.p.team === 'O' ? 'OUT OF BOUNDS · INCOMPLETE' : 'OUT OF BOUNDS'); endPlay(S, 'inc', S.los); return; }
     const close = 1 - (c.dh / c.reach) * 0.45;
     if (c.p.team === 'D') {
       const auto = c.act === 'auto';
@@ -1769,7 +1833,7 @@ function catchCheck(S) {
       let pSwat = (0.3 + 0.45 * nr(c.p.assign && c.p.assign.type === 'zone' ? c.p.R.ZCV : c.p.R.MCV)) * close * (c.act === 'swat' ? 1.35 : auto ? 0.75 : 0.6) * (vsU ? Math.sqrt(pd) : 1);
       if (c.p.isUser && auto) { pInt *= 0.6; pSwat *= 0.8; }
       const r = Math.random();
-      if (r < pInt) { c.p.pbu = { t: S.t, kind: 'pick', x: b.x, y: b.y, z: b.z }; b.st = 'held'; b.holder = c.p; S.carrier = c.p; S.intBy = c.p; S.msgs.push('INTERCEPTED!'); c.p.vx *= 0.6; c.p.vy *= 0.6; return; }
+      if (r < pInt) { c.p.pbu = { t: S.t, kind: 'pick', x: b.x, y: b.y, z: b.z }; b.st = 'held'; b.holder = c.p; S.carrier = c.p; S.intBy = c.p; S.secure = { p: c.p, t: S.t, feet: S.setup.level === 'nfl' ? 2 : 1, int: true }; S.msgs.push('INTERCEPTED!'); c.p.vx *= 0.6; c.p.vy *= 0.6; return; }
       if (r < pInt + pSwat) {
         c.p.pbu = { t: S.t, kind: b.z > 1.9 ? 'high' : c.dh < 0.45 ? 'punch' : 'swat', x: b.x, y: b.y, z: b.z }; if (b.z > 1.6) { c.p.vz = 2.2 + 1.2 * nr(c.p.R.JMP); c.p.inAir = true; }
         sfx(S, 'catch', { v: 0.9 }); S.pd = c.p; S.msgs.push(c.p.isUser ? 'PASS BROKEN UP' : 'Broken up');
@@ -1795,7 +1859,7 @@ function catchCheck(S) {
           const pDef = (0.12 + 0.28 * nr(od.assign && od.assign.type === 'zone' ? od.R.ZCV : od.R.MCV) + 0.12 * nr(od.R.AWR)) * inPhase * pdU * deepC * bh * (c.act === 'aggr' ? 0.8 : 1);
           if (U.chance(Math.min(0.55, pDef))) {
             P.tried.add(od);
-            if (U.chance(0.06 + 0.14 * nr(od.R.CTH))) { b.st = 'held'; b.holder = od; S.carrier = od; S.intBy = od; S.cpInt = true; S.msgs.push('INTERCEPTED!'); od.vx *= 0.6; od.vy *= 0.6; return; }
+            if (U.chance(0.06 + 0.14 * nr(od.R.CTH))) { b.st = 'held'; b.holder = od; S.carrier = od; S.intBy = od; S.secure = { p: od, t: S.t, feet: S.setup.level === 'nfl' ? 2 : 1, int: true }; S.cpInt = true; S.msgs.push('INTERCEPTED!'); od.vx *= 0.6; od.vy *= 0.6; return; }
             sfx(S, 'catch', { v: 0.9 }); S.pd = od; S.msgs.push('Broken up at the catch point');
             b.vx *= 0.25; b.vy = b.vy * 0.25 + U.rand(-2, 2); b.vz = Math.abs(b.vz) * 0.2 + U.rand(0.5, 2.5); P.tipped = true; return;
           }
@@ -1817,6 +1881,7 @@ function catchCheck(S) {
       if (cd > 2.6 && b.z < 2.6) pc = Math.max(pc, 0.96 - (S.setup.weather ? S.setup.weather.catchPen : 0)); // wide open: routine catch
       if (U.chance(pc)) {
         b.st = 'held'; b.holder = c.p; S.carrier = c.p; S.caught = c.p; S.catchType = c.act; S.catchContest = contest; S.yac = { t: S.t, x: c.p.x, run: 0 };
+        S.secure = { p: c.p, t: S.t, feet: S.setup.level === 'nfl' ? 2 : 1 };   // in-bounds possession: the 2nd foot (NFL) must also come down in
         if (c.act === 'poss') { c.p.vx *= 0.35; c.p.vy *= 0.35; }
         else if (c.act === 'aggr') { c.p.vx *= 0.6; c.p.vy *= 0.6; }
         sfx(S, 'catch', { v: 0.7 }); S.msgs.push(contest > 0.4 ? 'CONTESTED CATCH!' : 'CAUGHT');
@@ -1974,7 +2039,14 @@ function aiSpecial(S, p, dt) {
 function checkEnd(S) {
   const c = S.carrier;
   if (c) {
-    if (Math.abs(c.y) > PHY.HALFW) { endPlay(S, 'oob', c.x); return; }
+    const sc = S.secure;
+    if (sc && sc.p === c && S.t - sc.t <= 0.18 && sc.feet === 2 && footOut(c)) {   // went out before the second foot came down: no catch
+      const b = S.ball; b.st = 'air'; b.holder = null; b.vx = c.vx * 0.3; b.vy = c.vy * 0.3; b.vz = 1.2;
+      S.oobInc = { p: c, why: 'feet' }; S.caught = null; S.carrier = null; if (sc.int) S.intBy = null; S.msgs.push(sc.int ? 'NO INTERCEPTION · ONE FOOT' : 'NOT TWO FEET IN · INCOMPLETE');
+      endPlay(S, 'inc', S.los); return;
+    }
+    if (footOut(c) && Math.abs(c.y) + FOOT >= PHY.HALFW) { endPlay(S, 'oob', c.x); return; }
+    if (c.team === 'O' && c.x - FOOT <= -10) { endPlay(S, 'oob', -10); return; }   // out the back of his own end zone: safety (endPlay scores it)
     if (c.team === 'O' && c.x >= 100) { endPlay(S, 'td', 100); return; }
     if (c.team === 'D' && c.x <= 0 && (S.intBy || S.latPick || S.kind === 'kickoff' || S.kind === 'punt')) { endPlay(S, 'td', 0); return; }
     if (c.slot === 'QB' && !S.thrown && c.x > S.los + 0.3 && S.kind === 'scrimmage') { if (!S.runPhase && S.play.type === 'pass') { S.scrambleT = S.t; S.msgs.push('QB SCRAMBLE'); } S.runPhase = true; }
@@ -2015,7 +2087,7 @@ function endPlay(S, type, endX) {
     else if (S.intBy) R.desc = 'INTERCEPTION';
     else if (type === 'fumble') R.desc = (S.latLoose ? 'LATERAL ON THE GROUND · ' : 'FUMBLE · ') + (S.recovered && S.recovered.team === 'D' ? 'RECOVERED BY DEFENSE' : 'OFFENSE RECOVERS');
     else if (S.latPick) R.desc = 'LATERAL PICKED OFF';
-    else if (type === 'inc') R.desc = S.pass && S.pass.away ? 'THROWN AWAY' : (S.pd ? 'PASS BROKEN UP' : (S.drop ? 'DROPPED' : 'INCOMPLETE'));
+    else if (type === 'inc') R.desc = S.oobInc ? (S.oobInc.why === 'feet' ? 'INCOMPLETE · ONLY ONE FOOT IN' : S.oobInc.why === 'end' ? 'INCOMPLETE · OUT OF THE BACK OF THE END ZONE' : 'INCOMPLETE · OUT OF BOUNDS') : S.pass && S.pass.away ? 'THROWN AWAY' : (S.pd ? 'PASS BROKEN UP' : (S.drop ? 'DROPPED' : 'INCOMPLETE'));
     else if (R.sack) R.desc = 'SACK · LOSS OF ' + yd;
     else R.desc = (R.yards >= 0 ? 'GAIN OF ' : 'LOSS OF ') + yd + (type === 'oob' ? ' · OUT OF BOUNDS' : '');
     if (S.laterals && !R.turnover) R.desc += ' · ' + (S.laterals > 1 ? S.laterals + ' LATERALS' : 'LATERAL');

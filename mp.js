@@ -471,6 +471,7 @@ const MP = {
       user: { pos, R, abil: '', num: nm ? nm.num : '', w: (rk && rk.w) || 220, hin: rk && rk.hin, ap: rk ? rk.ap : undefined, stamina: 1, last: nm ? nm.name : TO.abbr + ' ' + pos },
       offR: Math.round((kind === 'scrimmage' ? TO.off : TO.st) - this.injMod(off, 'O')), defR: Math.round((kind === 'scrimmage' ? TD.def : TD.st) - this.injMod(def, 'D')),
       offCol: [TO.c1, TO.c2], defCol: [TD.c1, TD.c2], offAbbr: TO.abbr, defAbbr: TD.abbr, offUni: this.uni(TO, off === 'A'), defUni: this.uni(TD, def === 'A'),
+      clockOut: kind === 'scrimmage' && ((G.q === 2 && G.clock <= 120) || (G.q >= 4 && G.clock <= 180 && G.score[off] <= G.score[def])),
       userSide: 'O', firstDownX: G.mark, wind: { x: 0, y: 0 }, diff: { ai: 0, user: 0, pd: 1 }, level: G.level, targetBias: 0,
       weather: null, pulse: { v: 0.35, vsUser: false }, rosters: { O: ro, D: rd }, disc: typeof PEN !== 'undefined' && PEN.teamDisc ? { O: PEN.teamDisc(TO.abbr), D: PEN.teamDisc(TD.abbr) } : null, keyed: kind === 'scrimmage' && play ? PLAYLOCK.keyed(this.lockG(off), play) * 0.6 : 0,
       mp: { cpu: this.cpu || null, off: this.ctlOf(off), def: this.ctlOf(def), defSlot: defSlot || (kind === 'fg' || kind === 'pat' ? 'R0' : kind === 'kickoff' ? 'KR' : kind === 'punt' ? 'PR' : 'LB2') },

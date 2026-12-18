@@ -28,15 +28,31 @@ const PM = {
   load() {
     if (this.ready || this.loading || this.failed || typeof THREE === 'undefined' || !THREE.GLTFLoader) return this.loading;
     const tryDir = async (dir) => { const r = await fetch(dir + 'player.json'); if (!r.ok) throw new Error('no meta'); return [dir, await r.json()]; };
+    // v31: the flat GitHub build declares its layout (window.RTG_BUILD, written by tools/package.py), so the loader no longer
+    // probes for files that don't exist (3 failed requests per load) and fetches the model parts in parallel, gzip-compressed
+    // where the browser can inflate them (DecompressionStream); anything unexpected falls back to the old probing path.
+    const BLD = typeof window !== 'undefined' && window.RTG_BUILD && window.RTG_BUILD.flat ? window.RTG_BUILD : null;
+    const join = (parts) => { const out = new Uint8Array(parts.reduce((a, p) => a + p.byteLength, 0)); let o = 0; for (const p of parts) { out.set(new Uint8Array(p), o); o += p.byteLength; } return out.buffer; };
+    const fetchAll = (names) => Promise.all(names.map(async (n) => { const q = await fetch(n); if (!q.ok) throw new Error('missing ' + n); return q.arrayBuffer(); }));
+    const inflate = async (buf) => new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
     this.loading = (async () => {
       let dir, meta;
-      try { [dir, meta] = await tryDir(this.base + 'assets/'); } catch (e) { [dir, meta] = await tryDir(this.base); }   // folder build / flat GitHub build
-      // a model file is fetched whole, or (GitHub Pages build) as numbered parts that are joined before parsing
+      if (BLD) [dir, meta] = await tryDir(this.base);
+      else try { [dir, meta] = await tryDir(this.base + 'assets/'); } catch (e) { [dir, meta] = await tryDir(this.base); }   // folder build / flat GitHub build
       const bytes = async (f) => {
+        if (BLD) {
+          const gz = BLD.gz && BLD.gz[f], pn = BLD.parts && BLD.parts[f];
+          if (gz && typeof DecompressionStream !== 'undefined') {
+            try { const b = await inflate(join(await fetchAll(Array.from({ length: gz }, (_, i) => dir + f + '.gz.' + i)))); if (b.byteLength) return b; } catch (e) { console.warn('gz model path failed, using raw parts', f, e); }
+          }
+          if (pn) return join(await fetchAll(Array.from({ length: pn }, (_, i) => dir + f + '.' + i)));
+          if (pn === 0) { const r = await fetch(dir + f); if (r.ok) return r.arrayBuffer(); }
+        }
+        // a model file is fetched whole, or (GitHub Pages build) as numbered parts that are joined before parsing
         const r = await fetch(dir + f); if (r.ok) return r.arrayBuffer();
-        const parts = []; for (let i = 0; i < 8; i++) { const q = await fetch(dir + f + '.' + i); if (!q.ok) break; parts.push(new Uint8Array(await q.arrayBuffer())); }
+        const parts = []; for (let i = 0; i < 8; i++) { const q = await fetch(dir + f + '.' + i); if (!q.ok) break; parts.push(await q.arrayBuffer()); }
         if (!parts.length) throw new Error('missing ' + f);
-        const out = new Uint8Array(parts.reduce((a, p) => a + p.length, 0)); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out.buffer;
+        return join(parts);
       };
       const get = async (f) => { const buf = await bytes(f); return new Promise((res, rej) => new THREE.GLTFLoader().parse(buf, dir, res, rej)); };
       const [gltf, g1] = await Promise.all([get('player.glb'), get('player_lod1.glb').catch(() => null)]);

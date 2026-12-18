@@ -36,7 +36,7 @@ const ARCADE = {
     let last = performance.now(), raf = 0;
     const loop = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000); last = now; st.t += dt;
-      if (!document.body.contains(cv)) { removeEventListener('keydown', onKey); done({ score: Math.round(U.clamp(st.t > 0 ? T.score() : 50, 0, 100)), raw: null }); return; } // drill was interrupted
+      if (!document.body.contains(cv)) { removeEventListener('keydown', onKey); if (T.dispose) T.dispose(); done({ score: Math.round(U.clamp(st.t > 0 ? T.score() : 50, 0, 100)), raw: null }); return; } // drill was interrupted
       g.fillStyle = '#0b1220'; g.fillRect(0, 0, 720, 300);
       g.fillStyle = color || '#4f2683'; g.globalAlpha = 0.18; g.fillRect(0, 250, 720, 50); g.globalAlpha = 1;
       if (st.t < 0) { st.keys.length = 0; g.fillStyle = '#ffd23f'; g.font = '800 70px Oswald, Impact'; g.textAlign = 'center'; g.fillText(Math.ceil(-st.t), 360, 170); foot.textContent = 'Get ready…'; }
@@ -46,7 +46,7 @@ const ARCADE = {
       if (d3) { try { DRILL3D.step(st, dt); } catch (e) { console.warn('drill3d step', e); } }
       st.keys.length = 0;
       if (st.over) {
-        removeEventListener('keydown', onKey); cancelAnimationFrame(raf);
+        removeEventListener('keydown', onKey); if (T.dispose) T.dispose(); cancelAnimationFrame(raf);
         const score = Math.round(U.clamp(T.score(), 0, 100)), raw = T.raw ? T.raw() : null;
         AUDIO.pop && AUDIO.pop(score >= 75 ? 0.6 : 0.25);
         foot.innerHTML = `<b>${score >= 90 ? 'ELITE' : score >= 75 ? 'GREAT REP' : score >= 55 ? 'SOLID' : score >= 35 ? 'ROUGH' : 'COACH ISN\'T HAPPY'}</b> · Drill score ${score}${def.rawLabel && raw != null ? ' · ' + def.rawLabel(raw) : ''} <button class="btn" id="arcOk">Continue</button>`;
@@ -313,6 +313,7 @@ const ARCADE = {
     const down = (e) => { if (e.code === 'Space') phys = true; }, up = (e) => { if (e.code === 'Space') { phys = false; if (held && c > 0.02) st.rel = true; held = false; armed = true; } };
     addEventListener('keydown', down); addEventListener('keyup', up);
     return {
+      dispose: () => { removeEventListener('keydown', down); removeEventListener('keyup', up); },   // v31: an interrupted drill left these listening forever
       hud: () => `${Math.min(r + 1, rounds)}/${rounds}`,
       step(dt, g, foot) {
         foot.textContent = 'HOLD SPACE to pull — RELEASE in the green to ' + (def.label || 'catch');
@@ -340,6 +341,7 @@ const ARCADE = {
     const down = (e) => { if (e.code === 'KeyA') L = true; if (e.code === 'KeyD') R = true; }, up = (e) => { if (e.code === 'KeyA') L = false; if (e.code === 'KeyD') R = false; };
     addEventListener('keydown', down); addEventListener('keyup', up);
     return {
+      dispose: () => { removeEventListener('keydown', down); removeEventListener('keyup', up); },   // v31: an interrupted drill left these listening forever
       hud: () => Math.max(0, dur - t).toFixed(1) + 's',
       step(dt, g, foot) {
         t += dt; foot.textContent = 'Hold A / D to keep the load level — stay in the green';

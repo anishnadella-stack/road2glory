@@ -25,7 +25,7 @@ const AWARDS = {
     };
     const next = () => {
       clearTimeout(timer); i++;
-      if (i >= L.length) { alive = false; cancelAnimationFrame(raf); ov.classList.add('out'); setTimeout(() => { ov.remove(); done(); }, 350); return; }
+      if (i >= L.length) { alive = false; cancelAnimationFrame(raf); removeEventListener('resize', fit); ov.classList.add('out'); setTimeout(() => { ov.remove(); done(); }, 350); return; }
       const a = L[i], yr = (a.match(/^\d{4}/) || [''])[0], name = a.replace(/^\d{4} /, ''), big = this.rank(a) >= 4;
       stage.innerHTML = `<div class="aw-card${big ? ' big' : ''}"><div class="aw-yr">${yr}</div><div class="aw-tro">${this.icon(a)}</div><div class="aw-name">${U.esc(name)}</div><div class="aw-who">${U.esc(who)}</div><div class="aw-n">${i + 1} / ${L.length}</div></div>`;
       try { if (AUDIO.ctx) { AUDIO.roar(big ? 1 : 0.6); AUDIO.clap && AUDIO.clap(); } } catch (e) { }

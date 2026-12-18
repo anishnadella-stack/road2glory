@@ -80,6 +80,9 @@ const P3D = {
     const R = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
     R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 0.9;   // v27: 1.05 washed saturated uniforms (crimson read as pink) under ACES R.setClearColor(0x000000, 0);
     R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.shadowMap.autoUpdate = true;   // real player shadows (sun only)
+    // v31: three.js checks every shader program synchronously (getProgramInfoLog) which stalls the first frame of each new
+    // material by hundreds of ms; the shaders are fixed and tested, so the check only runs with ?debug in the URL
+    R.debug.checkShaderErrors = typeof location !== 'undefined' && /[?&]debug\b/.test(location.search);
     R.domElement.className = 'p3d-layer'; R.domElement.style.pointerEvents = 'none';
     // image-based lighting: a small stadium environment (sky/turf gradient + light banks), prefiltered once, gives
     // helmets, facemasks, skin and fabric real reflections instead of flat plastic shading
@@ -125,7 +128,8 @@ const P3D = {
   fit(h) {
     const cv = h.cv, W = cv.clientWidth, H = cv.clientHeight, dpr = Math.min(RN.dpr || 1, this.dprCap());
     const r = h.fixed ? cv.getBoundingClientRect() : null, L = r ? r.left : cv.offsetLeft, T = r ? r.top : cv.offsetTop;
-    for (const c of [h.gl, h.ov]) { c.style.left = L + 'px'; c.style.top = T + 'px'; c.style.width = W + 'px'; c.style.height = H + 'px'; }
+    const pk = L + ',' + T + ',' + W + ',' + H + (this.owner === h ? '' : '*');   // v31: layer styles are written only when they change (was every frame: a style recalc per frame)
+    if (h.pk !== pk) { h.pk = pk; for (const c of [h.gl, h.ov]) { c.style.left = L + 'px'; c.style.top = T + 'px'; c.style.width = W + 'px'; c.style.height = H + 'px'; } }
     const key = W + 'x' + H + '@' + dpr; if (this.Rsz !== key) { this.Rsz = key; h.R.setPixelRatio(dpr); h.R.setSize(W, H, false); }
     if (h.w !== W || h.h !== H || h.dpr !== dpr) { h.w = W; h.h = H; h.dpr = dpr; h.ov.width = W * dpr; h.ov.height = H * dpr; }
     h.og.setTransform(dpr, 0, 0, dpr, 0, 0); h.og.clearRect(0, 0, W, H);
@@ -169,7 +173,7 @@ const P3D = {
       try { if (!PM.ready) await PM.load(); if (!PM.ready) return; } catch (e) { return; } finally { if (!PM.ready) this._pumping = false; }
       const step = () => {
         const t0 = performance.now();
-        for (const [k, s] of this._pq) { this._pq.delete(k); try { this.ports.set(k, this.renderPortrait(s)); } catch (e) { console.error('portrait failed', e); continue; } for (const img of document.querySelectorAll('img.p3d-port[data-pk]')) if (img.dataset.pk === k) { img.src = this.ports.get(k); img.classList.remove('pending'); } if (performance.now() - t0 > 24) break; }
+        for (const [k, s] of this._pq) { this._pq.delete(k); try { this.ports.set(k, this.renderPortrait(s)); if (this.ports.size > 400) this.ports.delete(this.ports.keys().next().value); } catch (e) { console.error('portrait failed', e); continue; } for (const img of document.querySelectorAll('img.p3d-port[data-pk]')) if (img.dataset.pk === k) { img.src = this.ports.get(k); img.classList.remove('pending'); } if (performance.now() - t0 > 24) break; }
         if (this._pq.size) requestAnimationFrame(step); else this._pumping = false;
       };
       requestAnimationFrame(step);
@@ -246,7 +250,9 @@ const P3D = {
       if (!ch || ch.id !== id) { if (ch) this.drop(ch, h, true); ch = this.build(p, S); ch.id = id; h.chars.set(k, ch); }
       if (ch.p !== p) { ch.p = p; ch.prev = null; if (ch.err) { ch.err = null; if (ch.rig) { h.world.remove(ch.rig.root); ch.rig = null; } } }   // a failed man gets a fresh attempt every play
       // level of detail: the nearest players get the full template, the rest the decimated set (same skeleton and morphs)
-      const want = d < 34 && rank.get(p) < NEAR ? 0 : 1;
+      // v31: and only when the man is big enough on screen for the extra triangles to show (projected height in device
+      // pixels); a far-detail man under LOD_PX (110 device px) tall looks the same (measured: <0.35% of pixels differ, PSNR ~38 dB at 720p, no change at 1080p+) and costs a quarter of the geometry and shadow work
+      const want = d < 34 && rank.get(p) < NEAR && this.pxTall(p, d, h) >= this.LOD_PX ? 0 : 1;
       // every man gets his far-detail rig at once (cheap, and nobody is ever drawn as a placeholder); full-detail
       // upgrades for the nearest players are spread over frames
       if (this.ready(ch) && !ch.err) {
@@ -269,6 +275,8 @@ const P3D = {
     this.stats = { chars: n, tris, calls: h.R.info.render.calls, ms: performance.now() - t0, tri: h.R.info.render.triangles };
     return h;
   },
+  LOD_PX: 110,
+  pxTall(p, d, h) { const c = RN.cam; return c && c.F ? ((p.hin || 73) / 36) * c.F * (h.dpr || 1) / Math.max(0.8, d) : 1e9; },   // same projection as RN.proj
   // building geometry is spread over frames: at most ~12 ms of new meshes per frame
   budget(t0) { return performance.now() - t0 < 10; },
   ready(ch) { if (!PM.ready) PM.load(); return PM.ready; },

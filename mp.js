@@ -437,8 +437,8 @@ const MP = {
       if (!started && now - t0 > 8000) start('ref');   // the guest never picked: the ref takes the ball
       const fin = ctl && (CELEB.step(ctl, dt) || ctl.t > 12);
       RN.follow(S, dt); RN.draw(S, this.fieldInfo());
-      if ((fT += dt) >= 1 / 30) { fT = 0; this.T.bin(this.encode(S)); this.send(this.metaOf(S)); }
-      if (fin) { if (ctl.t > 12) CELEB.reset(ctl); this._celOn = false; this.send(this.metaOf(S)); return done(); }
+      if ((fT += dt) >= 1 / 30) { fT = 0; this.T.bin(this.encode(S)); this.sendMeta(S); }
+      if (fin) { if (ctl.t > 12) CELEB.reset(ctl); this._celOn = false; this.sendMeta(S, true); return done(); }
       this.raf = requestAnimationFrame(loop);
     };
     this.raf = requestAnimationFrame(loop);
@@ -522,11 +522,11 @@ const MP = {
       this.clock(dt);
       RN.follow(S, dt); RN.draw(S, this.fieldInfo());
       if (S.sfx && S.sfx.length) { for (const e of S.sfx) AUDIO.play(e); }
-      if ((fT += dt) >= 1 / 30) { fT = 0; this.T.bin(this.encode(S)); this.send(this.metaOf(S)); }
+      if ((fT += dt) >= 1 / 30) { fT = 0; this.T.bin(this.encode(S)); this.sendMeta(S); }
       if (S.sfx) S.sfx.length = 0;
       this.msgs(S);
       if (!S.over) REPLAY.record(S, dt);
-      if (S.over) { cancelAnimationFrame(this.raf); this.T.bin(this.encode(S)); this.send(this.metaOf(S)); this.lastRec = REPLAY.finish(); const R = S.result;
+      if (S.over) { cancelAnimationFrame(this.raf); this.T.bin(this.encode(S)); this.sendMeta(S, true); this.lastRec = REPLAY.finish(); const R = S.result;
         if ((R.td || R.defTD || R.retTD) && !this.two) this.celebrateMP(S, R, () => this.afterPlay(R)); else this.afterPlay(R); }
     };
     this.raf = requestAnimationFrame(loop);
@@ -542,11 +542,19 @@ const MP = {
     if ((this._bt = (this._bt || 0) + dt) > 0.25) { this._bt = 0; this.renderBug(); }
   },
   encode(S) {
-    const P = S.P, f = new Float32Array(P.length * 10 + 8);
+    const P = S.P, f = new Float32Array(P.length * 10 + 9);   // v31: + play time (was in every meta)
     for (let i = 0; i < P.length; i++) { const p = P[i], o = i * 10; f[o] = p.x; f[o + 1] = p.y; f[o + 2] = p.z; f[o + 3] = p.vx; f[o + 4] = p.vy; f[o + 5] = p.anim; f[o + 6] = p.down ? 1 + Math.max(0, ['back', 'stomach', 'side', 'sit', 'knee', 'partial'].indexOf(p.pose)) : 0; f[o + 7] = p.face[0]; f[o + 8] = p.face[1]; f[o + 9] = p.eng ? 1 : 0; }
     const b = S.ball, o = P.length * 10; f[o] = b.x; f[o + 1] = b.y; f[o + 2] = b.z; f[o + 3] = b.spin; f[o + 4] = { held: 1, air: 2, kick: 2, lat: 6, loose: 3, snap: 4, tee: 5 }[b.st] || 0;
-    f[o + 5] = S.carrier ? S.P.indexOf(S.carrier) : -1; f[o + 6] = this.G.clock; f[o + 7] = this.playClock || 0;
+    f[o + 5] = S.carrier ? S.P.indexOf(S.carrier) : -1; f[o + 6] = this.G.clock; f[o + 7] = this.playClock || 0; f[o + 8] = S.t;
     return f;
+  },
+  // v31: meta (phase, users, flags, actions …) went out with every 30 Hz frame even when nothing in it had changed;
+  // it is now sent when it changes, when it carries messages or sounds, at the end of a play, and as a 1 s keepalive
+  sendMeta(S, force) {
+    const m = this.metaOf(S), now = performance.now();
+    if (!force && !(m.msg && m.msg.length) && !(m.sfx && m.sfx.length)) { const j = JSON.stringify(m); if (j === this._metaJ && now - (this._metaT || 0) < 1000) return; this._metaJ = j; }
+    else this._metaJ = null;
+    this._metaT = now; this.send(m);
   },
   metaOf(S) {
     const m = { t: 'meta', ph: S.phase, u: S.P.map((p, i) => (p.isUser ? [i, p.ctl] : null)).filter(Boolean), th: S.thrown ? 1 : 0, msg: (S.msgs || []).slice(this._mSent || 0), sfx: (S.sfx || []).slice() };
@@ -561,7 +569,7 @@ const MP = {
     if (S.tr) m.tr = [S.tr.i, S.tr.done ? 1 : 0, S.tr.passer ? S.P.indexOf(S.tr.passer) : -1];
     if (S.onside) m.os = [S.onside.far ? 1 : 0, S.onside.touchR ? 1 : 0, S.onside.kicked ? 1 : 0];
     if (S.lat) m.lat = [S.P.indexOf(S.lat.from), S.P.indexOf(S.lat.tgt), S.lat.px, S.lat.py, S.lat.t0, S.lat.T, S.lat.toss ? 1 : 0];
-    m.st = S.t; if (S.cm) m.cm = { o: S.cm.owner ? S.P.indexOf(S.cm.owner) : -1, g: S.P.indexOf(S.cm.tg), a: S.cm.tArr, op: S.cm.open, q: S.cm.q, off: S.cm.off };
+    if (S.cm) m.cm = { o: S.cm.owner ? S.P.indexOf(S.cm.owner) : -1, g: S.P.indexOf(S.cm.tg), a: S.cm.tArr, op: S.cm.open, q: S.cm.q, off: S.cm.off };
     return m;
   },
   msgs(S) {
@@ -757,15 +765,25 @@ const MP = {
   },
   applyFrame(S, dt) {
     const f = this.frame, m = this.meta; if (!f) return;
-    // relay mode sends ~18 frames/s: between frames, glide everyone along their velocity so motion stays smooth
-    if (f === this._lastF) { if (dt && this.T && this.T.relay) for (const p of S.P) if (!p.down && !p.eng) { p.x += p.vx * dt; p.y += p.vy * dt; } return; }
-    this._lastF = f;
+    // between frames (30/s direct, ~18/s relay, vs. a 60+ Hz display) glide everyone, the ball and the play clock along
+    // so motion stays smooth; v31: in every transport (direct links used to hold each frame for two refreshes), capped
+    // at 0.12 s past the last frame so a stalled link freezes instead of drifting
+    if (f === this._lastF) {
+      if (dt && (this._xT = (this._xT || 0) + dt) <= 0.12) {
+        for (const p of S.P) if (!p.down && !p.eng) { p.x += p.vx * dt; p.y += p.vy * dt; }
+        const b = S.ball, v = this._bv; if (v && b.st !== 'held' && b.st !== 'dead' && b.st !== 'tee' && b.st !== 'snap') { b.x += v[0] * dt; b.y += v[1] * dt; b.z = Math.max(0, b.z + v[2] * dt); }
+        if (S.phase === 'live') S.t += dt;
+      }
+      return;
+    }
+    this._lastF = f; const ft = performance.now(), fdt = this._fT ? (ft - this._fT) / 1000 : 0; this._fT = ft; this._xT = 0;
     const P = S.P; if (f.length < P.length * 10 + 8) return;
+    { const o = P.length * 10, pb = this._bp; this._bv = pb && fdt > 0.005 && fdt < 0.2 && pb[3] === f[o + 4] ? [(f[o] - pb[0]) / fdt, (f[o + 1] - pb[1]) / fdt, (f[o + 2] - pb[2]) / fdt] : null; this._bp = [f[o], f[o + 1], f[o + 2], f[o + 4]]; }
     for (let k = 0; k < P.length; k++) { const p = P[k], o = k * 10; p.x = f[o]; p.y = f[o + 1]; p.z = f[o + 2]; p.vx = f[o + 3]; p.vy = f[o + 4]; p.anim = f[o + 5]; p.down = f[o + 6] > 0; if (p.down) p.pose = ['back', 'stomach', 'side', 'sit', 'knee', 'partial'][Math.round(f[o + 6]) - 1] || 'side'; p.face = [f[o + 7], f[o + 8]]; p.eng = f[o + 9] > 0 ? p.eng || {} : null; }
     const o = P.length * 10, b = S.ball; b.x = f[o]; b.y = f[o + 1]; b.z = f[o + 2]; b.spin = f[o + 3];
     b.st = ['dead', 'held', 'air', 'loose', 'snap', 'tee', 'lat'][f[o + 4]] || 'dead';
     const ci = f[o + 5]; S.carrier = ci >= 0 ? P[ci] : null; if (b.st === 'held') b.holder = S.carrier;
-    this.G.clock = f[o + 6]; this.playClock = f[o + 7];
+    this.G.clock = f[o + 6]; this.playClock = f[o + 7]; if (f.length > P.length * 10 + 8) S.t = f[o + 8];
     if (m) {
       S.phase = m.ph; S.thrown = !!m.th;
       if (m.u) { for (const p of P) p.isUser = false; for (const [i, c] of m.u) { if (P[i]) { P[i].isUser = true; P[i].ctl = c; } } S.user = P.find((p) => p.isUser && p.ctl === 'B') || S.user; }

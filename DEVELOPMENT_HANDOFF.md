@@ -2,6 +2,13 @@
 
 This file records the state of the master franchise/career redevelopment prompt: what works now, what is partly done, what is missing, and what the next session should build first. Every item marked **Done** was exercised by an automated browser or Node test (see "Testing").
 
+## v31 (Dec 17, 2026): optimization / bug pass (no new features)
+- **Loading (flat GitHub build):** `tools/package.py` writes `window.RTG_BUILD` into index.html (model part counts + gzip parts). `PM.load` uses it to skip the 3 probing 404s, fetches parts in parallel, and inflates `player.glb.gz.N` / `player_lod1.glb.gz.0` with DecompressionStream (falls back to the raw parts). `assets_check.py` verifies the gz parts inflate to the manifest files. Folder build unchanged.
+- **Rendering:** `R.debug.checkShaderErrors` off unless `?debug` (synchronous getProgramInfoLog stalls). Near-detail meshes only when the man projects ≥ `P3D.LOD_PX` (110 device px) tall (`pxTall`), so small windows stop drawing 55k-tri players that cover ~100 px; no change at 1080p+. 3D layer styles written only when they change. Portrait cache capped at 400.
+- **Multiplayer:** play time rides in the binary frame (f[P*10+8]); meta is sent only on change / with messages or sounds / 1 s keepalive (`MP.sendMeta`). Guest extrapolates players, ball (velocity from the last two frames) and play time between frames in every transport (was relay-only), capped at 0.12 s.
+- **Bugs:** RB handoff on a late mesh (draw, >1.4 s) transferred the ball across up to 7 yd — now the back closes to the QB first (engine.js aiOffense); aiQB fallback the same. Drill key listeners (`t_hold`, `t_balance`) now removed when a drill is interrupted (`T.dispose`); awards overlay removes its resize listener.
+- **Benchmarks:** /home/claude/bench (bench31, gpu31, load31, leak31, mpbw31, fuzz31.js, vis31).
+
 ## v30 (Dec 17, 2026): 1v1 overhaul — position cameras, onside kicks, victory, tush push, trick plays
 - **1v1 only:** the new plays live in `MP_PLAYS` (playbook.js), not `PLAYS`; `mpPlayById()` is the 1v1 lookup. Career, franchise, practice and CPU play callers elsewhere never see them.
 - **Defensive cameras (render.js `defCam`/`defPos`):** CB = you + your receiver (man target, else nearest route runner); S = receivers entering your half, weighted deep; LB = backs/TEs/blockers in front of you; DE = the tackle on you with the QB in the background; DT = the lineman on you. In the air every position leans toward the ball (tag `<pos>+ball`) but stays behind you; pursuit once someone carries it. Applies pre-snap too. `RN._camLook` exposes the look point for tests. A DB in coverage is no longer auto-switched to the nearest man on a handoff/trick pass (`mpHandoff` dbHold).

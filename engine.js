@@ -746,10 +746,11 @@ function aiOffense(S, p, dt) {
   if (p.slot === 'RB' && play.counter && te0 < 0.3) return [...toward(p, p.x + 0.5, p.y - Math.sign(play.hole) * 1.5, 0.1), false];
   if (p.slot === 'RB' && (p.handoff || p.paFake) && !p.meshDone) {
     const m = S.mesh, q = qbOf(S);
-    if ((U.dist(p, q) < 1.3 && S.t - S.snapT > 0.35) || S.t - S.snapT > 1.4) {
+    const dq = U.dist(p, q);
+    if ((dq < 1.3 && S.t - S.snapT > 0.35) || (S.t - S.snapT > 1.4 && (dq < 1.4 || !p.handoff || !(b.holder && b.holder.slot === 'QB')))) {
       p.meshDone = true;
       if (p.handoff && b.holder && b.holder.slot === 'QB') { if (exchangeFails(S, b.holder, p)) return [0, 0, false]; b.holder = p; S.carrier = p; S.runPhase = true; S.handT = S.t; }
-    }
+    } else if (S.t - S.snapT > 1.4 && p.handoff) return [...toward(p, q.x, q.y, 0.1), true];   // late to the mesh: go get it (the ball is never handed across a gap)
     if (p.x < m.x - 0.2) return [...toward(p, m.x + 0.6, m.y, 0.05), true];
     const h = S.hole || { x: S.los + 2, y: m.y + 2 };
     return [...toward(p, h.x, h.y, 0.05), true];
@@ -860,7 +861,15 @@ function aiQB(S, p, dt) {
   if (play.type === 'run' && play.carrier === 'RB') {
     const rb = S_get(S, 'RB', 'O');
     if (play.toss && S.t - S.snapT > 0.28 && b.holder === p && rb && !S.lat) { lateral(S, p, rb, { toss: true }); S.msgs.push('TOSS'); return [0, 0, false]; }   // the ball is pitched: it flies, the back tracks and catches it
-    if (S.t - S.snapT > 1.6 && b.holder === p && !S.lat) { if (exchangeFails(S, p, rb)) return [0, 0, false]; b.holder = rb; S.carrier = rb; S.runPhase = true; S.handT = S.t; rb.meshDone = true; }
+    // the mesh never happened (back got knocked off his path): hand it over only when he's actually there; if he's
+    // stranded more than an arm's length away, pitch it to him (a real toss that flies) — the ball never jumps
+    if (S.t - S.snapT > 1.6 && b.holder === p && !S.lat && rb && !rb.down) {
+      const d = U.dist(p, rb);
+      if (d <= 1.4) { if (exchangeFails(S, p, rb)) return [0, 0, false]; b.holder = rb; S.carrier = rb; S.runPhase = true; S.handT = S.t; rb.meshDone = true; }
+      else if (d < 9 && (p.x - rb.x) * (p.team === 'O' ? 1 : -1) > -0.3) { lateral(S, p, rb, { toss: true }); S.msgs.push('PITCH'); return [0, 0, false]; }
+      else if (S.t - S.snapT > 2.4) { S.runPhase = true; S.scrambleT = S.scrambleT || S.t; }   // nobody to give it to: the QB keeps it
+      return [...toward(p, rb.x, rb.y, 0.2), false];
+    }
     return [...toward(p, S.mesh.x - 0.4, S.mesh.y - 0.95, 0.2), false];
   }
   if (play.option && !S.optionDone) {

@@ -79,7 +79,7 @@ const ROSTERS = {
   apFor(full) { return APPEAR.hash('roster|' + String(full || '').trim().toLowerCase()); },
   card(C) {
     const l = this.depth(C); if (!l.length) return ''; const [c1, c2] = this.teamCol(C), P = C.player;
-    const face = (p) => { const seed = p.me ? P.ap : this.apFor(p.n), o = { c1, c2, num: p.num, pos: P.pos, size: 34, w: p.me ? P.weight : undefined, hin: p.me ? APPEAR.hinOf(P.height) : undefined };
+    const face = (p) => { const seed = p.me ? (P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last))) : this.apFor(p.n), o = { c1, c2, num: p.num, pos: P.pos, size: 34, w: p.me ? P.weight : undefined, hin: p.me ? APPEAR.hinOf(P.height) : undefined };
       return `<span class="dc-face" data-lookwrap='${JSON.stringify(o).replace(/'/g, '&#39;')}'><span class="lk-face">${APPEAR.player(seed, o)}</span>${p.me ? '' : `<button class="lk-edit" data-look="${seed}" data-lookname="${U.esc(p.n)}" title="Set this player's look">✎</button>`}</span>`; };
     return `<div class="card depth"><h4>DEPTH CHART · ${C.player.pos}</h4><div class="dc">${l.map((p, i) => `<div class="dc-r ${p.me ? 'me' : ''}"><i>${i + 1}</i>${face(p)}<b>#${p.num}</b><span>${U.esc(p.n)}</span>${p.cls ? `<small>${p.cls}</small>` : ''}</div>`).join('')}</div></div>`;
   },
@@ -91,6 +91,7 @@ const ROSTERS = {
     else if (C.level === 'nfl' && C.pro && NFL_ROSTER[C.pro.team]) { const R = NFL_ROSTER[C.pro.team][g]; if (R) list = (Array.isArray(R[0]) ? R : [R]).map((a) => ({ n: a[0], num: a[1] })); }
     const starter = C.level === 'nfl' ? C.pro.depth === 'Starter' : C.level === 'college' ? C.col.depth === 'Starter' : true;
     const me = { n: C.player.first + ' ' + C.player.last, num: C.player.num, me: true };
+    list = list.filter((p) => p.n !== me.n);   // v35: reprising a real player — he is you, not a second entry
     const at = starter ? 0 : C.level === 'nfl' && C.pro.depth === 'Practice Squad' ? list.length : Math.min(1, list.length);
     list.splice(at, 0, me);
     return list.slice(0, 5);
@@ -200,7 +201,7 @@ const BATTLE = {
     const pct = U.clamp(50 + b.pts / 2, 3, 97), P = C.player, [c1, c2] = ROSTERS.teamCol(C);
     if (b.num == null) b.num = this.rivalNum(C, b);   // the rival is a roster player: his number is stored once, with him
     if (b.ap == null) b.ap = ROSTERS.apFor(b.rival);
-    const me = APPEAR.player(P.ap, { c1, c2, num: P.num, pos: P.pos, w: P.weight, hin: APPEAR.hinOf(P.height), size: 64 }), them = APPEAR.player(b.ap, { c1, c2, num: b.num, pos: P.pos, size: 64 });
+    const me = APPEAR.player(P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)), { c1, c2, num: P.num, pos: P.pos, w: P.weight, hin: APPEAR.hinOf(P.height), size: 64 }), them = APPEAR.player(b.ap, { c1, c2, num: b.num, pos: P.pos, size: 64 });
     return `<div class="card battle"><h4>POSITION BATTLE · ${b.weeks} WK LEFT</h4>
       <div class="bt"><div class="bt-me"><span class="bt-face">${me}</span><b>${U.esc(P.last)}</b><small>#${P.num} · ${CAREER.ovr(C)}</small></div><div class="bt-vs">VS</div><div class="bt-them"><span class="bt-face">${them}</span><b>${U.esc(b.rival.split(' ').pop())}</b><small>#${b.num} · ${b.tag || 'Incumbent'} · ${b.ovr}</small></div></div>
       <div class="bt-bar"><div style="width:${pct}%"></div><i style="left:50%"></i></div>

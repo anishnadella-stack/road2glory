@@ -17,6 +17,7 @@ const MOMENTUM = {
   // the swing a play produced, from the offense's point of view (+ = offense gained momentum)
   delta(R, ctx) {
     if (!R) return 0; let d = 0; const k = R.kind || 'scrimmage';
+    if (R.conv) return R.conv.good ? 0.1 : R.conv.def2 ? -0.2 : -0.08;   // v35: a try swings a little, never like a touchdown
     if (R.defTD) d -= 0.5; else if (R.turnover) d -= 0.38;
     if (R.td) d += 0.32;
     if (R.safety) d -= 0.3;

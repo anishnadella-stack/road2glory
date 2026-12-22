@@ -170,17 +170,11 @@ const COLLEGE = {
     if (C.phase === 'col-offseason') return this.review();
     if (C.phase === 'stage3-pending') return this.stage3();
     if (C.phase === 'col-season' && !C.season.styleSet && C.season.gi === 0 && !C.currentMatch) return CAREER.seasonStyle(C, () => this.hub(tab));
-    const P = C.player, me = this.team(C), ovr = CAREER.ovr(C), rk = this.rank(C, me.abbr);
-    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['team', 'TEAM & POLL'], ['plan', 'PLAN'], ['nil', 'NIL & MONEY'], ['staff', 'YOUR TEAM'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['mates', 'TEAM STATS'], ['league', 'LEAGUE STATS'], ['races', 'AWARD RACES'], ['awards', 'AWARDS & DRAFT'], ['save', 'SETTINGS']];
-    UI.render(`<div class="hub">
-      <header class="hub-head" style="--tc:${me.c1};--tc2:${me.c2}">
-        <div class="pc-port">${APPEAR.player(P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)), { c1: me.c1, c2: me.c2, num: P.num, w: P.weight, hin: APPEAR.hinOf(P.height), pos: P.pos, name: P.last, size: 92 })}</div>
-        <div class="pc-main"><div class="pc-name"><span class="hub-logo">${BRANDING.logo(Object.assign({ lg: 'college' }, me), 40)}</span>${U.esc(P.first)} <b>${U.esc(P.last)}</b></div>
-          <div class="pc-sub">${P.pos} · ${CAREER.arch(C).name} · ${this.yearName(C)} · ${rk ? '#' + rk + ' ' : ''}${me.name} ${me.mascot} · ${CONF_NAMES[me.conf]} · ${C.calYear} season</div></div>
-        <div class="pc-stats"><div><small>OVR</small><b>${ovr}</b></div><div><small>DEPTH</small><b>${DEPTH.label(C, C.col.rank || (C.col.depth === 'Starter' ? 1 : C.col.depth === 'Backup' ? 2 : 3))}</b></div><div><small>TRUST</small><b>${Math.round(C.life.coachTrust)}</b></div><div><small>RECORD</small><b>${C.season.w}-${C.season.l}</b></div><div><small>BANK</small><b class="${(C.col.cash || 0) < 0 ? 'dn' : ''}">${NIL.fmt(C.col.cash)}</b></div></div>
-      </header>
-      <nav class="tabs">${tabs.map(([k, n]) => `<button class="${this.tab === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</nav>
-      <main id="hubBody">${(this['tab_' + this.tab] || CAREER['tab_' + this.tab]).call(this['tab_' + this.tab] ? this : CAREER)}</main></div>`);
+    RTGUI.ap(C.player);   // the portrait seed, before any screen draws the player
+    const tabs = [['home', 'Dashboard'], ['player', 'Profile'], ['stats', 'Stats'], ['depth', 'Depth & trust'], ['team', 'Team & poll'], ['staff', 'Your staff'], ['mates', 'Team stats'], ['plan', 'Weekly agenda'], ['nil', 'NIL & money'], ['season', 'Season'], ['sched', 'Schedule'], ['league', 'League stats'], ['races', 'Award races'], ['career', 'Timeline'], ['awards', 'Awards & draft'], ['save', 'Settings']];
+    if (!tabs.some(([k]) => k === this.tab)) this.tab = 'home';
+    const body = (this['tab_' + this.tab] || CAREER['tab_' + this.tab]).call(this['tab_' + this.tab] ? this : CAREER);
+    UI.render(RTGUI.frame(C, tabs, this.tab, body, RTGUI.chip('BANK', this.money(C.col.cash))));
     UI.app().onclick = (e) => this.click(e);
     CAREER.showStory(() => { });
   },
@@ -202,21 +196,11 @@ const COLLEGE = {
     return CAREER.hubClick(e);
   },
   tab_home() {
-    const C = this.C, s = C.season, me = this.team(C);
-    const g = s.schedule[s.gi], O = COLLEGE_BY[g.o];
-    const inProg = C.currentMatch && C.currentMatch.gi === s.gi && C.currentMatch.level === 'college';
-    const role = this.gameCtx(C, s.gi).role;
-    const roleTxt = { starter: 'You start this game', backup: 'Backup: rotation snaps + garbage time', 'redshirt-out': 'Redshirt: you have used your 4 games', out: C.col.injured ? 'Injured: you will miss this game' : 'Academically ineligible this week' }[role];
-    const hei = this.heisman(C);
-    const p = this.poll(C);
-    return `<div class="grid2"><div class="card hero matchup"><div class="kicker">${U.esc(g.label)} · ${g.conf ? CONF_NAMES[me.conf] + ' game' : g.t === 'reg' ? 'Non-conference' : 'Postseason'}</div>
-        <div class="mu"><div class="mu-t" style="--tc:${me.c1}"><b>${this.rkTxt(C, me.abbr)}${me.abbr}</b><span>${me.name} ${me.mascot} · ${s.w}-${s.l}</span></div><div class="mu-vs">${g.home ? 'VS' : '@'}</div><div class="mu-t" style="--tc:${O.c1}"><b>${this.rkTxt(C, O.abbr)}${O.abbr}</b><span>${O.name} ${O.mascot} · ${this.rec(C, O.abbr).w}-${this.rec(C, O.abbr).l}</span></div></div>
-        <p class="dim">${roleTxt} · Team ratings ${this.tr(C, me.abbr).r} vs ${this.tr(C, O.abbr).r}</p>
-        <div class="row">${inProg ? `<button class="btn big" data-act="cresume">RESUME GAME<small>${C.currentMatch.score.us}-${C.currentMatch.score.them}</small></button>` : (g.play === false ? `<button class="btn big" data-act="csim">SIM WEEK<small>Not one of your 5</small></button><button class="btn ghost" data-act="cplay">Play anyway</button>` : `<button class="btn big" data-act="cplay">PLAY GAME</button><button class="btn ghost" data-act="csim">Sim game</button>`)}<button class="btn ghost" data-tab="plan">Weekly plan</button>${C.week.drill ? '' : '<button class="btn ghost" data-act="drill">Extra reps (drill)</button>'}</div></div>
-      ${BATTLE.card(C)}<div class="card"><h4>DEPTH CHART · ${C.player.pos}</h4><p><b>${DEPTH.label(C, C.col.rank || 1)} · ${C.col.depth}</b> · grade gap ${C.col.gap >= 0 ? '+' : ''}${C.col.gap}${s.redshirt ? ` · Redshirt (${s.gp}/4 games)` : ''}</p>${CAREER.meters()}</div>
+    const C = this.C, me = this.team(C), hei = this.heisman(C), p = this.poll(C);
+    return RTGUI.home(C, `${BATTLE.card(C)}
       <div class="card"><h4>AP TOP 10</h4><div class="mini-list">${p.slice(0, 10).map((a, i) => { const t = COLLEGE_BY[a], R = this.rec(C, a); return `<div class="ml poll ${a === me.abbr ? 'me' : ''}"><i style="background:${t.c1}"></i><b>${i + 1}. ${t.name}</b><span>${R.w}-${R.l}</span></div>`; }).join('')}</div></div>
       <div class="card"><h4>HEISMAN WATCH</h4><div class="mini-list">${hei.slice(0, 5).map((h, i) => `<div class="ml poll ${h.me ? 'me' : ''}"><i style="background:${h.me ? me.c1 : '#555'}"></i><b>${i + 1}. ${U.esc(h.n)}</b><span>${h.sc.toFixed(0)}</span></div>`).join('')}</div></div>
-      <div class="card newsfeed"><h4>NEWS & PRESS</h4><div class="news">${CAREER.newsHTML(8)}</div></div></div>`;
+      <div class="card newsfeed"><h4>NEWS & PRESS</h4><div class="news">${CAREER.newsHTML(8)}</div></div>`);
   },
   tab_nil() { return NIL.tab(this.C); },
   tab_staff() { return STAFF.tab(this.C); },
@@ -245,26 +229,28 @@ const COLLEGE = {
 
   // ---------------- weekly loop ----------------
   play(resume) {
-    const C = this.C; const go = () => MATCH.start(C, C.season.gi, resume, (M) => this.postGame(M));
+    const C = this.C; const go = () => resume ? MATCH.start(C, C.season.gi, resume, (M) => this.postGame(M)) : RTGUI.pregame(C, () => MATCH.start(C, C.season.gi, false, (M) => this.postGame(M)));
     if (C.story.queue.length) CAREER.showStory(go); else go();
   },
   sim() { const C = this.C; const go = () => { const M = MATCH.simWhole(C, C.season.gi); M.stats = CAREER.paceStats(C, M.stats); M.simmed = true; C.currentMatch = null; this.postGame(M); }; if (C.story.queue.length) CAREER.showStory(go); else go(); },
   processWeek(grade) {
     const C = this.C, p = C.plan, L = C.life, lines = [];
-    const sp = Math.round(p.train * 0.3 + p.film * 0.1); C.player.sp += sp;
-    L.energy += -p.train * 1.3 - 10 + p.rest * 5 + 12; L.gpa += (p.study - 5) * 0.025; L.brand += p.brand * 0.7 - 1.2;
-    C.col.chem = U.clamp(C.col.chem + (p.team - 3) * 1.2, 0, 100); L.coachTrust += p.team * 0.25 + (grade != null ? (grade - 66) / 6 : 0.8);
-    C.week.filmBoost = Math.round(p.film * 0.8);
-    if (p.film === 0) { L.coachTrust -= 5; lines.push('<b>Film:</b> you never showed up to the film room. Coach Trust −5'); } else if (p.film <= 1) { L.coachTrust -= 2; lines.push('Your position coach wants more film hours. Coach Trust −2'); }
+    const f = RTGUI.FX.college(C, p), sp = f.sp; C.player.sp += sp;   // v35: the same effects the weekly agenda previews
+    L.energy += f.energy; L.gpa += f.gpa; L.brand += f.brand;
+    C.col.chem = U.clamp(C.col.chem + f.chem, 0, 100); const gT = grade != null ? (grade - 66) / 6 : f.noGame; L.coachTrust += f.trust + gT;
+    RTGUI.trustLog(C, gT, grade != null ? 'Game grade ' + grade : 'Week without a graded game'); RTGUI.trustLog(C, f.trust, 'Team & coaches hours');
+    C.week.filmBoost = f.film;
+    if (f.filmPen) { L.coachTrust -= f.filmPen; lines.push(f.filmMsg); RTGUI.trustLog(C, -f.filmPen, p.film ? 'Not enough film hours' : 'Skipped film all week'); }
     lines.push(...NIL.week(C, grade));
     if (L.energy < 35) lines.push('You are running on fumes. More rest hours.');
     if (L.gpa < 2.0 && !C.col.inelig) { C.col.inelig = 1; lines.push('<b>Academic eligibility:</b> GPA below 2.0 — you are ineligible next game.'); }
     CAREER.clampLife();
     for (const l of lines) CAREER.news(l);
+    RTGUI.track(C, C.season.schedule[C.season.gi] ? C.season.schedule[C.season.gi].label : '');
     return { lines, sp };
   },
   postGame(M) {
-    const C = this.C, s = C.season, g = s.schedule[s.gi], me = this.team(C), pos = C.player.pos;
+    const C = this.C, s = C.season, g = s.schedule[s.gi], me = this.team(C), pos = C.player.pos, before = RTGUI.snap(C), obj = RTGUI.objEval(C, M);
     const win = M.score.us > M.score.them;
     const played = M.grades.length > 0 || Object.keys(M.stats).length > 0 || (M.role === 'starter');
     let grade = null;
@@ -300,13 +286,11 @@ const COLLEGE = {
     if (s.over) this.finishSeason(C);
     SAVE.autosave(C);
     const newRank = this.rank(C, me.abbr);
-    UI.render(`<div class="page post"><div class="kicker">${U.esc(g.label)} · FINAL${M.ot ? ' / OT' : ''}</div>
-      <div class="final"><div class="mu-t" style="--tc:${me.c1}"><b>${me.abbr}</b><span>${M.score.us}</span></div><div class="mu-vs">${win ? 'WIN' : 'LOSS'}</div><div class="mu-t" style="--tc:${M.oppCol[0]}"><b>${M.oppAbbr}</b><span>${M.score.them}</span></div></div>
-      <div class="grid2"><div class="card"><h4>YOUR GAME</h4><p class="statline">${played ? CAREER.statLine(pos, M.stats) || 'No stats' : 'Did not play (' + (M.role === 'out' ? 'unavailable' : M.role === 'redshirt-out' ? 'redshirt' : 'backup') + ')'}</p>
-        ${played ? `<div class="grade-big">${CAREER.letter(grade)}<small>GAME GRADE ${grade}${M.grades.length ? ' · ' + M.grades.length + ' snaps played' : ' · simulated'}</small></div>` : ''}</div>
-        <div class="card"><h4>PROGRAM UPDATE</h4><p>Record ${s.w}-${s.l}${me.conf !== 'IND' ? ' (' + s.cw + '-' + s.cl + ' ' + CONF_NAMES[me.conf] + ')' : ''}<br>AP rank: ${oldRank ? '#' + oldRank : 'NR'} → <b>${newRank ? '#' + newRank : 'NR'}</b><br>Depth: ${oldDepth} → <b>${C.col.depth}</b> (gap ${C.col.gap >= 0 ? '+' : ''}${C.col.gap})<br>Skill points +${sp} (+${wk.sp} practice)</p>
-        ${note ? `<p class="gold"><b>${note}</b></p>` : ''}<div class="news">${wk.lines.map((l) => `<div>${l}</div>`).join('')}</div></div></div>
-      <div class="row end"><button class="btn big" id="cont">CONTINUE</button></div></div>`);
+    const nxG = !s.over && s.schedule[s.gi] ? s.schedule[s.gi] : null;
+    RTGUI.post({ lvl: 'college', kicker: g.label, us: { abbr: me.abbr, c1: me.c1, score: M.score.us }, them: { abbr: M.oppAbbr, c1: M.oppCol[0], score: M.score.them }, win, ot: M.ot, M,
+      line: played ? CAREER.statLine(pos, M.stats) || 'No stats' : 'Did not play (' + (M.role === 'out' ? 'unavailable' : M.role === 'redshirt-out' ? 'redshirt' : 'backup') + ')', grade: played ? grade : null, gradeSub: M.grades.length ? M.grades.length + ' snaps played' : 'simulated',
+      obj, before, after: RTGUI.snap(C), rows: [['Record', `${s.w}-${s.l}${me.conf !== 'IND' ? ' (' + s.cw + '-' + s.cl + ' ' + CONF_NAMES[me.conf] + ')' : ''}`], ['AP rank', `${oldRank ? '#' + oldRank : 'NR'} → <b>${newRank ? '#' + newRank : 'NR'}</b>`], ['Depth gap', `${C.col.gap >= 0 ? '+' : ''}${C.col.gap}`]],
+      note, lines: wk.lines, awards: s.over ? s.newAwards : null, next: nxG ? `${nxG.label} · ${nxG.home ? 'vs' : '@'} ${COLLEGE_BY[nxG.o].name} ${COLLEGE_BY[nxG.o].mascot}` : null });
     const OT = COLLEGE_BY[g.o];
     CAREER.release(`${this.rkTxt(C, me.abbr)}${me.name} ${win ? 'defeats' : 'falls to'} ${OT.name} ${Math.max(M.score.us, M.score.them)}-${Math.min(M.score.us, M.score.them)}`,
       played ? `${C.player.first} ${C.player.last} (${this.yearName(C)}, ${pos}) recorded ${CAREER.statLine(pos, M.stats) || 'limited stats'}. The ${me.mascot} are ${s.w}-${s.l}.` : `${C.player.last} did not see the field. The ${me.mascot} are ${s.w}-${s.l}.`, CUTSCENE.quote(grade, me.name + ' coach ' + (C.col.coach ? C.col.coach.hc : 'staff')));

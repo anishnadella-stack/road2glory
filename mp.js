@@ -565,7 +565,7 @@ const MP = {
     if (kind === 'kickoff' || kind === 'punt') s.ret = this._ret || (kind === 'punt' ? 'PRM' : 'RM');
     if (kind === 'kickoff' && this._onside) { s.onside = this._onside; this._onside = null; }
     if (kind === 'scrimmage' && this._dsel) { s.defForm = DEF_FORMS[this._dsel.form] ? this._dsel.form : undefined; s.adj = this._dsel.adj || {}; if (this._dsel.bracket) s.bracket = this._dsel.bracket; }
-    if (two && kind === 'scrimmage') { s.los = GAMEFLOW.rules(G.level).twoFrom; s.firstDownX = 100; }
+    if (two && kind === 'scrimmage') { s.los = GAMEFLOW.rules(G.level).twoFrom; s.firstDownX = 100; s.isTry = true; s.clockOut = false; }   // v35: the engine scores it as a conversion
     if (kind === 'scrimmage' && GAMEFLOW.rules(G.level).deadOnChangeTry && (two || G.ot)) s.deadOnChange = true;   // HS: the ball is dead when the defence gets it
     // how ready the defense is for a fake: short yardage and a team that has already faked one tonight are on alert
     if (kind === 'scrimmage' && play && play.fake) s.fakeAlert = U.clamp((G.toGo <= 3 ? 0.38 : 0.2) + 0.2 * ((G.fakes && G.fakes[off]) || 0), 0.1, 0.85);
@@ -619,7 +619,7 @@ const MP = {
       if (S.over) { cancelAnimationFrame(this.raf); this.T.bin(this.encode(S)); this.sendMeta(S, true); this.lastRec = REPLAY.finish();
         if (!this.two) OFFICIALS.call(S, this.G.level);
         this.reviewMP(S, () => { const R = S.result;
-          if ((R.td || R.defTD || R.retTD) && !this.two) this.celebrateMP(S, R, () => this.afterPlay(R)); else this.afterPlay(R); }); }
+          if (SCOREEV.celebrates(R) && !this.two) this.celebrateMP(S, R, () => this.afterPlay(R)); else this.afterPlay(R); }); }
     };
     this.raf = requestAnimationFrame(loop);
   },
@@ -748,7 +748,7 @@ const MP = {
     this.send({ t: 'result', R: this.slimR(R), G }); this.renderBug();
     this.showResult(this.slimR(R), () => this.maybeReplay(R, () => { if (!this.ended) { this.S = null; this.nextPhase(); } }));
   },
-  slimR(R) { return { desc: R.desc, td: R.td, defTD: R.defTD, turnover: R.turnover, yards: R.yards, kind: R.kind, good: R.good, retTD: R.retTD, safety: R.safety, type: R.type }; },
+  slimR(R) { return { desc: R.desc, td: R.td, defTD: R.defTD, turnover: R.turnover, yards: R.yards, kind: R.kind, good: R.good, retTD: R.retTD, safety: R.safety, type: R.type, conv: R.conv || null }; },
   late() { const G = this.G; return (G.q === 2 && G.clock <= 120) || (G.q >= 4 && G.clock <= 300); },
   score(side, n) { this.G.score[side] += n; this.renderBug(); },
   afterTry(side) {
@@ -986,9 +986,9 @@ const MP = {
   },
   flash(t) { const el = document.getElementById('flash'); el.textContent = t; el.classList.remove('hidden'); clearTimeout(this._fl); this._fl = setTimeout(() => el.classList.add('hidden'), 1400); },
   showResult(R, done) {
-    const el = document.getElementById('banner'), big = R.td || R.defTD || R.turnover || R.retTD || R.safety;
-    el.innerHTML = `<div class="bn ${big ? 'big' : ''}"><b>${U.esc(R.desc || '')}</b></div>`; el.classList.remove('hidden');
-    if (R.td || R.defTD || R.retTD) AUDIO.say && AUDIO.say('Touchdown!', false, 2);
+    const el = document.getElementById('banner'), ev = SCOREEV.classify(R), conv = !!R.conv, big = R.td || R.defTD || R.turnover || R.retTD || R.safety || (conv && ev !== 'two_fail');
+    el.innerHTML = `<div class="bn ${big ? 'big' : ''}${conv ? ' conv ' + (ev === 'two_fail' ? 'fail' : 'good') : ''}"><b>${U.esc(R.desc || '')}</b></div>`; el.classList.remove('hidden');
+    if (AUDIO.say) { const L = SCOREEV.call(ev); if (conv || SCOREEV.isTD(ev)) AUDIO.say(L[0] || 'Touchdown!', false, 2); }
     setTimeout(() => { el.classList.add('hidden'); done && done(); }, big ? 2200 : 1300);
   },
   // the play-call screen, from this player's side of the ball

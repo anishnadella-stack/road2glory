@@ -58,7 +58,7 @@ const APPEAR = {
   // executives and the explicit 2D mode. o: { c1, c2, num, w, size, hin, pos, name }
   hinOf(h) { const m = /(\d+)\s*'\s*(\d+)/.exec(String(h || '')); return m ? +m[1] * 12 + +m[2] : +h > 50 ? +h : 73; },
   player(seed, o = {}) {
-    const h = typeof P3D !== 'undefined' && P3D.portrait ? P3D.portrait({ ap: seed, num: o.num, name: o.name, pos: o.pos, hin: o.hin, w: o.w, c1: o.c1, c2: o.c2, size: o.size }) : null;
+    const h = typeof P3D !== 'undefined' && P3D.portrait ? P3D.portrait({ ap: seed, num: o.num, name: o.name, pos: o.pos, hin: o.hin, w: o.w, c1: o.c1, c2: o.c2, size: o.size, full: o.full }) : null;
     return h || this.portrait(seed, o);
   },
   // ---------------- SVG portrait (bust) ----------------

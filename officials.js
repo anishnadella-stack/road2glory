@@ -26,6 +26,7 @@ const OFFICIALS = {
   // the evidence for the play just whistled dead (null = nothing objectively reviewable)
   evidence(S) {
     const R = S.result; if (!R || S.kind !== 'scrimmage' || R.type === 'penalty') return null;
+    const TD = !!(R.td || (R.conv && R.conv.good));   // v35: a good 2-point try is reviewed like a touchdown at the goal line
     const H = PHY.HALFW, sc = S.secure, oi = S.oobInc, c = S.carrier;
     if (oi && oi.m != null) {   // pass ruled dead because the man touching it was out
       const end = oi.why === 'end';
@@ -34,21 +35,21 @@ const OFFICIALS = {
     if (sc && sc.m1 != null && (S.caught === sc.p || S.intBy === sc.p)) {
       const m = sc.feet === 2 ? Math.min(sc.m1, sc.mMin) : sc.m1; if (m > 0.9) return null;
       // the ruling can only differ if the play was settled right there: out of bounds or down within a second, no run after
-      const settled = S.carrier === sc.p && (S.deadAt || S.t) - sc.t < 1.1 && Math.hypot(sc.p.x - sc.x, sc.p.y - sc.y) < 2.2 && !R.td;
+      const settled = S.carrier === sc.p && (S.deadAt || S.t) - sc.t < 1.1 && Math.hypot(sc.p.x - sc.x, sc.p.y - sc.y) < 2.2 && !TD;
       return { kind: 'catch', who: sc.p, team: sc.p.team, truth: true, m, x: sc.x, y: sc.y, end: sc.x > 100.5, int: !!sc.int, feet: sc.feet, flip: settled, spot: [sc.x, sc.y] };
     }
     // v34 catch process: did he keep control through the hit / the ground? The recorded margin is how close it was
     const P = S.proc;
     if (P && P.m != null && Math.abs(P.m) < 0.12) {
       const lost = !!P.lost, who = P.p, x = lost && S.procEv ? S.procEv.x : who.x, y = lost && S.procEv ? S.procEv.y : who.y;
-      const settled = lost || ((S.deadAt || S.t) - P.t < 1.1 && !R.td && !R.turnover);
+      const settled = lost || ((S.deadAt || S.t) - P.t < 1.1 && !TD && !R.turnover);
       if (settled) return { kind: 'control', who, team: who.team, truth: !lost, m: lost ? Math.min(-0.005, P.m * 0.8) : Math.max(0.005, P.m * 0.8), x, y, end: false, int: !!P.int, flip: true, spot: [x, y], cause: (S.procEv && S.procEv.cause) || 'hit' };
     }
     if (c && c.team === 'O' && !R.turnover && ['tackle', 'oob', 'slide', 'td'].includes(R.type) && c.x > 98.4 && c.x < 100.9 && Math.abs(c.y) < H) {
       const contact = S.P.some((o) => o.team === 'D' && !o.down && Math.hypot(o.x - c.x, o.y - c.y) < 1.4) || S.P.some((o) => o.team === 'D' && Math.hypot(o.x - c.x, o.y - c.y) < 1.0);
-      if (R.td && !contact) return null;   // walked in: nothing to review
-      const m = R.td ? U.clamp(Math.abs(c.vx) * 0.08, 0.03, 0.6) : c.x - 100;
-      return { kind: 'goal', who: c, team: 'O', truth: !!R.td, m, x: c.x, y: c.y, flip: true, spot: [100, c.y] };
+      if (TD && !contact) return null;   // walked in: nothing to review
+      const m = TD ? U.clamp(Math.abs(c.vx) * 0.08, 0.03, 0.6) : c.x - 100;
+      return { kind: 'goal', who: c, team: 'O', truth: !!TD, m, x: c.x, y: c.y, flip: true, spot: [100, c.y] };
     }
     if (S.fumEv && R.type !== 'inc') { const f = S.fumEv; return { kind: 'fumble', who: f.p, team: f.team, truth: true, m: 0.3, x: f.x, y: f.y, flip: false, spot: [f.x, f.y], time: true }; }
     return null;
@@ -115,7 +116,7 @@ const OFFICIALS = {
     return { k: rv.field === false && rv.truth === false ? 'oobCatch' : 'catch', x: rv.spot[0], y: rv.spot[1], angle: rv.end ? 'END ZONE' : 'SIDELINE', angle2: 'TIGHT', label: rv.end ? 'END LINE' : 'SIDELINE' };
   },
   // booth territory (no coach's challenge): scores, turnovers, inside 2:00 of a half, overtime
-  booth(rv, q, clock, ot) { const R = rv.fieldR || {}; return !!(R.td || R.defTD || R.turnover || ot || ((q === 2 || q >= 4) && clock <= 120)); },
+  booth(rv, q, clock, ot) { const R = rv.fieldR || {}; return !!(R.td || R.defTD || R.conv || R.turnover || ot || ((q === 2 || q >= 4) && clock <= 120)); },
   newCounts(level) { const RL = this.rules(level); return { left: RL.challenges || 0, won: 0, used: 0, bonus: false }; },
   canChallenge(cnt, timeouts, level) { const RL = this.rules(level); return !!(RL.replay && cnt && cnt.left > 0 && (!RL.timeout || timeouts > 0)); },
   settle(cnt, v, level) {   // challenge bookkeeping; returns true if a timeout is charged
@@ -128,7 +129,7 @@ const OFFICIALS = {
     const sees = rv.m + (rv.occl > 0 ? 0.04 : -0.04) * (rv.field ? 1 : -1);   // his angle on the board: a little better than the official's
     const thinksWrong = (sees > 0) !== rv.field, conf = U.clamp((Math.abs(sees) - this.RES) / 0.12, 0, 1);
     if (!thinksWrong || conf < 0.5) return false;
-    const a = rv.truthR || {}, b = rv.fieldR || {}, value = Math.abs((a.yards || 0) - (b.yards || 0)) * 0.07 + (!!a.td !== !!b.td ? 4.5 : 0) + (!!a.turnover !== !!b.turnover ? 3.5 : 0) + (ctx.firstDown ? 1.2 : 0);
+    const a = rv.truthR || {}, b = rv.fieldR || {}, value = Math.abs((a.yards || 0) - (b.yards || 0)) * 0.07 + (!!(a.td || (a.conv && a.conv.good)) !== !!(b.td || (b.conv && b.conv.good)) ? 4.5 : 0) + (!!a.turnover !== !!b.turnover ? 3.5 : 0) + (ctx.firstDown ? 1.2 : 0);
     const cost = 0.5 + (ctx.late ? 0.9 : 0) + (ctx.left <= 1 ? 0.4 : 0) + (ctx.timeouts <= 1 ? 0.6 : 0);
     return conf * value > cost;
   },

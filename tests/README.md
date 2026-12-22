@@ -28,7 +28,8 @@ downloads anything from it.
 | `node/penalties/` | the foul catalog and enforcement |
 | `node/special/` | onside kicks |
 | `node/animation/` | celebration state machine |
-| `node/gameflow/` | shared game flow: periods, clock, PAT / 2-point, overtime, timeouts, kneels, state guards |
+| `node/gameflow/` | shared game flow: periods, clock, PAT / 2-point, overtime, timeouts, kneels, state guards; `scoring.js` (v35): touchdown vs try classification through every consumer |
+| `node/ui/` | career interface (v35): every hub screen at every level, agenda projections = applied effects, objectives, postgame, drive ticker, old saves |
 | `node/reviews/` | officiating, challenges, booth reviews |
 | `node/momentum/` | hidden momentum model |
 | `node/cpu/` | CPU tendency tracking / adaptation, situational decisions |
@@ -36,7 +37,7 @@ downloads anything from it.
 | `node/saves/` | save migration never drops data |
 | `node/input/` | controller (Gamepad API) mapping |
 | `node/franchise/` | league sim, schedules, franchise seasons |
-| `browser/` | rendering, identity / nameplates, CBC roster, franchise UI, 1v1 sync, cameras, career challenge, MP challenge, benchmarks |
+| `browser/` | `ui35.py` career click-through (every section and sub-tab at 3 window sizes, no dead buttons, no sideways scroll), rendering, identity / nameplates, CBC roster, franchise UI, 1v1 sync, cameras, career challenge, MP challenge, benchmarks |
 
 ## Writing a test
 

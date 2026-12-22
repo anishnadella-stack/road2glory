@@ -972,7 +972,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
   drawFx(S) {
     const g = this.g, dt = this.lastDt || 0.016;
     if (this.fx.length) { g.fillStyle = 'rgba(70,92,52,0.75)'; for (let i = this.fx.length - 1; i >= 0; i--) { const f = this.fx[i]; f.t += dt; if (f.t > f.life) { this.fx.splice(i, 1); continue; } f.x += f.vx * dt; f.y += f.vy * dt; f.vz -= 9 * dt; f.z = Math.max(0, f.z + f.vz * dt); const q = this.proj(f.x, f.y, f.z); if (!q) continue; const r = Math.max(1, 0.07 * q.s) * (1 - f.t / f.life * 0.5); g.globalAlpha = 1 - f.t / f.life; g.fillRect(q.x - r, q.y - r, r * 2, r * 2); } g.globalAlpha = 1; }
-    const R = S.result; if (R && R !== this._glowR && !S.replaying && (R.td || R.defTD || R.turnover)) { this._glowR = R; const t = (R.td ? S.setup.offCol : S.setup.defCol) || ['#ffd23f']; this._glow = { c: t[0], t: 0 }; }
+    const R = S.result; if (R && R !== this._glowR && !S.replaying && (R.td || R.defTD || R.turnover || (R.conv && R.conv.good))) { this._glowR = R; const t = (R.td ? S.setup.offCol : S.setup.defCol) || ['#ffd23f']; this._glow = { c: t[0], t: 0 }; }
     if (this._glow) { const G = this._glow; G.t += dt; const a = 0.2 * Math.sin(Math.PI * Math.min(1, G.t / 0.8)); if (G.t > 0.8) this._glow = null; else { const W = this.W, H = this.H, gr = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.72); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, G.c); g.globalAlpha = a; g.fillStyle = gr; g.fillRect(0, 0, W, H); g.globalAlpha = 1; } }
   },
   // 2D penalty flags (the 3D layer draws its own): a yellow cloth on its arc, then lying at the spot

@@ -94,7 +94,8 @@ const GAMEFLOW = {
   tryPoints(F, kind, R) {
     const RR = this.rules(F.level);
     if (kind === 'kick') return { off: R && R.good ? 1 : 0, def: 0 };
-    if (R && R.defTD) return { off: 0, def: RR.defTry ? 2 : 0 };
+    if (R && R.conv) return { off: R.conv.good ? 2 : 0, def: R.conv.def2 && RR.defTry ? 2 : 0 };   // v35: engine-classified try
+    if (R && R.defTD) return { off: 0, def: RR.defTry ? 2 : 0 };   // results built before v35 / by hand
     return { off: R && R.td && !R.turnover ? 2 : 0, def: 0 };
   },
   // CPU try choice. Late in the 4th quarter (or OT) the 2-point chart decides, by the margin after the touchdown;
@@ -204,5 +205,58 @@ const GAMEFLOW = {
     if (x.over && x.try) out.push('game over with a try owed');
     if (x.flow && x.flow.bad && x.flow.bad.length) out.push('illegal transitions: ' + x.flow.bad.join(', '));
     return out;
+  },
+};
+
+// =====================================================================
+//  SCOREEV (v35) — one classification of every scoring outcome, used by every consumer (score, scorebug, banner,
+//  announcer, celebrations, replays, momentum, play-by-play, stats). A touchdown and the try after it are different
+//  events: the try is xp_* or two_* and is never a touchdown.
+// =====================================================================
+const SCOREEV = {
+  TYPES: {
+    td: { pts: 6, td: true, label: 'TOUCHDOWN' },
+    def_td: { pts: 6, td: true, def: true, label: 'DEFENSIVE TOUCHDOWN' },
+    st_td: { pts: 6, td: true, label: 'RETURN TOUCHDOWN' },
+    xp_good: { pts: 1, label: 'EXTRA POINT GOOD' },
+    xp_miss: { pts: 0, label: 'EXTRA POINT NO GOOD' },
+    two_good: { pts: 2, label: 'TWO-POINT CONVERSION GOOD' },
+    two_fail: { pts: 0, label: 'TWO-POINT TRY FAILED' },
+    def_two: { pts: 2, def: true, label: 'DEFENSIVE 2-POINT RETURN' },
+    fg_good: { pts: 3, label: 'FIELD GOAL GOOD' },
+    fg_miss: { pts: 0, label: 'FIELD GOAL NO GOOD' },
+    safety: { pts: 2, def: true, label: 'SAFETY' },
+  },
+  // R: a play result. Returns the event type, or null when the play scored nothing and was not a try / kick at goal
+  classify(R) {
+    if (!R) return null;
+    if (R.conv) return R.conv.good ? 'two_good' : R.conv.def2 ? 'def_two' : 'two_fail';
+    if (R.kind === 'pat') return R.good ? 'xp_good' : 'xp_miss';
+    if (R.kind === 'fg' && !R.retTD) return R.good ? 'fg_good' : 'fg_miss';
+    if (R.retTD || R.kickTeamTD) return 'st_td';
+    if (R.defTD) return 'def_td';
+    if (R.td) return 'td';
+    if (R.safety) return 'safety';
+    return null;
+  },
+  pts(ev) { return ev && this.TYPES[ev] ? this.TYPES[ev].pts : 0; },
+  isTD(ev) { return !!(ev && this.TYPES[ev] && this.TYPES[ev].td); },
+  // a touchdown celebration plays for touchdowns only — never for a try, a field goal or a safety
+  celebrates(R) { return this.isTD(this.classify(R)); },
+  isTry(ev) { return /^(xp_|two_|def_two)/.test(ev || ''); },
+  label(ev) { return ev && this.TYPES[ev] ? this.TYPES[ev].label : ''; },
+  // announcer lines for each event (who = the scorer's name if known)
+  call(ev, who) {
+    const L = {
+      td: [`Touchdown!`, `${who ? who + '! ' : ''}He's in! Touchdown!`, `Into the end zone! Six!`],
+      def_td: [`The defense scores! Touchdown!`, `Pick six! Touchdown!`],
+      st_td: [`Took it all the way! Touchdown!`],
+      xp_good: [`Extra point is good.`], xp_miss: [`The extra point is no good!`],
+      two_good: [`Two-point conversion is good!`, `${who ? who + ' ' : ''}gets in! The conversion is good!`, `They convert! Two points!`],
+      two_fail: [`The two-point try fails!`, `Stopped short! No good on the conversion!`],
+      def_two: [`Defense takes it back! Two points the other way!`],
+      fg_good: [`The kick is good!`], fg_miss: [`No good!`], safety: [`Safety! Two points!`],
+    }[ev] || [];
+    return L;
   },
 };

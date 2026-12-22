@@ -49,6 +49,7 @@ const MATCH = {
     this.C = C; this.onDone = onDone;
     this.M = resume && C.currentMatch ? C.currentMatch : this.newMatch(C, gi);
     C.currentMatch = this.M; GAMEFLOW.adopt(this.M, this.M.level);
+    if (!this.M.obj && !C.tutorial && typeof RTGUI !== 'undefined' && C.player) this.M.obj = C.week && C.week.obj && C.week.objGi === gi ? C.week.obj : RTGUI.objectives(C);   // v35 game objectives
     UI.show('match'); IN.active = true; this.paused = false;
     if (!RN.cv) RN.init(document.getElementById('field')); else RN.resize();
     if (!this.M.usAbbr) Object.assign(this.M, { usAbbr: 'CBC', usName: CBC.name, usMascot: 'Cadets', usCol: [CBC.c1, CBC.c2], level: 'hs', qlen: 720, kickFrom: 40, tb: 20, role: 'starter' });
@@ -182,7 +183,8 @@ const MATCH = {
     const M = this.M, F = M.flow, o = this.other(t), p = GAMEFLOW.tryPoints(F, kind, R);
     M.score[t] += p.off; M.score[o] += p.def;
     this.log(this.abbr(t) + (kind === 'two' ? ' 2-PT TRY ' + (p.off ? 'GOOD' : 'FAILED') : ' PAT ' + (p.off ? 'good' : 'NO GOOD')) + (p.def ? ' · ' + this.abbr(o) + ' returns it for 2' : ''));
-    if (kind === 'two' && t === 'us' && p.off && R.stats && (R.stats.passTD || R.stats.rushTD || R.stats.recTD)) this.addStats({ twoPt: 1 });
+    if (kind === 'two' && t === 'us' && p.off && R.stats && (R.stats.twoMade || R.stats.passTD || R.stats.rushTD || R.stats.recTD)) this.addStats({ twoPt: 1 });
+    this.scoreEv(p.def ? o : t, kind === 'two' ? (p.off ? 'two_good' : p.def ? 'def_two' : 'two_fail') : (p.off ? 'xp_good' : 'xp_miss'), p.off || p.def);
     M.patPending = null; M.two = null; M.kickoffPending = true; M.kicking = t; GAMEFLOW.go(F, 'kickoff', 'try over');
   },
   askTry(opt) {
@@ -266,7 +268,9 @@ const MATCH = {
   give(team, ballOn) {
     const M = this.M; M.driveRuns = 0; M.poss = team; M.ballOn = U.clamp(Math.round(ballOn), 1, 99); M.down = 1; M.toGo = Math.min(10, 100 - M.ballOn); M.mark = M.ballOn + M.toGo; M.simDrive = false; M.hashY = 0;
   },
-  scoreTD(team) { const M = this.M; M.score[team] += 6; M.patPending = team; this.log(this.abbr(team) + ' TOUCHDOWN'); M.simDrive = false; },
+  scoreTD(team, ev) { const M = this.M; M.score[team] += 6; M.patPending = team; this.log(this.abbr(team) + ' TOUCHDOWN'); M.simDrive = false; this.scoreEv(team, ev || 'td', 6); },
+  // v35 scoring summary for the postgame screen: one entry per scoring event, classified by SCOREEV
+  scoreEv(team, ev, pts) { const M = this.M; (M.scoring = M.scoring || []).push({ q: M.q, clock: Math.round(M.clock || 0), team, ev, pts }); },
   fourthDown() {   // v34: situational (CPUAI) — field position, distance, score, clock, kicker range, OT format
     const M = this.M, lvlRange = { nfl: 54, college: 47, hs: 38 }[M.level] || 44;
     const kR = M.poss === 'us' && this.isK() ? 28 + 26 * U.nr(this.C.player.ratings.KPW) : lvlRange;
@@ -275,7 +279,7 @@ const MATCH = {
   },
   simPAT(team) {
     const M = this.M; const p = team === 'us' && this.isK() ? 0.8 + 0.18 * U.nr(this.C.player.ratings.KAC) : 0.92;
-    const good = U.chance(p); if (good) M.score[team] += 1;
+    const good = U.chance(p); if (good) M.score[team] += 1; this.scoreEv(team, good ? 'xp_good' : 'xp_miss', good ? 1 : 0);
     if (team === 'us' && this.isK()) this.addStats({ xpAtt: 1, xpMade: good ? 1 : 0 });
     this.log(this.abbr(team) + ' PAT ' + (good ? 'good' : 'NO GOOD'));
     M.patPending = null; M.kickoffPending = true; M.kicking = team; if (M.flow) GAMEFLOW.go(M.flow, 'kickoff', 'PAT');
@@ -297,7 +301,7 @@ const MATCH = {
     const good = U.chance(p);
     if (user) this.addStats({ fgAtt: 1, fgMade: good ? 1 : 0, fgLong: good ? dist : 0 });
     this.tick(5);
-    if (good) { M.score[team] += 3; this.log(this.abbr(team) + ' ' + dist + '-yd FG GOOD'); M.kickoffPending = true; M.kicking = team; M.down = 1; }
+    if (good) { M.score[team] += 3; this.scoreEv(team, 'fg_good', 3); this.log(this.abbr(team) + ' ' + dist + '-yd FG GOOD'); M.kickoffPending = true; M.kicking = team; M.down = 1; }
     else { this.log(this.abbr(team) + ' ' + dist + '-yd FG no good'); this.give(this.other(team), Math.max(20, 107 - M.ballOn)); }
   },
   simPunt() {
@@ -480,13 +484,13 @@ const MATCH = {
     }
     if (R.pen) this.penTally(R);
     if (M.flow && M.flow.ot && GAMEFLOW.rules(M.level).otType !== 'nfl' && (R.defTD || R.safety)) {
-      if (GAMEFLOW.otDefScore(M.flow, R.defTD ? 'defTD' : 'safety')) { M.score[opp] += R.defTD ? 6 : 2; this.log((R.defTD ? 'DEFENSIVE TOUCHDOWN' : 'SAFETY') + ' · ' + this.abbr(opp) + ' wins it in overtime'); GAMEFLOW.go(M.flow, 'final', 'OT defensive score'); this.otFinal({ winner: opp }); return; }
+      if (GAMEFLOW.otDefScore(M.flow, R.defTD ? 'defTD' : 'safety')) { M.score[opp] += R.defTD ? 6 : 2; this.scoreEv(opp, R.defTD ? 'def_td' : 'safety', R.defTD ? 6 : 2); this.log((R.defTD ? 'DEFENSIVE TOUCHDOWN' : 'SAFETY') + ' · ' + this.abbr(opp) + ' wins it in overtime'); GAMEFLOW.go(M.flow, 'final', 'OT defensive score'); this.otFinal({ winner: opp }); return; }
       R = Object.assign({}, R, { defTD: false, turnover: true, endX: 50 });   // HS: the ball is dead on the change of possession
     }
-    if (M.flow && M.flow.ot && GAMEFLOW.rules(M.level).otType === 'nfl' && R.safety) { M.score[opp] += 2; this.log('SAFETY · ' + this.abbr(opp) + ' +2'); const r = GAMEFLOW.otScore(M.flow, M.score, ['us', 'them'], opp, 'safety', !Object.keys(M.flow.otHad).length); if (r.over) { this.otFinal(r); return; } M.kickoffPending = true; M.kicking = team; M.down = 1; return; }
+    if (M.flow && M.flow.ot && GAMEFLOW.rules(M.level).otType === 'nfl' && R.safety) { M.score[opp] += 2; this.scoreEv(opp, 'safety', 2); this.log('SAFETY · ' + this.abbr(opp) + ' +2'); const r = GAMEFLOW.otScore(M.flow, M.score, ['us', 'them'], opp, 'safety', !Object.keys(M.flow.otHad).length); if (r.over) { this.otFinal(r); return; } M.kickoffPending = true; M.kicking = team; M.down = 1; return; }
     if (R.td) { M.ballOn = 100; if (R.kickPen) this.koPen(team, R.kickPen); this.scoreTD(team); return; }
-    if (R.defTD) { if (R.kickPen) this.koPen(opp, R.kickPen); this.scoreTD(opp); return; }
-    if (R.safety) { M.score[opp] += 2; this.log('SAFETY · ' + this.abbr(opp) + ' +2'); M.kickoffPending = true; M.kicking = team; M.down = 1; return; }
+    if (R.defTD) { if (R.kickPen) this.koPen(opp, R.kickPen); this.scoreTD(opp, 'def_td'); return; }
+    if (R.safety) { M.score[opp] += 2; this.scoreEv(opp, 'safety', 2); this.log('SAFETY · ' + this.abbr(opp) + ' +2'); M.kickoffPending = true; M.kicking = team; M.down = 1; return; }
     if (R.turnover) {
       const nb = R.touchback ? 20 : 100 - Math.round(R.endX);
       this.log(this.abbr(team) + ' ' + (R.type === 'int' || R.desc === 'INTERCEPTION' ? 'INTERCEPTED' : 'TURNOVER') + ' → ' + this.abbr(opp) + ' ball');
@@ -812,7 +816,7 @@ const MATCH = {
       if (this.S.over) {
         cancelAnimationFrame(this.raf); this.bannerOn = false; const rec = REPLAY.finish(); this.lastRec = rec;
         const go = () => { if (rec && PREFS.d.autoReplay && !this.M.simGame && REPLAY.worth(this.S.result)) { document.getElementById('banner').classList.add('hidden'); REPLAY.play(this, rec, () => this.playDone()); } else this.playDone(); };
-        const Rz = this.S.result, u = this.S.user, scored = u && Rz && (Rz.td || Rz.defTD) && (this.S.carrier === u || this.S.caught === u || this.S.intBy === u);
+        const Rz = this.S.result, u = this.S.user, scored = u && Rz && SCOREEV.celebrates(Rz) && (this.S.carrier === u || this.S.caught === u || this.S.intBy === u);
         if (scored && !this.M.simGame) this.celebrate(go); else go();
       }
     };
@@ -904,6 +908,11 @@ const MATCH = {
     if (R.type === 'penalty') { const onHome = (R.penYds < 0) === homeOff; onHome ? AUDIO.boo() : AUDIO.pop(0.4); AUDIO.say(R.desc.replace(/🚩|·/g, ',').toLowerCase(), true); return; }
     const S = this.S, who = S && S.carrier && S.carrier.name ? S.carrier.name : null, P = (a) => a[U.randi(0, a.length - 1)];
     const late = M.q >= 4 && Math.abs(M.score.us - M.score.them) <= 8, H = late ? 2 : 1;
+    if (R.conv) {   // v35: a try is called as a try, never as a touchdown
+      const ev = SCOREEV.classify(R), good = ev === 'two_good', theirs = ev === 'def_two';
+      (good ? homeOff : theirs ? !homeOff : !homeOff) ? AUDIO.pop(good || theirs ? 1 : 0.7) : AUDIO.groan();
+      AUDIO.say(P(SCOREEV.call(ev, who)), false, good && late ? 2 : 1); return;
+    }
     if (R.td) { homeOff ? AUDIO.pop(1.25) : AUDIO.groan(); AUDIO.say(P([`TOUCHDOWN ${name(off).toUpperCase()}!`, `${who ? who + '! ' : ''}He's gone! Touchdown!`, `Into the end zone! ${who || name(off)} scores!`, `Six! ${who ? who + ' takes it to the house!' : 'What a drive!'}`]), false, 2); return; }
     if (R.defTD) { homeOff ? AUDIO.groan() : AUDIO.pop(1.25); AUDIO.say(P([`Pick six! Touchdown ${name(def)}!`, `The defense scores! Unbelievable!`]), false, 2); return; }
     if (R.turnover) { homeOff ? AUDIO.groan() : AUDIO.pop(1.1); AUDIO.say(/INTERCEPT|PICK/.test(R.desc) ? P(['Picked off!', 'Intercepted! What a play!', 'Oh, he threw it right to him!']) : P(['Fumble! Defense has it!', 'Ball is out! Recovered by the defense!']), false, H + 0); return; }
@@ -945,19 +954,19 @@ const MATCH = {
     }
     else if (S.kind === 'pat') { this.addStats(R.stats); M.grades.push(R.grade); this.resolveTry('us', 'kick', R); }
     else if (S.kind === 'fg' && R.kickAccepted) { M.grades.push(R.grade); M.clockRunning = false; this.log(M.usAbbr + ' ' + R.desc.toLowerCase()); this.applyEnf(R.kickAccepted, 'them'); }
-    else if (S.kind === 'fg') { this.addStats(R.stats); M.grades.push(R.grade); M.clockRunning = false; if (R.good) { M.score.us += 3; this.log(M.usAbbr + ' ' + R.dist + '-yd FG GOOD'); M.kickoffPending = true; M.kicking = 'us'; M.down = 1; } else { this.log(M.usAbbr + ' ' + R.dist + '-yd FG ' + (R.blocked ? 'BLOCKED' : 'no good')); this.give('them', Math.max(20, 107 - M.ballOn)); } }
+    else if (S.kind === 'fg') { this.addStats(R.stats); M.grades.push(R.grade); M.clockRunning = false; if (R.good) { M.score.us += 3; this.scoreEv('us', 'fg_good', 3); this.log(M.usAbbr + ' ' + R.dist + '-yd FG GOOD'); M.kickoffPending = true; M.kicking = 'us'; M.down = 1; } else { this.log(M.usAbbr + ' ' + R.dist + '-yd FG ' + (R.blocked ? 'BLOCKED' : 'no good')); this.give('them', Math.max(20, 107 - M.ballOn)); } }
     else if (S.setup.userSide === 'D' && (S.kind === 'kickoff' || S.kind === 'punt')) {   // the user returned it
       const st = { [S.kind === 'punt' ? 'prRet' : 'krRet']: R.fc || R.retYds == null && !R.retTD ? 0 : 1, [S.kind === 'punt' ? 'prYds' : 'krYds']: R.retYds || 0 };
       this.addStats(st); M.grades.push(R.retTD ? 99 : U.clamp(100 - (R.grade || 60), 20, 95)); M.kickoffPending = false; M.koAdj = null; M.clockRunning = false;
-      if (R.retTD) this.scoreTD('us');
+      if (R.retTD) this.scoreTD('us', 'st_td');
       else if (R.kickTeamBall != null) { this.give('them', R.kickTeamBall); this.log(M.oppAbbr + ' · ' + R.desc.toLowerCase()); }
       else { this.give('us', R.retSpot >= 100 ? 20 : 100 - R.retSpot); this.log((S.kind === 'punt' ? 'Punt' : 'Kickoff') + ' · ' + R.desc.toLowerCase()); }
     }
     else if (S.kind === 'punt') { this.addStats(R.stats); M.grades.push(R.grade); M.clockRunning = false;
-      if (R.retTD) { this.give('them', 99); this.scoreTD('them'); }
+      if (R.retTD) { this.give('them', 99); this.scoreTD('them', 'st_td'); }
       else if (R.kickTeamBall != null) { this.give('us', R.kickTeamBall); this.log(M.usAbbr + ' · ' + R.desc.toLowerCase()); }
       else { this.give('them', R.retSpot >= 100 ? 20 : 100 - R.retSpot); this.log(M.usAbbr + ' ' + R.desc.toLowerCase()); } }
-    else if (S.kind === 'kickoff') { this.addStats(R.stats); M.grades.push(R.grade); M.kickoffPending = false; M.koAdj = null; M.clockRunning = false; if (R.retTD) { this.give('them', 99); this.scoreTD('them'); } else { this.give('them', R.retSpot === 80 && /TOUCHBACK/.test(R.desc) ? M.tb : 100 - R.retSpot); this.log('Kickoff · ' + R.desc.toLowerCase()); } }
+    else if (S.kind === 'kickoff') { this.addStats(R.stats); M.grades.push(R.grade); M.kickoffPending = false; M.koAdj = null; M.clockRunning = false; if (R.retTD) { this.give('them', 99); this.scoreTD('them', 'st_td'); } else { this.give('them', R.retSpot === 80 && /TOUCHBACK/.test(R.desc) ? M.tb : 100 - R.retSpot); this.log('Kickoff · ' + R.desc.toLowerCase()); } }
     this.afterPlay();
   },
   afterPlay() { this.renderBug(); this.saveMid(); this.advance(); },
@@ -966,8 +975,8 @@ const MATCH = {
   // ---------- overlays ----------
   banner(R) {
     const el = document.getElementById('banner'); this.bannerOn = true;
-    const big = R.td || R.defTD || R.turnover || R.safety || (R.good && R.kind !== 'scrimmage');
-    el.className = 'banner' + (big ? ' big' : '');
+    const big = R.td || R.defTD || R.turnover || R.safety || (R.good && R.kind !== 'scrimmage') || (R.conv && (R.conv.good || R.conv.def2));
+    el.className = 'banner' + (big ? ' big' : '') + (R.conv ? ' conv' + (R.conv.good ? ' good' : ' fail') : '');
     if (big) RN.hype = 1; else if (R.yards >= 15) RN.hype = 0.6;
     this.crowdReact(R);
     el.innerHTML = `<div class="b-main">${U.esc(R.desc)}</div>${R.grade != null && R.kind !== 'kickoff' || R.kind === 'kickoff' ? `<div class="b-grade">PLAY GRADE <b>${R.grade}</b></div>` : ''}`;
@@ -981,7 +990,7 @@ const MATCH = {
     return `<div class="pulse-chip ${v >= 60 ? 'hot' : ''}"><span>STADIUM PULSE · ${this.pulseLabel(v)}</span><div class="pbar"><div style="width:${v}%"></div></div><small>${away ? (v >= 40 ? 'Road crowd: throws, catches and kicks get harder' + (this.pos() === 'QB' ? ', routes shake' : '') : 'Road crowd is quiet') : (v >= 40 ? 'Your crowd is rattling the opponent' : 'Home crowd')}</small></div>`;
   },
   renderBug() {
-    const M = this.M; if (!M) return; let { dd, spot } = this.situation();
+    const M = this.M; if (!M) return; if (typeof RTGUI !== 'undefined') RTGUI.hud(this); let { dd, spot } = this.situation();
     if (M.patPending && !M.two) { dd = 'TRY'; spot = 'KICK OR TWO'; } else if (M.kickoffPending) { dd = 'KICKOFF'; spot = this.abbr(M.kicking) + ' ' + M.kickFrom; }
     const bug = document.getElementById('scorebug');
     const team = (t) => { const us = t === 'us'; const c = us ? M.usCol[0] : M.oppCol[0], rk = us ? M.usRank : M.oppRank; const to = (M.to || { us: 3, them: 3 })[t]; return `<div class="sb-team${M.poss === t ? ' has' : ''}" style="--tc:${c}"><span class="sb-abbr">${rk ? `<small class="sb-rk">${rk}</small>` : ''}${us ? M.usAbbr : M.oppAbbr}</span><span class="sb-score">${M.score[t]}</span>${M.poss === t ? '<i class="sb-poss"></i>' : ''}<i class="sb-to">${'<u></u>'.repeat(Math.max(0, to))}${'<u class="x"></u>'.repeat(Math.max(0, 3 - to))}</i></div>`; };

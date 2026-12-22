@@ -67,7 +67,7 @@ const REPLAY = {
   },
   finish() { const r = this.rec; this.rec = null; if (!r || r.n <= 10) return null; r.R = r.S.result; return r; },
   stop() { if (!this.raf) return; cancelAnimationFrame(this.raf); this.raf = 0; this.ui(null); RN.camOverride = null; if (this._end) { const e = this._end; this._end = null; e(true); } },
-  worth(R) { return R && (R.td || R.defTD || R.turnover || R.sack || R.safety || (R.yards >= 20 && R.kind === 'scrimmage') || (R.kind === 'fg' && (R.good || R.blocked) && R.dist >= 40)); },
+  worth(R) { return R && (R.td || R.defTD || (R.conv && (R.conv.good || R.conv.def2)) || R.turnover || R.sack || R.safety || (R.yards >= 20 && R.kind === 'scrimmage') || (R.kind === 'fg' && (R.good || R.blocked) && R.dist >= 40)); },
   apply(r, i) {
     const S = r.S, f = this.at(r, Math.max(0, Math.min(r.n - 1, Math.round(i)))), P = S.P;
     for (let k = 0; k < P.length; k++) { const p = P[k], o = k * 10; p.x = f[o]; p.y = f[o + 1]; p.z = f[o + 2]; p.vx = f[o + 3]; p.vy = f[o + 4]; p.anim = f[o + 5]; p.down = f[o + 6] > 0; if (p.down) p.pose = ['back', 'stomach', 'side', 'sit', 'knee', 'partial'][Math.round(f[o + 6]) - 1] || 'side'; p.face = [f[o + 7], f[o + 8]]; p.eng = f[o + 9] > 0 ? p.eng || {} : null; }
@@ -92,7 +92,9 @@ const REPLAY = {
       return L;
     }
     const W = E('whistle') || { i: end, x: r.S.ball.x, y: r.S.ball.y };
-    if (R.td || R.defTD) {
+    if (R.conv) {   // v35: a conversion gets one goal-line look, tagged as the try (not a touchdown package)
+      const [a, b] = around(W, 36, 10); L.push({ from: a, to: b, ang: Object.assign({}, this.angle('PYLON'), { spot: [W.x, W.y] }), speed: 0.5, tag: SCOREEV.label(SCOREEV.classify(R)) });
+    } else if (R.td || R.defTD) {
       L.push({ from: s0, to: end, ang: this.angle('BROADCAST'), speed: 1 });
       const [a, b] = around(W, 40, 12); L.push({ from: a, to: b, ang: Object.assign({}, this.angle('PYLON'), { spot: [W.x, W.y] }), speed: 0.45 });
     } else if (R.turnover && E('int')) {

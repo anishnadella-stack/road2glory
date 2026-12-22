@@ -173,13 +173,13 @@ const P3D = {
   // Rendered off-screen into a render target with the shared renderer (nothing is ever drawn on the page's 3D layer, so
   // a portrait can't leak outside its card), then cached as an image. spec: { ap, num, name, pos, hin, w, c1, c2, size }
   ports: new Map(), _pq: new Map(),
-  portraitKey(s) { return [s.ap >>> 0, s.num, s.c1, s.c2, s.pos, s.hin || 73, s.w || 210].join('|'); },
+  portraitKey(s) { return [s.ap >>> 0, s.num, s.c1, s.c2, s.pos, s.hin || 73, s.w || 210, s.full ? 'F' : ''].join('|'); },
   portrait(s) {
     if (!this.supported() || this.mode() === '2d' || PM.failed) return null;   // caller falls back to the SVG bust (2D mode / no WebGL, with the notice)
     const k = this.portraitKey(s), url = this.ports.get(k), sz = s.size || 120;
-    if (url) return `<img class="p3d-port" style="width:${sz}px;height:${Math.round(sz * 1.2)}px" src="${url}" alt="">`;
+    if (url) return `<img class="p3d-port${s.full ? ' full' : ''}" style="width:${sz}px;height:${Math.round(sz * 1.2)}px" src="${url}" alt="">`;
     this._pq.set(k, s); this.pump();
-    return `<img class="p3d-port pending" data-pk="${U.esc(k)}" style="width:${sz}px;height:${Math.round(sz * 1.2)}px" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" alt="">`;
+    return `<img class="p3d-port pending${s.full ? ' full' : ''}" data-pk="${U.esc(k)}" style="width:${sz}px;height:${Math.round(sz * 1.2)}px" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" alt="">`;
   },
   pump() {
     if (this._pumping) return; this._pumping = true;
@@ -211,7 +211,9 @@ const P3D = {
     for (let i = 0; i < 3; i++) A3.pose(ch, rig, S, X);
     rig.root.matrix.compose(new THREE.Vector3(0, 0, 0), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.32), new THREE.Vector3(sc, sc, sc)); rig.root.matrixWorldNeedsUpdate = true;
     const top = hin / 36, cy = top * 0.86;                                 // head and shoulders, three-quarter view
-    P.cam.position.set(1.55, cy + 0.08, 0.42); P.cam.lookAt(0, cy + 0.04, 0.02); P.cam.updateMatrixWorld();
+    if (s.full) { const d = top * 2.75; P.cam.position.set(d * 0.95, top * 0.56, d * 0.3); P.cam.lookAt(0, top * 0.5, 0); }   // v35: the whole player, for the career dashboard / profile
+    else { P.cam.position.set(1.55, cy + 0.08, 0.42); P.cam.lookAt(0, cy + 0.04, 0.02); }
+    P.cam.updateMatrixWorld();
     const prevRT = R.getRenderTarget(); R.setRenderTarget(P.rt); R.setClearColor(0x000000, 0); R.clear(); R.render(P.scene, P.cam); R.readRenderTargetPixels(P.rt, 0, 0, W, H, P.buf); R.setRenderTarget(prevRT);
     P.world.remove(rig.root); PM.release(rig);
     const g = P.cv.getContext('2d'), img = g.createImageData(W, H);

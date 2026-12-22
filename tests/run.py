@@ -42,15 +42,18 @@ TESTS = [
     ('celebrations',  'node', 'node/animation/celebtest.js', [], 'core', 60, [r' 0 failed'], []),
     # reviews, challenges, momentum
     ('challenges',    'node', 'node/reviews/chal33.js', [], 'core', 60, [r'0 failed of'], []),
-    ('officiating',   'node', 'node/reviews/off33.js', [], 'full', 900, [r'review'], []),
+    ('officiating',   'node', 'node/reviews/off33.js', [], 'full', 900, [r'"verdict"', r'"altBad": \[\]'], []),   # every alternate ruling is well-formed
     ('momentum',      'node', 'node/momentum/mom33.js', [], 'full', 900, [r'half'], []),
     # shared game flow (v34): rules, overtime, tries, guards — unit level and through each mode's real code
     ('gameflow',      'node', 'node/gameflow/flow.js', [], 'core', 120, [r' 0 failed'], []),
+    ('scoring',       'node', 'node/gameflow/scoring.js', [], 'core', 180, [r' 0 failed'], []),   # v35: TD vs try classification in every consumer
     ('career-ot',     'node', 'node/gameflow/career_ot.js', ['30'], 'core', 600, [r' 0 failed'], []),
     ('career-ot-long','node', 'node/gameflow/career_ot.js', ['150'], 'full', 1800, [r' 0 failed'], []),
     ('mp-flow',       'node', 'node/mp/mp_flow.js', [], 'core', 120, [r' 0 failed'], []),
     ('mp-link',       'node', 'node/mp/mp_link.js', [], 'core', 120, [r' 0 failed'], []),
     ('fr-ot',         'node', 'node/franchise/fr_ot.js', [], 'core', 600, [r' 0 failed'], []),
+    # career interface (v35)
+    ('career-ui',     'node', 'node/ui/career_ui.js', [], 'core', 300, [r' 0 failed'], []),
     # saves
     ('saves',         'node', 'node/saves/migrate.js', [], 'core', 60, [r' 0 failed'], []),
     # franchise / league
@@ -70,6 +73,7 @@ TESTS = [
     ('cams',          'browser', 'browser/v30cam.py', ['2d'], 'browser', 900, [r'errors \[\]'], []),
     ('career-flow',   'browser', 'browser/e2e34.py', ['{port}', 'run', '400'], 'browser', 900, [r'E2E34 PASS'], []),
     ('career-review', 'browser', 'browser/e2e33.py', ['{port}', 'run', '240'], 'browser', 900, [r'overturned'], [r'pageerror']),
+    ('career-ui-browser', 'browser', 'browser/ui35.py', ['{port}'], 'browser', 900, [r'UI35 PASS'], [r'PAGEERR', r'DEAD ']),
     ('mp-challenge',  'browser', 'browser/mpchal33.py', ['{port}', 'run'], 'browser', 900, [r'"stateIdentical": true'], [r'PAGEERR']),
 ]
 

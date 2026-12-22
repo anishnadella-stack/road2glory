@@ -2185,6 +2185,25 @@ function checkEnd(S) {
   }
 }
 
+// v35: a 2-point try played from scrimmage. Getting the ball into the end zone on a try is a CONVERSION (2 points), not
+// a touchdown: the result carries R.conv and never R.td / R.defTD, so nothing downstream (score, banner, announcer,
+// celebration, replay, momentum, stats) can mistake it for six points. Conversion plays don't count toward season
+// yardage or touchdown totals (NCAA / NFL stat rules); they are recorded as 2-point attempts / conversions.
+function convertTry(S, R) {
+  const good = !!R.td && !R.turnover, def2 = !!R.defTD, st = R.stats || {}, u = S.user;
+  const scorer = good ? (S.carrier || S.caught) : null, thrower = good && S.caught && S.caught.team === 'O' ? S.P.find((p) => p.slot === 'QB') : null;
+  R.conv = { kind: 'two', good, def2, by: scorer ? scorer.slot : null, pass: !!(S.caught && S.caught.team === 'O') };
+  R.td = false; R.defTD = false; R.twoPt = good; R.defTwo = def2;
+  if (R.type === 'td') R.type = good ? 'conv' : 'conv_def';
+  const ns = {};   // user stats: attempts / conversions only
+  if (u && u.team === 'O' && (st.passAtt || st.rushAtt || st.targets || st.rec)) { ns.twoAtt = 1; if (good && (scorer === u || thrower === u)) ns.twoMade = 1; }
+  if (u && u.team === 'D' && def2 && (S.intBy === u || S.carrier === u)) ns.defTwo = 1;
+  if (u && u.team === 'D' && !good && (S.ev.tackler === u || S.pd === u || S.intBy === u)) ns.twoStop = 1;
+  R.stats = ns; R.box = null;
+  R.desc = typeof SCOREEV !== 'undefined' ? SCOREEV.label(SCOREEV.classify(R)) : good ? 'TWO-POINT CONVERSION GOOD' : def2 ? 'DEFENSIVE 2-POINT RETURN' : 'TWO-POINT TRY FAILED';
+  R.event = typeof SCOREEV !== 'undefined' ? SCOREEV.classify(R) : null;
+}
+
 function endPlay(S, type, endX) {
   if (S.phase === 'dead') return;
   S.phase = 'dead'; S.deadT = 0; sfx(S, 'whistle', {});
@@ -2329,6 +2348,7 @@ function endPlay(S, type, endX) {
     if (S.play.fake) R.desc = (S.play.st === 'punt' ? 'FAKE PUNT! ' : 'FAKE FIELD GOAL! ') + R.desc;
     if (R.box) R.box.trick = S.play.id;
   }
+  if (S.kind === 'scrimmage' && S.setup.isTry && R.type !== 'penalty') convertTry(S, R);   // v35: a try is a try, never a touchdown
   if ((S.kind === 'fg' || S.kind === 'pat') && S.flags && S.flags.some((f) => !f.enforced)) R.kickFouls = S.flags.filter((f) => !f.enforced).map((f) => ({ id: f.id, by: f.by, num: f.num, name: PEN.name(f.id, S.setup.level) }));
   S.result = R;
 }

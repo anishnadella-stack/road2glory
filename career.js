@@ -313,19 +313,24 @@ const CAREER = {
     if (C.phase === 'hs-season' && !C.season.styleSet && C.season.gi === 0 && !C.currentMatch) return this.seasonStyle(C, () => this.hub(tab));
     this.tab = tab || this.tab || 'home';
     if (C.phase === 'hs-offseason') this.tab = tab || (this.tab === 'home' ? 'home' : this.tab);
-    const P = C.player, ovr = this.ovr(C), arch = this.arch(C);
-    const tabs = [['home', 'HOME'], ['player', 'MY PLAYER'], ['recruit', 'RECRUITING'], ['plan', 'PLAN'], ['sched', 'SCHEDULE'], ['stats', 'STATS'], ['mates', 'TEAM STATS'], ['save', 'SETTINGS']];
-    UI.render(`<div class="hub">
-      <header class="hub-head" style="--tc:${CBC.c1};--tc2:${CBC.c2}">
-        <div class="pc-port">${APPEAR.player(P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)), { c1: CBC.c1, c2: CBC.c2, num: P.num, w: P.weight, hin: APPEAR.hinOf(P.height), pos: P.pos, name: P.last, size: 92 })}</div>
-        <div class="pc-main"><div class="pc-name"><span class="hub-logo">${BRANDING.logo({ abbr: 'CBC', c1: CBC.c1, c2: CBC.c2, lg: 'hs' }, 40)}</span>${U.esc(P.first)} <b>${U.esc(P.last)}</b></div>
-          <div class="pc-sub">${P.pos} · ${arch.name} · ${P.height} ${P.weight} lb · CBC Cadets · Class of ${C.hs ? C.hs.grad : 2027} · ${HSDEPTH.label(C)}</div></div>
-        <div class="pc-stats"><div><small>OVR</small><b>${ovr}</b></div><div><small>STARS</small><b class="gold">${U.stars(P.stars)}</b></div><div><small>TAPE</small><b>${Math.round(C.tape)}</b></div><div><small>POS RANK</small><b>#${this.rank(C)}</b></div><div><small>RECORD</small><b>${C.season.w}-${C.season.l}</b></div></div>
-      </header>
-      <nav class="tabs">${tabs.map(([k, n]) => `<button class="${this.tab === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</nav>
-      <main id="hubBody">${this['tab_' + this.tab]()}</main></div>`);
+    RTGUI.ap(C.player);   // the portrait seed, before any screen draws the player
+    const P = C.player;
+    const tabs = [['home', 'Dashboard'], ['player', 'Profile'], ['stats', 'Stats'], ['depth', 'Depth & trust'], ['recruit', 'Recruiting'], ['mates', 'Team stats'], ['plan', 'Weekly agenda'], ['season', 'Season'], ['sched', 'Schedule'], ['career', 'Timeline'], ['save', 'Settings']];
+    if (!tabs.some(([k]) => k === this.tab)) this.tab = 'home';
+    UI.render(RTGUI.frame(C, tabs, this.tab, this['tab_' + this.tab](), RTGUI.chip('STARS', `<span class="gold">${U.stars(P.stars)}</span>`) + RTGUI.chip('POS RANK', '#' + this.rank(C))));
     UI.app().onclick = (e) => this.hubClick(e);
     this.showStory(() => { });
+  },
+  // spending skill points (after the confirmation modal)
+  doUp(k) {
+    const C = this.C; if (LIFT_K.includes(k)) return; const r = C.player.ratings[k], c = this.upCost(r, k);
+    if (r < 99 && C.player.sp >= c) { const o0 = this.ovr(C); C.player.ratings[k]++; C.player.sp -= c; const o1 = this.ovr(C); RTGUI.devLog(C, `${ATTR_NAMES[k]} ${r} → ${r + 1}${o1 > o0 ? ' · OVR ' + o1 : ''}`); this.checkAbility(); SAVE.autosave(C); if (o1 > o0) UI.toast('OVR ' + o0 + ' → ' + o1); }
+    this.hub('player');
+  },
+  doAbil(name) {
+    const C = this.C, a = this.abilList(C).find((x) => x.name === name), cost = this.abilCost(C);
+    if (a && !C.player.abilities.includes(a.name) && C.player.sp >= cost && this.ovr(C) >= this.abilReq(C)) { C.player.sp -= cost; C.player.abilities.push(a.name); RTGUI.devLog(C, 'Ability: ' + a.name); this.news('ABILITY UNLOCKED: ' + a.name); UI.toast('Ability unlocked: ' + a.name); SAVE.autosave(C); }
+    this.hub('player');
   },
   hubClick(e) {
     const b = e.target.closest('button,[data-act]'); if (!b) return; const C = this.C, d = b.dataset;
@@ -334,11 +339,13 @@ const CAREER = {
     if (d.staffHire) { STAFF.hire(C, d.staffHire); return this.hub('staff'); }
     if (d.staffFire) { STAFF.fire(C, d.staffFire); return this.hub('staff'); }
     if (d.act === 'comp') return BATTLE.compete(C, () => this.hub());
-    if (d.abil) { const a = this.abilList(C).find((x) => x.name === d.abil), cost = this.abilCost(C); if (a && !C.player.abilities.includes(a.name) && C.player.sp >= cost && this.ovr(C) >= this.abilReq(C)) { C.player.sp -= cost; C.player.abilities.push(a.name); this.news('ABILITY UNLOCKED: ' + a.name); UI.toast('Ability unlocked: ' + a.name); SAVE.autosave(C); } return this.hub('player'); }
+    if (d.abilq) return RTGUI.confirmAbil(C, d.abilq, () => this.doAbil(d.abilq));
+    if (d.abil) return this.doAbil(d.abil);
     if (d.act === 'drill') { if (C.week.drill) return UI.toast('You already did extra reps this week'); C.week.drill = true; return ARCADE.practice(C, () => this.hub()); }
     if (d.act === 'tutorial') return TUTORIAL.start(C, () => this.hub());
     if (d.lift) return this.lift(d.lift);
-    if (d.up) { const k = d.up; if (LIFT_K.includes(k)) return; const r = C.player.ratings[k], c = this.upCost(r, k); if (r < 99 && C.player.sp >= c) { C.player.ratings[k]++; C.player.sp -= c; this.checkAbility(); SAVE.autosave(C); this.hub('player'); } return; }
+    if (d.upq) { const k = d.upq; if (LIFT_K.includes(k) || C.player.ratings[k] >= 99 || C.player.sp < this.upCost(C.player.ratings[k], k)) return; return RTGUI.confirmUp(C, k, () => this.doUp(k)); }
+    if (d.up) return this.doUp(d.up);
     if (d.plan) { const [k, dv] = d.plan.split(':'); const tot = Object.values(C.plan).reduce((a, b2) => a + b2, 0); const nv = C.plan[k] + +dv; if (nv >= 0 && (dv < 0 || tot < (C.level === 'college' ? 24 : 20))) C.plan[k] = nv; SAVE.autosave(C); return this.hub('plan'); }
     if (d.visit) { if (C.recruit.visits < 5 && !C.recruit.visitThisWeek) { C.recruit.visitThisWeek = d.visit; UI.toast('Official visit scheduled this week'); SAVE.autosave(C); } return this.hub('recruit'); }
     if (d.commit) { C.recruit.committed = d.commit; const s = SCHOOLS.find((x) => x.abbr === d.commit); this.news('You committed to ' + s.name + '!'); this.release(`${C.player.first} ${C.player.last} commits to ${s.name}`, `The CBC ${C.player.pos} announced his verbal commitment, choosing the ${s.name} program over ${Object.values(C.recruit.schools).filter((x) => x.offered).length - 1} other offers.`, `"It felt like home from the first visit," ${C.player.last} said.`, 'offer'); UI.toast('Committed to ' + s.name); SAVE.autosave(C); return this.hub('recruit'); }
@@ -370,20 +377,11 @@ const CAREER = {
       main = `<div class="card hero"><div class="kicker">SEASON COMPLETE</div><h3>${s.champion ? 'CLASS 6 STATE CHAMPIONS' : 'Your high school career is over'}</h3>
         <p>Final record ${s.w}-${s.l}. Use your remaining official visits (${5 - C.recruit.visits} left), then head to Early Signing Day in December.</p>
         <div class="row"><button class="btn big" data-act="signing">GO TO SIGNING DAY</button><button class="btn ghost" data-tab="recruit">My Recruitment</button></div></div>`;
-    } else {
-      const g = s.schedule[s.gi], O = HS_OPPS[g.o];
-      const inProg = C.currentMatch && C.currentMatch.gi === s.gi;
-      main = `<div class="card hero matchup"><div class="kicker">${U.esc(g.label)}${g.t === 'po' ? ' · PLAYOFFS' : ''}</div>
-        <div class="mu"><div class="mu-t" style="--tc:${CBC.c1}"><b>CBC</b><span>Cadets</span></div><div class="mu-vs">${g.home ? 'VS' : '@'}</div><div class="mu-t" style="--tc:${O.c1}"><b>${O.abbr}</b><span>${O.name} ${O.mascot}</span></div></div>
-        <p class="dim">Opponent rating ${O.r} · ${g.home ? 'Home' : 'Away'}${C.recruit.visitThisWeek ? ' · Official visit this weekend: ' + SCHOOLS.find((x) => x.abbr === C.recruit.visitThisWeek).name : ''}</p>
-        <div class="row">${inProg ? `<button class="btn big" data-act="resume">RESUME GAME<small>${C.currentMatch.score.us}-${C.currentMatch.score.them} · Q${Math.min(4, C.currentMatch.q)}</small></button>` : `<button class="btn big" data-act="play">PLAY GAME</button>`}<button class="btn ghost" data-act="sim">Sim game</button><button class="btn ghost" data-tab="plan">Weekly plan</button>${C.week.drill ? '' : '<button class="btn ghost" data-act="drill">Extra reps (drill)</button>'}</div></div>`;
     }
     const offers = Object.entries(C.recruit.schools).filter(([, v]) => v.offered).length;
-    return `<div class="grid2">${main}${ROSTERS.card(C)}
-      <div class="card"><h4>RECRUITING SNAPSHOT</h4><div class="mini-list">${this.topSchools(5).map(({ s, st }) => `<div class="ml"><i style="background:${s.c1}"></i><b>${s.name}</b><span>${st.offered ? '<em class="offer">OFFER</em>' : ''}${C.recruit.committed === s.abbr ? '<em class="commit">COMMITTED</em>' : ''}</span><div class="bar"><div style="width:${st.interest}%"></div></div></div>`).join('')}</div>
-        <p class="dim">${offers} offer${offers === 1 ? '' : 's'} · Recruit score ${this.recruitScore(C)} · GPA ${C.life.gpa.toFixed(2)}</p></div>
-      <div class="card"><h4>WEEKLY STATUS</h4>${this.meters()}</div>
-      <div class="card newsfeed"><h4>NEWS & PRESS</h4><div class="news">${this.newsHTML(8)}</div></div></div>`;
+    return RTGUI.home(C, `<div class="card"><h4>RECRUITING SNAPSHOT</h4><div class="mini-list">${this.topSchools(5).map(({ s, st }) => `<div class="ml"><i style="background:${s.c1}"></i><b>${s.name}</b><span>${st.offered ? '<em class="offer">OFFER</em>' : ''}${C.recruit.committed === s.abbr ? '<em class="commit">COMMITTED</em>' : ''}</span><div class="bar"><div style="width:${st.interest}%"></div></div></div>`).join('')}</div>
+        <p class="dim">${offers} offer${offers === 1 ? '' : 's'} · Recruit score ${this.recruitScore(C)} · GPA ${C.life.gpa.toFixed(2)}</p><button class="btn sm ghost" data-tab="recruit">My recruitment</button></div>
+            <div class="card newsfeed"><h4>NEWS & PRESS</h4><div class="news">${this.newsHTML(8)}</div></div>`, main);
   },
   meters() {
     const L = this.C.life;
@@ -392,19 +390,15 @@ const CAREER = {
   },
   // teammate chemistry (0-100): better catches/throws between you and teammates, harder blocking for you
   chemOf(C) { return Math.round(C.level === 'nfl' && C.pro ? (C.pro.chem || 50) : C.level === 'college' && C.col ? (C.col.chem || 50) : (C.chem || 50)); },
-  tab_player() {
-    const C = this.C, P = C.player, arch = this.arch(C);
-    const keys = POSITIONS[P.pos].key.concat(['STR', 'STA', 'AWR']).filter((k, i, a) => a.indexOf(k) === i);
+  // the weekly weight-room session (strength-type ratings are only earned here)
+  weightRoom(C) {
     const wk = C.week || {}, lifts = [['bench', '🏋', 'BENCH'], ['squat', '🦵', 'SQUAT'], ['sled', '🛷', 'SLED PUSH'], ['clean', '⚡', 'POWER CLEAN'], ['deadlift', '🏗', 'DEADLIFT'], ['tire', '🛞', 'TIRE FLIP'], ['boxjump', '📦', 'BOX JUMPS'], ['ropes', '〰', 'BATTLE ROPES'], ['carry', '🧳', "FARMER'S CARRY"]];
-    const wr = `<div class="card weight"><h4>WEIGHT ROOM · ${wk.lifted ? 'DONE THIS WEEK' : '1 SESSION / WEEK'}</h4>${wk.lifted ? `<p class="lift-res">${U.esc(wk.lifted)}</p>` : [0, 3, 6].map((o) => `<div class="ss-row three">${lifts.slice(o, o + 3).map(([k, i, n]) => `<button class="ss-tile" data-lift="${k}" title="${U.esc(this.LIFTS[k].sub)}"><i>${i}</i><b>${n}</b><small>${this.LIFTS[k].focus}</small></button>`).join('')}</div>`).join('')}</div>`;
-    return `<div class="grid2">${wr}<div class="card"><h4>ATTRIBUTES · <span class="gold">${P.sp} SKILL POINTS</span></h4>
-      <div class="attrs">${keys.map((k) => { const r = P.ratings[k], c = this.upCost(r, k); return `<div class="attr"><span title="${ATTR_NAMES[k]}">${ATTR_NAMES[k]}</span><div class="bar"><div style="width:${r}%"></div></div><b>${r}</b>${LIFT_K.includes(k) ? '<button class="up lift" disabled title="Earned in the weight room">🏋</button>' : `<button class="up" data-up="${k}" ${P.sp < c || r >= 99 ? 'disabled' : ''}>+<small>${c}</small></button>`}</div>`; }).join('')}</div></div>
-      <div class="card"><h4>ARCHETYPE & ABILITY TREE</h4><p><b>${arch.name}</b> — ${arch.d}</p>
-      ${this.abilList(C).map((a) => { const own = P.abilities.includes(a.name), cost = this.abilCost(C), req = this.abilReq(C), ok = P.sp >= cost && this.ovr(C) >= req;
-        return `<div class="abil ${own ? '' : 'locked'}">${a.name}<small>${a.d}${own ? ' · EQUIPPED' : ` · needs ${req} OVR · ${cost} SP`}</small>${own ? '' : `<button class="btn sm ${ok ? 'gold' : 'ghost'}" data-abil="${U.esc(a.name)}" ${ok ? '' : 'disabled'}>Unlock</button>`}</div>`; }).join('')}
-      <p class="dim">Story decisions can also teach you new abilities. Every ability you own is active in games.</p>
-      <h4 style="margin-top:18px">HOW TO EARN SKILL POINTS</h4><p class="dim">Game grades, wins, practice hours and extra-rep drills. Upgrade cost rises with the rating (1 → 8 SP).</p></div></div>`;
+    return `<div class="card weight"><h4>WEIGHT ROOM · ${wk.lifted ? 'DONE THIS WEEK' : '1 SESSION / WEEK'}</h4>${wk.lifted ? `<p class="lift-res">${U.esc(wk.lifted)}</p>` : [0, 3, 6].map((o) => `<div class="ss-row three">${lifts.slice(o, o + 3).map(([k, i, n]) => `<button class="ss-tile" data-lift="${k}" title="${U.esc(this.LIFTS[k].sub)}"><i>${i}</i><b>${n}</b><small>${this.LIFTS[k].focus}</small></button>`).join('')}</div>`).join('')}</div>`;
   },
+  tab_player() { return RTGUI.profile(this.C); },
+  tab_depth() { return RTGUI.depthTrust(this.C); },
+  tab_season() { return RTGUI.season(this.C); },
+  tab_career() { return RTGUI.career(this.C); },
   tab_recruit() {
     const C = this.C, rs = this.recruitScore(C);
     const rows = SCHOOLS.map((s) => ({ s, st: C.recruit.schools[s.abbr] })).sort((a, b) => (b.st.offered - a.st.offered) || (b.st.interest - a.st.interest));
@@ -419,13 +413,7 @@ const CAREER = {
         <span>${canVisit && !st.visited && st.interest >= 40 && C.recruit.visits < 5 && !C.recruit.visitThisWeek ? `<button class="btn sm" data-visit="${s.abbr}">Official visit</button>` : ''}
         ${st.offered && C.recruit.committed !== s.abbr ? `<button class="btn sm gold" data-commit="${s.abbr}">Commit</button>` : ''}${C.recruit.committed === s.abbr ? '<button class="btn sm ghost" data-decommit="1">Decommit</button>' : ''}</span></div>`).join('')}</div></div>`;
   },
-  tab_plan() {
-    const C = this.C, p = C.plan, tot = Object.values(p).reduce((a, b) => a + b, 0), max = C.level === 'college' ? 24 : 20;
-    const rows = C.level === 'college' ? [['train', 'Training', 'Skill points (≈0.45 per hr), costs energy'], ['film', 'Film Study', '+AWR next game, small SP'], ['study', 'Academics', 'GPA — below 2.0 = ineligible'], ['brand', 'NIL & Brand', 'Brand → weekly NIL income'], ['team', 'Team & Coaches', 'Chemistry + coach trust (depth chart)'], ['rest', 'Rest & Recovery', 'Energy (stamina in games)']] : [['train', 'Practice / Training', 'Skill points (≈0.6 per hr), costs energy'], ['film', 'Film Study', '+AWR next game, small SP'], ['study', 'Academics', 'GPA (eligibility & academic schools)'], ['recruit', 'Recruiting', 'Calls & camps: interest + brand'], ['rest', 'Rest & Recovery', 'Energy (stamina in games)']];
-    return `<div class="card"><h4>WEEKLY PLAN · ${tot}/${max} HOURS</h4><p class="dim">Applied when the week's game is finished. Your plan carries over week to week.</p>
-      ${rows.map(([k, n, d]) => `<div class="plan"><div><b>${n}</b><small>${d}</small></div><button class="btn sm ghost" data-plan="${k}:-1">−</button><b class="pv">${p[k]}</b><button class="btn sm ghost" data-plan="${k}:1">+</button></div>`).join('')}
-      <div style="margin-top:14px">${this.meters()}</div></div>`;
-  },
+  tab_plan() { return RTGUI.agenda(this.C); },
   tab_sched() {
     const s = this.C.season;
     return `<div class="card"><h4>2026 CBC CADETS</h4><div class="sched">${s.schedule.map((g, i) => { const O = HS_OPPS[g.o]; return `<div class="sg ${i === s.gi && !s.over ? 'cur' : ''}"><span>${U.esc(g.label)}</span><b>${g.home ? 'vs' : '@'} ${O.name}</b><span>${g.res ? `<em class="${g.res.w ? 'w' : 'l'}">${g.res.w ? 'W' : 'L'} ${g.res.us}-${g.res.them}</em> · grade ${g.res.grade}` : (s.over && i > s.gi ? '—' : '')}</span></div>`; }).join('')}</div></div>`;
@@ -491,7 +479,7 @@ const CAREER = {
   },
   playGame(resume) {
     const C = this.C; this.pregameStory();
-    const go = () => MATCH.start(C, C.season.gi, resume, (M) => this.postGame(M));
+    const go = () => resume ? MATCH.start(C, C.season.gi, resume, (M) => this.postGame(M)) : RTGUI.pregame(C, () => MATCH.start(C, C.season.gi, false, (M) => this.postGame(M)));
     if (C.story.queue.length) this.showStory(go); else go();
   },
   simGame() {
@@ -632,7 +620,8 @@ const CAREER = {
     TEAMSTATS.game(C, M); HSDEPTH.afterGame(C, grade);
     C.stats.games.push({ label: g.label, opp: HS_OPPS[g.o].abbr, w: win, us: M.score.us, them: M.score.them, st: M.stats, grade, auto: !!auto, sim: !!M.simmed });
     const sp = Math.round(grade / 20) + (win ? 1 : 0) - (auto ? 1 : 0);
-    C.player.sp += Math.max(1, sp); C.life.coachTrust = U.clamp(C.life.coachTrust + (grade - 62) / 6, 0, 100);
+    C.player.sp += Math.max(1, sp); const t0 = C.life.coachTrust; C.life.coachTrust = U.clamp(C.life.coachTrust + (grade - 62) / 6, 0, 100);
+    if (!auto) RTGUI.trustLog(C, C.life.coachTrust - t0, `Game grade ${grade} vs ${HS_OPPS[g.o].abbr}`);
     const wk = this.processWeek(grade);
     C.player.stars = this.starsFor(this.recruitScore(C));
     const last = s.gi >= s.schedule.length - 1;
@@ -664,7 +653,7 @@ const CAREER = {
     let grade = avg != null ? 0.62 * avg + 0.38 * sg : sg;
     grade += win ? 4 : -3; if (g0.t === 'po') grade += win ? 2 : 0; if (C.week.rivalHype && !win) grade -= 4;
     grade = U.clamp(Math.round(grade), 0, 100);
-    const oldStars = C.player.stars, oldTape = C.tape, oldRank = this.rank(C);
+    const oldStars = C.player.stars, oldTape = C.tape, oldRank = this.rank(C), before = RTGUI.snap(C), obj = RTGUI.objEval(C, M);
     const r = this.applyGame(M, grade, false), g = r.g;
     const autos = this.autoWeeks();
     if (!s.over) STORY.queue(C, 'hs', U.chance(0.4) ? 2 : 1);
@@ -672,15 +661,12 @@ const CAREER = {
     const letter = this.letter(grade);
     const starTxt = C.player.stars > oldStars ? `<em class="up">▲ NOW ${U.stars(C.player.stars)}</em>` : C.player.stars < oldStars ? `<em class="dn">▼ NOW ${U.stars(C.player.stars)}</em>` : U.stars(C.player.stars);
     const autoCard = autos.length ? `<div class="card"><h4>AROUND YOUR SEASON · GAMES SIMULATED</h4><div class="sched">${autos.map((a) => `<div class="sg"><span>${U.esc(a.label)}</span><b>vs ${U.esc(a.opp)} · ${a.res}</b><span>${a.line} · <b>${this.letter(a.grade)}</b> <em class="${a.d >= 0 ? 'up' : 'dn'}">${a.d >= 0 ? '▲' : '▼'} tape ${Math.abs(a.d).toFixed(1)}</em></span></div>`).join('')}</div></div>` : '';
-    UI.render(`<div class="page post"><div class="kicker">${U.esc(g.label)} · FINAL${M.ot ? ' / OT' : ''}</div>
-      <div class="final"><div class="mu-t" style="--tc:${CBC.c1}"><b>CBC</b><span>${M.score.us}</span></div><div class="mu-vs">${win ? 'WIN' : 'LOSS'}</div><div class="mu-t" style="--tc:${M.oppCol[0]}"><b>${M.oppAbbr}</b><span>${M.score.them}</span></div></div>
-      <div class="grid2"><div class="card"><h4>YOUR GAME</h4><p class="statline">${this.statLine(pos, M.stats) || 'No stats'}</p>
-        <div class="grade-big">${letter}<small>GAME GRADE ${grade}${played ? ' · ' + played + ' moments played' : ' · simulated'}</small></div></div>
-        <div class="card"><h4>RECRUITING IMPACT</h4>
-          <p>Tape score ${Math.round(oldTape)} → <b>${Math.round(C.tape)}</b><br>Stars: ${starTxt}<br>Position rank #${oldRank} → <b>#${this.rank(C)}</b><br>Skill points +${r.sp}${r.wk.sp ? ' (+' + r.wk.sp + ' practice)' : ''}</p>
-          <div class="news">${r.wk.lines.slice(0, 6).map((l) => `<div>${l}</div>`).join('')}</div></div></div>
-      ${autoCard}
-      <div class="row end"><button class="btn big" id="cont">CONTINUE</button></div></div>`);
+    const nxt = s.over ? null : s.schedule[s.gi];
+    RTGUI.post({ lvl: 'hs', kicker: g.label, us: { abbr: 'CBC', c1: CBC.c1, score: M.score.us }, them: { abbr: M.oppAbbr, c1: M.oppCol[0], score: M.score.them }, win, ot: M.ot, M,
+      line: this.statLine(pos, M.stats) || 'No stats', grade, gradeSub: played ? played + ' moments played' : 'simulated', obj, before, after: RTGUI.snap(C),
+      rows: [['Tape score', `${Math.round(C.tape)} ${RTGUI.delta(C.tape - oldTape, { dp: 1 })}`], ['Stars', starTxt], ['Position rank', `#${this.rank(C)} ${RTGUI.delta(oldRank - this.rank(C))}`], ['Record', `${s.w}-${s.l}`]],
+      note: s.over ? (s.champion ? 'CLASS 6 STATE CHAMPIONS' : 'Season over · ' + s.w + '-' + s.l) : '', lines: r.wk.lines, autos: autoCard,
+      next: nxt ? `${nxt.label} · ${nxt.home ? 'vs' : '@'} ${HS_OPPS[nxt.o].name} ${HS_OPPS[nxt.o].mascot}` : null });
     // press release + weekly coach meeting cutscene
     const P = C.player, opp = HS_OPPS[g.o];
     this.release(`CBC ${win ? 'tops' : 'falls to'} ${opp.name} ${Math.max(M.score.us, M.score.them)}-${Math.min(M.score.us, M.score.them)}${grade >= 85 ? '; ' + P.last + ' stars' : ''}`,
@@ -695,10 +681,10 @@ const CAREER = {
   },
   processWeek(grade) {
     const C = this.C, p = C.plan, L = C.life, lines = [];
-    const sp = Math.round(p.train * 0.38 + p.film * 0.12); C.player.sp += sp;
-    L.energy += -p.train * 1.4 - 10 + p.rest * 5 + 12; L.gpa += (p.study - 4) * 0.025; L.brand += p.recruit * 0.6;
-    C.week.filmBoost = Math.round(p.film * 0.8);
-    if (p.film === 0) { L.coachTrust -= 4; lines.push('<b>Film:</b> you skipped film all week and Coach noticed. Coach Trust −4'); } else if (p.film === 1) { L.coachTrust -= 1.5; lines.push('Coach wants to see you in the film room more. Coach Trust −1.5'); }
+    const f = RTGUI.FX.hs(C, p), sp = f.sp; C.player.sp += sp;   // v35: the same effects the weekly agenda previews
+    L.energy += f.energy; L.gpa += f.gpa; L.brand += f.brand;
+    C.week.filmBoost = f.film;
+    if (f.filmPen) { L.coachTrust -= f.filmPen; lines.push(f.filmMsg); RTGUI.trustLog(C, -f.filmPen, p.film ? 'Not enough film hours' : 'Skipped film all week'); }
     if (L.energy < 35) lines.push('You look worn down. Consider more rest hours.');
     if (L.gpa < 2.3) lines.push('<b>Eligibility warning:</b> core GPA below 2.3.');
     // recruiting
@@ -722,6 +708,7 @@ const CAREER = {
     lines.push(...this.checkOffers(C));
     this.clampLife();
     for (const l of lines) this.news(l);
+    RTGUI.track(C, C.season.schedule[C.season.gi] ? C.season.schedule[C.season.gi].label : '');
     return { lines, sp };
   },
   checkOffers(C, quiet) {

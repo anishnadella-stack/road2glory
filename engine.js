@@ -1069,7 +1069,7 @@ function aiDefense(S, p, dt) {
       const L = S.pass.land, dl = Math.hypot(L.x - p.x, L.y - p.y), tl = S.pass.t0 + S.pass.T - S.t;
       if (pdv > 1 && tl > 0.3) p.burst = Math.max(p.burst, 0.1 * (pdv - 1)); // closing speed on the ball
       const deepS = p.role === 'S' && S.pass.T > 1.4; // safeties read the QB and run to the deep ball
-      if (dl < p.maxSpd * Math.max(0.3, tl) * (0.9 + 0.15 * pdv + (deepS ? 0.2 : 0)) + 3 + (deepS ? 4 : 0) || (A.type === 'man' && A.tgt === S.pass.target.slot)) return arrive(p, { x: L.x + 0.9, y: L.y }, tl - 0.05); // undercut / get in front of the catch point
+      if (dl < p.maxSpd * Math.max(0.3, tl) * (0.9 + 0.15 * pdv + (deepS ? 0.2 : 0)) + 3 + (deepS ? 4 : 0) || (A.type === 'man' && A.tgt === S.pass.target.slot)) return arrive(p, { x: Math.min(L.x + 0.9, 109.4), y: U.clamp(L.y, -PHY.HALFW + 0.6, PHY.HALFW - 0.6) }, tl - 0.05); // v36: a ball landing out of bounds is played from inside the line; undercut / get in front of the catch point
     }
   }
   // QB scramble: defenders who see it come up to the QB

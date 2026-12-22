@@ -19,7 +19,7 @@ async def main():
         await pg.route('**/firebase*.js', route)
         await pg.goto(f'http://localhost:{PORT}/'); await pg.wait_for_selector('.title-screen.live', timeout=60000)
         pos = await pg.evaluate("""()=>{ SAVE.autosave=()=>{}; SAVE.write=async()=>true; if(typeof ATTRACT!=='undefined') ATTRACT.stop();
-          const o=PLAYERDB.all().find(x=>x.pos==='CB'&&x.lg==='college')||PLAYERDB.all().find(x=>x.pos==='CB'); PLAYERDB.start(o,{keep:true,arch:PLAYERDB.arch(o),slot:'2'}); UI.closeModal(); const C=CAREER.C; C.story.queue=[]; C.settings.style='full'; CAREER.playGame(); return C.player.pos+' '+o.n+' '+o.lg; }""")
+          const o=PLAYERDB.all().find(x=>x.pos==='CB'&&x.lg==='college')||PLAYERDB.all().find(x=>x.pos==='CB'); PLAYERDB.start(o,{keep:true,arch:PLAYERDB.arch(o)}); UI.closeModal(); const C=CAREER.C; C.story.queue=[]; C.settings.style='full'; CAREER.playGame(); return C.player.pos+' '+o.n+' '+o.lg; }""")
         await pg.wait_for_timeout(2500); await pg.screenshot(path='/tmp/e2e_start.jpg', type='jpeg', quality=60)
         print('state', await pg.evaluate("()=>[document.querySelector('#match')&&getComputedStyle(document.querySelector('#match')).display, !!MATCH.S, MATCH.M&&MATCH.M.level, document.querySelector('#modal:not(.hidden)')&&document.querySelector('#modal').innerText.slice(0,200)]"))
         # force: the next completed catch is "ruled complete" but the evidence says the foot was out (truth = incomplete)

@@ -31,7 +31,7 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(); pg = await (await b.new_context()).new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
         async def route(r): await r.fulfill(body=STUB if 'firebase-app-compat' in r.request.url else '', content_type='application/javascript')
-        await pg.route('**/js/vendor/*.js', route); await pg.goto(f'http://localhost:{RTG_PORT}/'); await pg.wait_for_timeout(800)
+        await pg.route('**/firebase*.js', route); await pg.goto(f'http://localhost:{RTG_PORT}/'); await pg.wait_for_timeout(800)
         r = await pg.evaluate(JS)
         for k, v in r.items(): print(k, json.dumps(v))
         print('errors', errs[:3]); await b.close()

@@ -56,6 +56,7 @@ TESTS = [
     ('career-ui',     'node', 'node/ui/career_ui.js', [], 'core', 300, [r' 0 failed'], []),
     # saves
     ('saves',         'node', 'node/saves/migrate.js', [], 'core', 60, [r' 0 failed'], []),
+    ('save-integrity','node', 'node/saves/integrity.js', [], 'core', 300, [r' 0 failed'], []),   # v36: identity, slots, ordering, backups, migration, modes, accounts
     # franchise / league
     ('schedule',      'node', 'node/franchise/sched_test.js', [], 'core', 60, [r'bad 0'], [r'bad [1-9]']),
     ('league-sim',    'node', 'node/franchise/simtest.js', [], 'core', 120, [r'pyd'], []),
@@ -74,6 +75,7 @@ TESTS = [
     ('career-flow',   'browser', 'browser/e2e34.py', ['{port}', 'run', '400'], 'browser', 900, [r'E2E34 PASS'], []),
     ('career-review', 'browser', 'browser/e2e33.py', ['{port}', 'run', '240'], 'browser', 900, [r'overturned'], [r'pageerror']),
     ('career-ui-browser', 'browser', 'browser/ui35.py', ['{port}'], 'browser', 900, [r'UI35 PASS'], [r'PAGEERR', r'DEAD ']),
+    ('saves-browser', 'browser', 'browser/saves36.py', ['{port}'], 'browser', 600, [r'SAVES36 PASS'], [r'FAIL ']),
     ('mp-challenge',  'browser', 'browser/mpchal33.py', ['{port}', 'run'], 'browser', 900, [r'"stateIdentical": true'], [r'PAGEERR']),
 ]
 

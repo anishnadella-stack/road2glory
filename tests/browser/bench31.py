@@ -62,7 +62,7 @@ async def main():
         R['1_mainMenu'] = await window_measure(pg, cdp, 6)
         # 2/3: career menus — start a real CBC player, render hub screens and time them
         t = await pg.evaluate("""async()=>{ SAVE.autosave=()=>{}; SAVE.write=async()=>true; if(typeof ATTRACT!=='undefined') ATTRACT.stop();
-          const o=PLAYERDB.all().find(x=>x.n==='Jaleel Walker'); const t0=performance.now(); PLAYERDB.start(o,{keep:true,arch:PLAYERDB.arch(o),slot:'2'}); UI.closeModal(); const tStart=performance.now()-t0;
+          const o=PLAYERDB.all().find(x=>x.n==='Jaleel Walker'); const t0=performance.now(); PLAYERDB.start(o,{keep:true,arch:PLAYERDB.arch(o)}); UI.closeModal(); const tStart=performance.now()-t0;
           const C=CAREER.C; C.story.queue=[]; const tabs=['home','stats','roster','schedule','player']; const tt={};
           for(const k of tabs){ const a=performance.now(); try{ CAREER.hub(k); }catch(e){ tt[k]='ERR '+e.message; continue; } await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); tt[k]=+(performance.now()-a).toFixed(1); }
           return {careerStart_ms:+tStart.toFixed(1), hubTabs_ms:tt}; }""")

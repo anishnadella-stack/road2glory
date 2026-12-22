@@ -56,7 +56,7 @@ const ACCOUNT = {
   },
   signIn(email, pw) { return this.auth.signInWithEmailAndPassword(email, pw).then((c) => c.user); },
   reset(email) { return this.auth.sendPasswordResetEmail(email); },
-  async signOut() { await SAVE.flush(); await this.auth.signOut(); this.user = null; },
+  async signOut() { await SAVE.closeAccount(); if (typeof FRSAVE !== 'undefined') await FRSAVE.closeAccount(); await this.auth.signOut(); this.user = null; },   // v36: write pending saves for THIS account, then forget every binding
 
   // ---------------- sign-in screen ----------------
   screen(done, msg) {
@@ -110,7 +110,7 @@ const ACCOUNT = {
         <div class="slots">${legacy.map((s) => `<div class="slot"><div class="slot-n">${s.slot === 'auto' ? 'AUTOSAVE' : 'SLOT ' + s.slot}</div><div class="slot-i"><b>${U.esc(s.data._meta ? s.data._meta.name : s.data.player.first + ' ' + s.data.player.last)}</b> · ${s.data.player.pos} · ${U.esc(s.data.phase || '')}<br>${s.data._savedAt ? new Date(s.data._savedAt).toLocaleString() : ''}${mine.find((m) => m.slot === s.slot && m.data) ? '<br><b class="dn">Your account already has a save in this slot — it will be kept; this copy goes to the first empty slot.</b>' : ''}</div></div>`).join('')}</div>
         <div class="choices"><button class="btn gold" data-m="all">COPY ALL INTO MY ACCOUNT</button><button class="btn ghost" data-m="skip">Not now (you can do it later from Load / Manage Saves)</button></div></div>`, async (m) => {
         UI.closeModal();
-        if (m === 'all') { const n = await SAVE.importLegacy(legacy); UI.toast(n + ' save' + (n === 1 ? '' : 's') + ' copied to your account'); }
+        if (m === 'all') { const r = await SAVE.importLegacy(legacy); UI.toast(r.n + ' save' + (r.n === 1 ? '' : 's') + ' copied into empty slots' + (r.left.length ? ' · ' + r.left.length + ' not copied (no empty slot) — copy them later from Saves' : '')); }
         try { await this.profile().set({ importOffered: true }, { merge: true }); } catch (e) { localStorage.setItem(key, '1'); }
         res();
       });

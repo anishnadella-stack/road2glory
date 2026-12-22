@@ -13,7 +13,7 @@ async def main():
         b = await p.chromium.launch(); ctx = await b.new_context(viewport={'width':1600,'height':900}); await ctx.add_init_script(HOOK)
         pg = await ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
         async def route(r): await r.fulfill(body=STUB if 'firebase-app-compat' in r.request.url else '', content_type='application/javascript')
-        await pg.route('**/js/vendor/*.js', route)
+        await pg.route('**/firebase*.js', route)
         await pg.goto(f'http://localhost:{RTG_PORT}/'); await pg.wait_for_timeout(1500)
         if await pg.is_visible('[data-m="skip"]'): await pg.click('[data-m="skip"]')
         await pg.evaluate("()=>{ SAVE.autosave=()=>{}; SAVE.write=async()=>true; }")

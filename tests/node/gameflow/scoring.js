@@ -16,7 +16,7 @@ const realAdvance = MATCH.advance; MATCH.advance = function () {};   // one play
 MATCH.saveMid = () => {};
 
 function career(name) {
-  const o = PLAYERDB.all().find((x) => x.n === name); PLAYERDB.start(o, { keep: true, arch: PLAYERDB.arch(o), slot: '2' });
+  const o = PLAYERDB.all().find((x) => x.n === name); PLAYERDB.start(o, { keep: true, arch: PLAYERDB.arch(o) });
   const C = CAREER.C; C.story.queue = []; return C;
 }
 function freshMatch(C) {

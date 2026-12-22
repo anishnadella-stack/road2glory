@@ -12,7 +12,7 @@ async def mk(ctx, errs, tag):
     async def route(r):
         if 'firebase-app-compat' in r.request.url: await r.fulfill(body=STUB, content_type='application/javascript')
         else: await r.fulfill(body='', content_type='application/javascript')
-    await pg.route('**/js/vendor/*.js', route)
+    await pg.route('**/firebase*.js', route)
     await pg.add_init_script(RTC)
     return pg
 async def signup(pg, email):

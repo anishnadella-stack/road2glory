@@ -4,7 +4,7 @@ const { MATCH, PLAYERDB, CAREER, GAMEFLOW } = ctx;
 let pass = 0, fail = 0; const T = (ok, name) => { console.log((ok ? 'PASS ' : 'FAIL ') + name); ok ? pass++ : fail++; };
 const N = +process.argv[2] || 150;
 function career(name) {
-  const o = PLAYERDB.all().find((x) => x.n === name); PLAYERDB.start(o, { keep: true, arch: PLAYERDB.arch(o), slot: '2' });
+  const o = PLAYERDB.all().find((x) => x.n === name); PLAYERDB.start(o, { keep: true, arch: PLAYERDB.arch(o) });
   const C = CAREER.C; C.story.queue = []; return C;
 }
 const players = { hs: 'Jaleel Walker', college: 'Arch Manning', nfl: 'Patrick Mahomes' };

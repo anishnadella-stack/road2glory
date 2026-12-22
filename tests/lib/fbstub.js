@@ -8,11 +8,14 @@
     async signInWithEmailAndPassword(e,p){ const r=store.users[e]; if(!r||r.p!==p) throw err('auth/invalid-credential'); setCur(r.u); return {user:r.u}; },
     async signOut(){ setCur(null); }, async sendPasswordResetEmail(){ } };
   const docRef=(path)=>({ path, collection:(n)=>colRef(path+'/'+n),
-    async get(){ if(!cur || !path.startsWith('users/'+cur.uid)) throw err('permission-denied'); const d=store.docs[path]; return {exists:!!d, data:()=>d}; },
-    async set(v,o){ if(!cur || !path.startsWith('users/'+cur.uid)) throw err('permission-denied'); store.docs[path]=o&&o.merge?Object.assign({},store.docs[path]||{},v):v; persist(); },
-    async delete(){ delete store.docs[path]; persist(); } });
+    async get(){ await guard(); if(!cur || !path.startsWith('users/'+cur.uid)) throw err('permission-denied'); const d=store.docs[path]; return {exists:!!d, data:()=>d}; },
+    async set(v,o){ await guard(); if(F().failSet && new RegExp(F().failSet).test(path)) throw err('unavailable'); if(!cur || !path.startsWith('users/'+cur.uid)) throw err('permission-denied'); store.docs[path]=o&&o.merge?Object.assign({},store.docs[path]||{},v):v; persist(); },
+    async delete(){ await guard(); delete store.docs[path]; persist(); } });
   const colRef=(path)=>({ doc:(id)=>docRef(path+'/'+id), async get(){ if(!cur || !path.startsWith('users/'+cur.uid)) throw err('permission-denied'); const out=Object.entries(store.docs).filter(([k])=>k.startsWith(path+'/')&&k.split('/').length===path.split('/').length+1).map(([k,v])=>({id:k.split('/').pop(),data:()=>v})); return {forEach:(f)=>out.forEach(f)}; } });
-  const fs={ collection:(n)=>colRef(n) };
+  // v36: transactions (read-check-write applied together) + fault injection for the save tests: window.__fsFault = { offline, failSet, delay }
+  const F=()=>window.__fsFault||{}; const wait=()=>F().delay?new Promise(r=>setTimeout(r,F().delay)):Promise.resolve();
+  const guard=async()=>{ await wait(); if(F().offline) throw err('unavailable'); };
+  const fs={ collection:(n)=>colRef(n), async runTransaction(fn){ await guard(); const w=[]; const tx={ get:(r)=>r.get(), set:(r,v)=>{w.push(['set',r,v]);}, delete:(r)=>{w.push(['del',r]);} }; const out=await fn(tx); await guard(); for(const [k,r,v] of w){ if(k==='set') store.docs[r.path]=v; else delete store.docs[r.path]; } persist(); return out; } };
   const firebase={ initializeApp(){}, auth:()=>auth, firestore:()=>fs };
   firebase.auth.Auth={Persistence:{LOCAL:'local'}}; firebase.firestore.FieldValue={serverTimestamp:()=>'ts'};
   window.firebase=firebase; window.__stub=store;

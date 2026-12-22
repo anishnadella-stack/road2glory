@@ -250,6 +250,6 @@ const FR = {
     U_.hist = Object.assign({ seasons: [], drafts: [], awards: [], coach: [], records: {}, retired: [] }, U_.hist || {}); U_.user = U_.user || {}; U_.media = U_.media || { rep: 50 };
     return U_;
   },
-  async pack() { const json = JSON.stringify(this.U, (k, v) => this.slim(k, v)); if (typeof CompressionStream === 'undefined') return json; const cs = new Blob([json]).stream().pipeThrough(new CompressionStream('gzip')); const buf = new Uint8Array(await new Response(cs).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000)); return 'gz:' + btoa(s); },
+  async pack(U_) { const json = JSON.stringify(U_ || this.U, (k, v) => this.slim(k, v)); if (typeof CompressionStream === 'undefined') return json; const cs = new Blob([json]).stream().pipeThrough(new CompressionStream('gzip')); const buf = new Uint8Array(await new Response(cs).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000)); return 'gz:' + btoa(s); },
   async unpack(str) { if (!str.startsWith('gz:')) return this.hydrate(JSON.parse(str)); const bin = atob(str.slice(3)), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i); const ds = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip')); return this.hydrate(JSON.parse(await new Response(ds).text())); },
 };

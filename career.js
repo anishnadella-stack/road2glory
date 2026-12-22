@@ -67,7 +67,7 @@ const CAREER = {
     const SHOW = [0, 4, 6, 13, 14]; // showcase: the 5 games you play; the rest are simulated with ranking-driven stat lines
     const sched = SCHED_FULL.map((g, i) => Object.assign({}, g, { res: null, play: o.season === 'showcase' ? SHOW.includes(i) : true }));
     const C = {
-      slot: o.slot || '1', phase: 'hs-season', created: new Date().toISOString(),
+      slot: o.slot || null, phase: 'hs-season', created: new Date().toISOString(),
       player: { first: o.first, last: o.last, num: o.num, pos: o.pos, arch: o.arch, startStars: o.stars, stars: o.stars, height: o.height, weight: o.weight,
         hometown: o.hometown || 'St. Louis, MO', ratings: R, abilities: o.stars >= 4 ? [arch.ab.name] : [], sp: 4 },
       settings: { difficulty: o.difficulty || 'Varsity', style: o.style || 'moments', season: o.season || 'full' },
@@ -92,12 +92,12 @@ const CAREER = {
 
   // ---------------- screens ----------------
   async title() {
-    IN.active = false;
-    const saves = await SAVE.list(); const latest = saves.filter((s) => s.data && s.data.kind !== 'franchise').sort((a, b) => (b.data._savedAt || '').localeCompare(a.data._savedAt || ''))[0];
+    IN.active = false; SAVE.active = null; if (typeof FRSAVE !== 'undefined') FRSAVE.active = null;
+    const saves = await SAVE.list(); const latest = saves.filter((s) => s.occ && s.kind === 'career' && s.meta && !s.corrupt).sort((a, b) => (b.savedAt || '').localeCompare(a.savedAt || ''))[0];
     UI.render(`<div class="title-screen live">
       <div class="t-logo"><div class="t-kicker">HS · COLLEGE · NFL</div><h1>ROAD TO<br>GLORY</h1></div>
       <div class="t-menu">
-        ${latest ? `<button class="t-btn hot" id="tContinue"><i>▶</i><span>CONTINUE<small>${U.esc(latest.data._meta.name)} · ${latest.data._meta.pos}</small></span></button>` : ''}
+        ${latest ? `<button class="t-btn hot" id="tContinue"><i>▶</i><span>CONTINUE<small>${U.esc(latest.meta.name)} · ${U.esc(latest.meta.pos || '')} · slot ${U.esc(latest.slot)}</small></span></button>` : ''}
         <button class="t-btn" id="tNew"><i>＋</i><span>NEW CAREER<small>Create a player · HS, college or NFL start</small></span></button>
         <button class="t-btn" id="tReal"><i>★</i><span>PLAY AS A REAL PLAYER<small>Search the database and reprise his role</small></span></button>
         <button class="t-btn" id="tFR"><i>🏆</i><span>FRANCHISE<small>Dynasty · NFL · Connected Universe</small></span></button>
@@ -110,43 +110,57 @@ const CAREER = {
     if (typeof ATTRACT !== 'undefined') ATTRACT.start();
     document.getElementById('tOut').onclick = async (e) => { e.preventDefault(); await ACCOUNT.signOut(); ACCOUNT.screen(async () => { await ACCOUNT.offerImport(); this.title(); }); };
     const $ = (id) => document.getElementById(id);
-    if (latest) $('tContinue').onclick = () => this.load(latest.data);
-    $('tNew').onclick = () => this.create();
+    if (latest) $('tContinue').onclick = () => this.loadSlot(latest.slot);
+    $('tNew').onclick = () => this.newGate((slot) => this.create(slot));
     $('tReal').onclick = () => PLAYERDB.screen();
-    $('tLoad').onclick = () => this.loadScreen();
+    $('tLoad').onclick = () => SAVEUI.manager();
     $('tMP').onclick = () => MP.menu();
     $('tFR').onclick = () => FRUI.entry();
     if (typeof MP !== 'undefined' && !MP._auto && new URLSearchParams(location.search).get('mp')) { MP._auto = true; MP.autoJoin(); }
     $('tCtrl').onclick = () => UI.controlsModal();
   },
-  async loadScreen() {
-    const saves = await SAVE.list(), legacy = (await SAVE.listLegacy()).filter((s) => s.data && s.data.player);
-    UI.render(`<div class="page"><div class="page-head"><h2>SAVES</h2><button class="btn ghost" id="back">Back</button></div>
-      <div class="slots">${saves.map((s) => `<div class="slot"><div class="slot-n">${s.slot === 'auto' ? 'AUTOSAVE' : 'SLOT ' + s.slot}</div>
-        ${s.data && s.data.kind === 'franchise' ? `<div class="slot-i dim">Holds an older Franchise save (${U.esc(s.data._meta ? s.data._meta.name : '')}). Open it from FRANCHISE → Load.</div>` : s.data ? `<div class="slot-i"><b>${U.esc(s.data._meta.name)}</b> · ${s.data._meta.pos} · ${U.stars(s.data._meta.stars)}<br>${s.data._meta.phase} · ${s.data._meta.record} · ${new Date(s.data._savedAt).toLocaleString()}</div>
-        <div class="row"><button class="btn" data-load="${s.slot}">Load</button><button class="btn ghost" data-del="${s.slot}">Delete</button></div>` : '<div class="slot-i dim">Empty</div>'}</div>`).join('')}</div>
-      <div class="row"><button class="btn" id="imp">Import save file (.json)</button></div>
-      <p class="hint">Saves are stored in your account (<b>${U.esc((ACCOUNT.user && ACCOUNT.user.email) || '')}</b>) and follow you to any computer.</p>
-      ${legacy.length ? `<h3 style="margin-top:22px">SAVES ON THIS COMPUTER (NOT IN YOUR ACCOUNT)</h3><p class="dim">From before accounts existed. They stay on this computer untouched; copying puts a copy in your account.</p>
-      <div class="slots">${legacy.map((s) => `<div class="slot"><div class="slot-n">DEVICE · ${s.slot === 'auto' ? 'AUTOSAVE' : 'SLOT ' + s.slot}</div><div class="slot-i"><b>${U.esc(s.data._meta ? s.data._meta.name : s.data.player.first + ' ' + s.data.player.last)}</b> · ${s.data.player.pos}<br>${U.esc(s.data.phase || '')} · ${s.data._savedAt ? new Date(s.data._savedAt).toLocaleString() : ''}</div><div class="row"><button class="btn" data-copy="${s.slot}">Copy to my account</button></div></div>`).join('')}</div>` : ''}</div>`);
-    document.getElementById('back').onclick = () => this.title();
-    document.getElementById('imp').onclick = async () => { try { const d = await SAVE.importFile(); this.load(d); UI.toast('Save imported'); } catch (e) { UI.toast('Could not import that file'); } };
-    UI.app().onclick = async (e) => {
-      const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.load) { const d = await SAVE.read(b.dataset.load); if (d) this.load(d); }
-      if (b.dataset.copy) { const s = legacy.find((x) => x.slot === b.dataset.copy); const n = s ? await SAVE.importLegacy([s]) : 0; UI.toast(n ? 'Copied into your account' : 'No empty slot — delete an account save first'); this.loadScreen(); }
-      if (b.dataset.del) { UI.modal(`<div class="story"><div class="kicker">DELETE SAVE</div><h2>DELETE THIS CAREER FROM YOUR ACCOUNT?</h2><p>This can't be undone. Export a backup first if you might want it later.</p><div class="choices"><button class="btn" data-m="yes">Delete</button><button class="btn ghost" data-m="no">Cancel</button></div></div>`, async (m) => { UI.closeModal(); if (m === 'yes') { await SAVE.remove(b.dataset.del); } this.loadScreen(); }); }
-    };
+  loadScreen() { return SAVEUI.manager(); },
+  // before any new career: a slot verified empty in the account and this browser, or the player decides
+  async newGate(go, why) {
+    const a = await SAVE.allocate();
+    if (a.error) return UI.modal(`<div class="rconfirm"><h3>CAN'T CHECK YOUR SAVE SLOTS</h3><p>Your account can't be reached, so the game can't confirm which slots are empty. New careers are paused until the connection is back — nothing has been changed.</p><div class="row"><button class="btn" data-m="close">OK</button></div></div>`);
+    if (a.full) return SAVEUI.full('career', { onFreed: () => this.newGate(go, why), onCancel: () => this.title(), why: why || 'before starting another career' });
+    return go(a.slot);
   },
-  load(d) {
-    if (d && d.kind === 'franchise') return this.loadFranchise(d.slot);
-    UI.app().onclick = null; d = SAVE.migrate(d); this._storyBusy = false; this._storyWait = [];
-    this.C = d; if (!this.C.slot) this.C.slot = '1';
+  // open the save in a slot: newest valid copy, its own identity, bound to that slot
+  async loadSlot(slot) {
+    UI.render('<div class="page"><div class="loading-big">LOADING…</div></div>');
+    const d = await SAVE.read(slot);
+    if (!d) { UI.toast('That slot is empty now'); return SAVEUI.manager(); }
+    if (d._corrupt) return SAVEUI.recover(slot, d);
+    if (d.kind === 'franchise') return this.loadFranchise(slot);
+    this.load(d, slot);
+  },
+  load(d, slot) {
+    if (d && d.kind === 'franchise') return this.loadFranchise(slot || d.slot);
+    slot = slot || d.slot; if (!slot || !d.saveId) { UI.toast('Could not confirm which save this is — open it from Saves'); return SAVEUI.manager(); }
+    UI.app().onclick = null; d = SAVE.migrate(d, slot); this._storyBusy = false; this._storyWait = [];
+    const sync = d._needsSync; delete d._needsSync; delete d._offline;
+    this.C = SAVE.bind(d, slot);
+    if (sync) SAVE.autosave(d);   // this browser was ahead of the account: push it on the next autosave
     this.route();
+  },
+  // import a .json file: same career already in the account → open it or import as a separate career; otherwise an empty slot
+  async importFlow() {
+    let d; try { d = await SAVE.importFile(); } catch (e) { return UI.toast('Could not import that file'); }
+    d = SAVE.migrate(d); const bad = SAVE.validate(d); if (bad) return UI.toast('That file isn\'t a usable save (' + bad + ')');
+    const L = await SAVE.list(), same = d.saveId && L.find((e) => e.occ && e.id === d.saveId);
+    const place = (keep) => this.newGate(async (slot) => { const C = SAVE.migrate(JSON.parse(JSON.stringify(d))); const r = await SAVE.createIn(C, slot, { keepId: keep, fork: !keep }); if (!r.ok) { UI.toast('Could not import — nothing was changed'); return SAVEUI.manager(); } UI.toast('Imported into slot ' + slot); this.load(C, slot); }, 'to import this save');
+    if (!same) return place(true);
+    UI.modal(`<div class="rconfirm"><h3>THIS CAREER IS ALREADY IN SLOT ${U.esc(same.slot)}</h3><p>${U.esc(SAVEUI.label(same))} · last saved ${U.esc(SAVEUI.when(same.savedAt))}. The file was saved ${U.esc(SAVEUI.when(d._savedAt))}.</p><p class="dim">Importing never replaces it: you can open the one in your account, or add the file as a separate career in an empty slot.</p>
+      <div class="row"><button class="btn" data-m="open">Open slot ${U.esc(same.slot)}</button><button class="btn ghost" data-m="copy">Import as a separate career</button><button class="btn ghost" data-m="close">Cancel</button></div></div>`, (m) => { UI.closeModal(); if (m === 'open') this.loadSlot(same.slot); if (m === 'copy') place(false); });
   },
   async loadFranchise(slot) {
     UI.render('<div class="page"><div class="loading-big">LOADING FRANCHISE…</div></div>');
-    try { const U_ = await FRSAVE.read(slot); if (!U_) { UI.toast('Could not load that franchise'); return this.title(); } FR.U = U_; FRSAVE.slot = slot; FRUI.tab = 'home'; FRUI.hub('home'); }
+    try { const U_ = await FRSAVE.read(slot); if (!U_) { UI.toast('That franchise slot is empty now'); return FRUI.loadScreen(); }
+      if (U_._corrupt) { UI.toast('That franchise can\'t be opened — its data is damaged and was left untouched. Import an exported backup or delete it from Load Franchise.'); return FRUI.loadScreen(); }
+      if (U_._recovered) UI.toast('The latest franchise data was damaged — opened the previous version (nothing was overwritten)');
+      FR.U = U_; FRSAVE.bind(U_, slot); FRUI.tab = 'home'; FRUI.hub('home'); }
     catch (e) { console.warn(e); UI.toast('Could not load that franchise'); this.title(); }
   },
   route() {
@@ -159,8 +173,8 @@ const CAREER = {
     this.hub();
   },
 
-  create() {
-    const st = { stars: 3, pos: null, arch: null, step: 0 };
+  create(slot) {
+    const st = { stars: 3, pos: null, arch: null, step: 0, slot };
     const step = () => {
       UI.app().onclick = null;
       if (st.step === 0) {
@@ -199,7 +213,7 @@ const CAREER = {
             <label>Difficulty<select id="fDiff">${Object.keys(DIFFICULTY).map((d) => `<option ${d === 'Varsity' ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
             <label>Game style<select id="fStyle"><option value="moments">Key Moments (play ~8–12 snaps/game)</option><option value="full">Every Snap (play all of your unit's snaps)</option></select></label>
             <label>Senior season<select id="fSeason"><option value="full">Full season (10 games + Class 6 playoffs)</option><option value="showcase">Showcase (5 games, like CFB 26)</option></select></label>
-            <label>Save slot<select id="fSlot"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+            <label>Save slot<input value="Slot ${U.esc(st.slot || '?')} (empty)" disabled></label>
           </div>
           <div class="summary">${U.stars(st.stars)} ${STAR_BUILDS.find((b) => b.stars === st.stars).name} · ${P.name} · ${ARCHETYPES[st.pos].find((a) => a.id === st.arch).name}</div>
           <div class="row end"><button class="btn big" id="go">START SENIOR YEAR</button></div></div>`);
@@ -214,15 +228,19 @@ const CAREER = {
         ['fStart', 'fSchool', 'fWalk'].forEach((id) => { document.getElementById(id).onchange = sync; }); sync();
         document.getElementById('go').onclick = async () => {
           const v = (id) => document.getElementById(id).value.trim();
-          const taken = (await SAVE.list()).find((s) => s.slot === v('fSlot') && s.data);
-          if (taken && taken.data.kind === 'franchise') return UI.toast('Slot ' + v('fSlot') + ' holds a Franchise save — pick another slot');
-          this.C = this.newCareer({ stars: st.stars, pos: st.pos, arch: st.arch, first: v('fFirst') || 'Player', last: v('fLast') || 'One', num: U.clamp(+v('fNum') || 0, 0, 99),
-            height: v('fHt'), weight: U.clamp(+v('fWt') || P.wt, 150, 300), hometown: v('fHome'), difficulty: v('fDiff'), style: v('fStyle'), season: v('fSeason'), slot: v('fSlot') });
-          if (this.C.player.pos === 'OL' && document.getElementById('fOL')) this.C.player.olSlot = v('fOL');
+          const a = await SAVE.allocate();   // check again: another device may have used the slot meanwhile
+          if (a.error) return UI.toast('Your account can\'t be reached — nothing was created. Try again.');
+          if (a.full) return SAVEUI.full('career', { onFreed: () => this.newGate((s2) => this.create(s2)), onCancel: () => this.title() });
+          const go = document.getElementById('go'); go.disabled = true;
+          const C = this.newCareer({ stars: st.stars, pos: st.pos, arch: st.arch, first: v('fFirst') || 'Player', last: v('fLast') || 'One', num: U.clamp(+v('fNum') || 0, 0, 99),
+            height: v('fHt'), weight: U.clamp(+v('fWt') || P.wt, 150, 300), hometown: v('fHome'), difficulty: v('fDiff'), style: v('fStyle'), season: v('fSeason'), slot: a.slot });
+          if (C.player.pos === 'OL' && document.getElementById('fOL')) C.player.olSlot = v('fOL');
+          const r = await SAVE.createIn(C, a.slot);
+          if (!r.ok) { go.disabled = false; return UI.toast(r.why === 'occupied' ? 'Slot ' + a.slot + ' was just taken — press start again' : 'Your account can\'t be reached — nothing was created. Try again.'); }
+          this.C = C;
           const start = v('fStart');
           if (start === 'college') return this.startCollege(this.C, v('fSchool'), v('fWalk') === '1');
           if (start === 'nfl') return this.startNFL(this.C, v('fSchool'));
-          await SAVE.write(this.C.slot, this.C);
           this.offerTutorial();
         };
       }
@@ -355,9 +373,10 @@ const CAREER = {
     if (d.act === 'sim') return this.simGame();
     if (d.act === 'hsNext') return HSDEPTH.nextSeason(C);
     if (d.act === 'signing') { const n = SCHOOLS.filter((x) => C.recruit.schools[x.abbr].offered).length; if (n >= 2 && !C.recruit.top3Done) return this.topThree(); C.phase = 'signing'; SAVE.autosave(C); return this.signingDay(); }
-    if (d.save) { SAVE.write(d.save, C).then(() => { if (d.save !== 'auto') C.slot = d.save; UI.toast('Saved to slot ' + d.save + ' in your account'); }); return; }
+    if (d.act === 'savenow') return SAVE.save(C).then((r) => { UI.toast(r && r.ok ? (r.cloud ? 'Saved to slot ' + C.slot + ' in your account' : 'Saved in this browser — cloud sync pending') : 'Not saved — see the save status'); this.hub('save'); });
     if (d.act === 'export') return SAVE.exportFile(C);
-    if (d.act === 'import') return SAVE.importFile().then((dd) => { this.load(dd); UI.toast('Imported'); }).catch(() => UI.toast('Import failed'));
+    if (d.act === 'import') return SAVE.flush().then(() => this.importFlow());
+    if (d.act === 'saves') return SAVE.flush().then(() => SAVEUI.manager({ back: () => this.hub('save') }));
     if (d.act === 'title') return SAVE.flush().then(() => this.title());
     if (d.act === 'controls') return UI.controlsModal();
     if (d.act === 'stage2') return COLLEGE.begin(C);
@@ -429,8 +448,9 @@ const CAREER = {
     const C = this.C;
     const pb = (k, v, n) => `<button class="btn sm ${PREFS.d[k] === v ? '' : 'ghost'}" data-pref="${k}:${v}">${n}</button>`;
     const opt = (k, v, n) => `<button class="btn sm ${C.settings[k] === v ? '' : 'ghost'}" data-set="${k}:${v}">${n}</button>`;
-    return `<div class="grid2"><div class="card"><h4>SAVE GAME</h4><p class="dim">Auto-saves to your account (<b>${U.esc((ACCOUNT.user && ACCOUNT.user.email) || '')}</b>) as you play — at most every 10 seconds, and immediately when you leave.</p>
-      <div class="row"><button class="btn" data-save="1">Save slot 1</button><button class="btn" data-save="2">Save slot 2</button><button class="btn" data-save="3">Save slot 3</button><button class="btn" data-save="4">Save slot 4</button><button class="btn" data-save="5">Save slot 5</button></div>
+    return `<div class="grid2"><div class="card"><h4>SAVE GAME</h4><p class="dim">This career lives in <b>slot ${U.esc(C.slot)}</b> and autosaves only there — at most every 10 seconds, and right away when you leave. Account: <b>${U.esc((ACCOUNT.user && ACCOUNT.user.email) || '')}</b>.</p>
+      <p>Status: <b>${U.esc(SAVE.st ? ({ saving: 'Saving…', saved: 'Saved', local: 'Saved in this browser · cloud sync pending', failed: 'Last save failed', blocked: 'Saving blocked', idle: 'Saved' }[SAVE.st.state] || '') + (SAVE.st.msg ? ' — ' + SAVE.st.msg : '') : 'Not saved yet this session')}</b></p>
+      <div class="row"><button class="btn" data-act="savenow">Save now</button><button class="btn ghost" data-act="saves">Manage saves</button></div>
       <div class="row"><button class="btn ghost" data-act="export">Export save file</button><button class="btn ghost" data-act="import">Import save file</button></div>
       <div class="row"><button class="btn ghost" data-act="title">Save &amp; quit to title</button></div></div>
       <div class="card"><h4>SETTINGS</h4><p>Difficulty</p><div class="row">${Object.keys(DIFFICULTY).map((d) => opt('difficulty', d, d)).join('')}</div>

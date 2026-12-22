@@ -152,8 +152,8 @@ const MATCH = {
     let choice = M.tryChoice; M.tryChoice = null;
     if (!choice) {
       if (!opt.kick) choice = 'two';
-      else if (t === 'us' && !M.simGame && !headless) { this.askTry(opt); return 'wait'; }
-      else choice = GAMEFLOW.cpuTry(F, { diff: M.score[t] - M.score[o], q: M.q, clock: M.clock, kickPct: t === 'us' && this.isK() ? 0.8 + 0.18 * U.nr(this.C.player.ratings.KAC) : 0.94 });
+      else choice = this.coachTry(t, o);   // v36: in career you're a player — the head coach makes the call, from the game situation
+      if (t === 'us' && !M.simGame && !headless) this.flash(choice === 'two' ? 'COACH: GOING FOR TWO' : 'COACH: KICKING THE EXTRA POINT');
     }
     if (choice === 'kick') {
       if (t === 'us' && this.isK() && M.role === 'starter' && !M.simGame && !headless) { this.launchKick('pat'); return 'wait'; }
@@ -187,15 +187,16 @@ const MATCH = {
     this.scoreEv(p.def ? o : t, kind === 'two' ? (p.off ? 'two_good' : p.def ? 'def_two' : 'two_fail') : (p.off ? 'xp_good' : 'xp_miss'), p.off || p.def);
     M.patPending = null; M.two = null; M.kickoffPending = true; M.kicking = t; GAMEFLOW.go(F, 'kickoff', 'try over');
   },
-  askTry(opt) {
-    const M = this.M, rec = GAMEFLOW.cpuTry(M.flow, { diff: M.score.us - M.score.them, q: M.q, clock: M.clock });
-    const done = (k) => { document.removeEventListener('keydown', key); box.remove(); M.tryChoice = k; this.advance(); };
-    const key = (e) => { if (e.key === '1') done('kick'); else if (e.key === '2') done('two'); };
-    const box = document.createElement('div'); box.id = 'tryBox'; box.className = 'chal try';
-    box.innerHTML = `<b>THE TRY</b><span>${U.esc(M.usAbbr)} ${M.score.us} – ${M.score.them} ${U.esc(M.oppAbbr)} · coach: ${rec === 'two' ? 'go for two' : 'kick it'}</span><div><button data-k="kick">1 · KICK</button><button data-k="two">2 · GO FOR 2</button></div>`;
-    box.addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) done(b.dataset.k); });
-    document.addEventListener('keydown', key); (document.getElementById('match') || document.body).appendChild(box);
+  // the head coach's try decision (both teams): the shared chart (score margin, quarter, clock, OT rules) read through
+  // this game — the kicker's accuracy and the weather, and a coach who is more aggressive when he's the underdog or late
+  coachTry(t, o) {
+    const M = this.M, W = M.weather || {}, wx = W.type === 'snow' ? 0.06 : W.type === 'rain' ? 0.03 : 0, wind = Math.min(0.06, Math.max(0, ((W.wind || 0) - 12) * 0.004));
+    const kickPct = (t === 'us' && this.isK() ? 0.8 + 0.18 * U.nr(this.C.player.ratings.KAC) : M.level === 'hs' ? 0.86 : M.level === 'college' ? 0.95 : 0.955) - wx - wind;
+    const myR = t === 'us' ? (M.ourR || 0) : (M.oppR || 0), theirR = t === 'us' ? (M.oppR || 0) : (M.ourR || 0);
+    const aggressive = (myR && theirR && theirR - myR >= 6) || (M.q >= 4 && M.clock <= 120);
+    return GAMEFLOW.cpuTry(M.flow, { diff: M.score[t] - M.score[o], q: M.q, clock: M.clock, kickPct, aggressive });
   },
+
   // ---------- game-long stamina: what you burn sprinting stays burned; only sideline time and breaks give some back ----------
   stam() { const M = this.M; if (M.stam == null) M.stam = this.userBlock().stamina; return M.stam; },
   restStamina(onField) { const M = this.M; this.stam(); M.stam = U.clamp(M.stam + (onField ? -0.006 : 0.008), 0.05, 1); },

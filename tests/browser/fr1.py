@@ -11,7 +11,7 @@ async def main():
         pg.on('pageerror', lambda e: errs.append(str(e)))
         pg.on('console', lambda m: errs.append('CONSOLE '+m.text) if m.type=='error' else None)
         async def route(r): await r.fulfill(body=STUB if 'firebase-app-compat' in r.request.url else '', content_type='application/javascript')
-        await pg.route('**/js/vendor/*.js', route)
+        await pg.route('**/firebase*.js', route)
         await pg.goto(f'http://localhost:{RTG_PORT}/'); await pg.wait_for_timeout(800)
         await pg.click('#aSwap'); await pg.fill('#aEmail','f@e.com'); await pg.fill('#aPw','secret123'); await pg.fill('#aPw2','secret123'); await pg.click('#aGo'); await pg.wait_for_timeout(1000)
         if await pg.is_visible('[data-m="skip"]'): await pg.click('[data-m="skip"]'); await pg.wait_for_timeout(400)

@@ -21,7 +21,7 @@ async def main():
             await pg.goto(f'http://localhost:{PORT}/'); await pg.wait_for_selector('.title-screen.live', timeout=60000)
             for lv in ['hs', 'college', 'nfl']:
                 await pg.evaluate("""(n)=>{ SAVE.autosave=()=>{}; SAVE.write=async()=>true; if(typeof ATTRACT!=='undefined') ATTRACT.stop();
-                  const o=PLAYERDB.all().find(x=>x.n===n); PLAYERDB.start(o,{keep:true,arch:PLAYERDB.arch(o),slot:'2'}); UI.closeModal(); const C=CAREER.C; C.story.queue=[]; C.season.styleSet=true;
+                  const o=PLAYERDB.all().find(x=>x.n===n); PLAYERDB.start(o,{keep:true,arch:PLAYERDB.arch(o)}); UI.closeModal(); const C=CAREER.C; C.story.queue=[]; C.season.styleSet=true;
                   if(C.level==='nfl'&&C.phase!=='nfl-season'){ NFL.newSeason(C); C.phase='nfl-season'; C.season.styleSet=true; } CAREER.hub('home'); UI.closeModal(); }""", WHO[lv])
                 sections = await pg.evaluate("()=>[...document.querySelectorAll('.rnav button')].map(b=>b.dataset.tab)")
                 seen = set()

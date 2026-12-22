@@ -9,7 +9,7 @@ SAVE.autosave = () => {}; SAVE.write = async () => true;
 const els = {}; const realGet = ctx.document.getElementById;
 ctx.document.getElementById = (id) => id === 'cont' ? (els.cont = els.cont || { onclick: null }) : realGet(id);
 const bad = (h) => { const t = h.replace(/<[^>]+>/g, ' '); const m = t.match(/\bundefined\b|\bNaN\b|\[object Object\]/); return m ? m[0] + ' near "' + t.slice(Math.max(0, m.index - 60), m.index + 20).replace(/\s+/g, ' ') + '"' : null; };
-function career(name) { const o = PLAYERDB.all().find((x) => x.n === name); PLAYERDB.start(o, { keep: true, arch: PLAYERDB.arch(o), slot: '2' }); const C = CAREER.C; C.story.queue = []; C.season.styleSet = true; return C; }
+function career(name) { const o = PLAYERDB.all().find((x) => x.n === name); PLAYERDB.start(o, { keep: true, arch: PLAYERDB.arch(o) }); const C = CAREER.C; C.story.queue = []; C.season.styleSet = true; return C; }
 const MOD = (C) => C.level === 'nfl' ? NFL : C.level === 'college' ? COLLEGE : CAREER;
 const TABS = { hs: ['home', 'player', 'stats', 'depth', 'recruit', 'mates', 'plan', 'season', 'sched', 'career', 'save'], college: ['home', 'player', 'stats', 'depth', 'team', 'staff', 'mates', 'plan', 'nil', 'season', 'sched', 'league', 'races', 'career', 'awards', 'save'], nfl: ['home', 'player', 'stats', 'depth', 'team', 'staff', 'mates', 'plan', 'money', 'shop', 'season', 'sched', 'league', 'races', 'career', 'legacy', 'save'] };
 function screens(C, lv, when) {

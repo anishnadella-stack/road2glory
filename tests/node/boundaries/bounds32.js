@@ -5,7 +5,7 @@ for(const f of ['util','data','ndata','playbook','weather','penalties','special'
 const N=+process.argv[2]||1200; const R={};for(const a of ctx.ATTRS)R[a]=70; const H=ctx.PHY.HALFW;
 const NOIN={d:()=>false,p:()=>false,r:()=>false};
 const out={plays:0,catches:0,catchOOBside:0,catchBeyondEnd:0,catchOOBex:[],compOOBside:0,tdBeyond:0,res:{},
-  leftField:{},leftFieldEx:{},carrierOOB:0,carrierOOBopen:0,carrierOOBforced:0,maxOver:{}};
+  leftField:{},leftFieldEx:{},carrierOOB:0,carrierOOBopen:0,carrierOOBforced:0,carrierStepOut:0,maxOver:{}};
 const grp=(p)=>p.team==='O'?(p.role==='OL'?'OL':['X','Z','SL','WR','TE','RB','FB','QB'].includes(p.slot)?(p.slot==='RB'||p.slot==='FB'?'RB':p.slot==='QB'?'QB':p.slot==='TE'?'TE':'WR'):p.slot):(['CB1','CB2','CB3','NB','CB'].some(s=>p.slot.startsWith(s.slice(0,2)))&&p.slot.startsWith('CB')?'CB':p.slot.startsWith('S')||p.slot==='FS'||p.slot==='SS'?'S':p.slot.startsWith('LB')||/LB$/.test(p.slot)?'LB':'DL');
 const PL=ctx.PLAYS.filter(p=>p.type!=='kneel'); let seed=1;
 for(let n=0;n<N;n++){ const play=PL[(n*13)%PL.length], los=10+((n*7)%85);
@@ -19,6 +19,6 @@ for(let n=0;n<N;n++){ const play=PL[(n*13)%PL.length], los=10+((n*7)%85);
   }
   out.plays++; const r=S.result; if(!r) continue; out.res[r.type]=(out.res[r.type]||0)+1;
   if(S._cOOB&&!r.turnover&&r.type!=='inc'){ out.compOOBside++; if(r.td) out.tdBeyond++; }
-  if(r.type==='oob'&&S.carrier){ out.carrierOOB++; const d=Math.min(...S.P.filter(o=>o.team!==S.carrier.team&&!o.down).map(o=>Math.hypot(o.x-S.carrier.x,o.y-S.carrier.y))); if(d>4) out.carrierOOBopen++; }
+  if(r.type==='oob'&&S.carrier){ out.carrierOOB++; const d=Math.min(...S.P.filter(o=>o.team!==S.carrier.team&&!o.down).map(o=>Math.hypot(o.x-S.carrier.x,o.y-S.carrier.y))); if(S.carrier.stepOut) out.carrierStepOut++; else if(d>4) out.carrierOOBopen++; }   // v37: a chosen step-out (only ever decided with a tackler inside 2.6 yd) is pressure, even if he has drifted clear by the whistle
 }
 console.log(JSON.stringify(out,null,1));

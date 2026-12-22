@@ -80,31 +80,38 @@ const PLAYERDB = {
       <p>${o.pos}${this.note[o.pos] ? ' (' + this.note[o.pos] + ')' : ''} · ${o.cls ? U.esc(o.cls) + ' · ' : ''}${o.ht ? Math.floor(o.ht / 12) + "'" + (o.ht % 12) + '" · ' : ''}${o.wt ? o.wt + ' lb · ' : ''}${o.st ? 'first string' : 'depth'}</p></div></div>
       <label>Archetype <select id="rArch">${L.map((a) => `<option value="${a.id}" ${a.id === arch ? 'selected' : ''}>${U.esc(a.name)}</option>`).join('')}</select></label>
       <label>Ratings <select id="rKeep"><option value="keep">${est.madden ? `Keep his Madden 26 ratings (${est.ovr} OVR)` : `Keep his estimated ratings (${est.stars}★${est.ovr ? ' · about ' + est.ovr + ' OVR' : ''})`}</option><option value="custom">Customize: start as a ${'★'.repeat(Math.max(2, est.stars - 1))} and build him up</option></select></label>
-      <label>Save slot <select id="rSlot">${['1', '2', '3', '4', '5'].map((s) => `<option>${s}</option>`).join('')}</select></label>
+      <p class="dim">Saves to the first empty career slot. If every slot is taken you'll choose which save to free first — nothing is overwritten.</p>
       <p class="dim">You'll take his place on the ${U.esc(this.teamName(o))} roster${o.lg === 'college' ? ' in his current class' : o.lg === 'nfl' ? ' as a veteran under contract' : ''}. ${est.madden ? 'Ratings: Madden NFL 26 final ratings (leaguestation.com). Age and contract are estimated.' : 'Ratings are the game\'s estimate, not official data.'}</p>
       <div class="choices"><button class="btn gold" data-m="go">START AS ${U.esc(o.n.toUpperCase())}</button><button class="btn ghost" data-m="no">Back</button></div></div>`, async (m) => {
       if (m !== 'go') { UI.closeModal(); return; }
-      const keep = document.getElementById('rKeep').value === 'keep', a = document.getElementById('rArch').value, slot = document.getElementById('rSlot').value;
-      const taken = (await SAVE.list()).find((s) => s.slot === slot && s.data && s.data.kind === 'franchise'); if (taken) return UI.toast('Slot ' + slot + ' holds a Franchise save — pick another slot');
-      UI.closeModal(); this.start(o, { keep, arch: a, slot });
+      const keep = document.getElementById('rKeep').value === 'keep', a = document.getElementById('rArch').value;
+      UI.closeModal(); CAREER.newGate((slot) => this.start(o, { keep, arch: a, slot }), 'before starting as ' + o.n);
     });
   },
+  // opt.slot: a slot the caller verified empty (CAREER.newGate). The career is claimed there once it is built: a new
+  // identity, first write confirmed by the account. Without a slot (tests, tools) the career is a scratch career that never saves.
   start(o, opt) {
+    const C = this.build(o, opt);
+    if (opt.slot) SAVE.createIn(C, opt.slot).then((r) => { if (!r.ok && CAREER.C === C) { UI.toast(r.why === 'occupied' ? 'Slot ' + opt.slot + ' was just taken — nothing was overwritten. Start again.' : 'Your account can\'t be reached — this career was not created.'); CAREER.C = null; CAREER.title(); } });
+    return C;
+  },
+  build(o, opt) {
     const est = this.estimate(o), stars = opt.keep ? est.stars : Math.max(2, est.stars - 1);
     const C = CAREER.newCareer({ reprise: o, stars, pos: o.cpos, arch: opt.arch, first: o.first, last: o.last, num: o.num, height: o.ht ? Math.floor(o.ht / 12) + "'" + (o.ht % 12) + '"' : POSITIONS[o.cpos].ht, weight: o.wt || POSITIONS[o.cpos].wt, slot: opt.slot });
     C.reprise = { id: o.id, n: o.n, team: o.team, lg: o.lg, pos: o.pos, keep: opt.keep, st: !!o.st }; CAREER.C = C;
     if (o.cpos === 'OL' && typeof OLINE !== 'undefined') OLINE.assign(C, o.pos);
     C.story.queue = C.story.queue || [];
-    if (o.lg === 'hs') { SAVE.write(C.slot, C); return CAREER.offerTutorial(); }
+    if (o.lg === 'hs') { CAREER.offerTutorial(); return C; }
     if (o.lg === 'college') {
       if (opt.keep && est.ovr) this.lift(C, est.ovr - 4); // college freshmen-year ratings, then his class adds years
       CAREER.startCollege(C, o.team, false);
       const y = this.yearOf(o); if (y > 1) this.advanceClass(C, y, o);
-      return;
+      return C;
     }
     // NFL veteran: skip the draft, start in camp with his team
     if (opt.keep && o.m) this.madden(C, o.m); else if (opt.keep) this.lift(C, est.ovr);
     this.startPro(C, o);
+    return C;
   },
   // his real Madden 26 attributes become the career ratings (every attribute the career uses has a Madden match)
   madden(C, m) { const P = C.player; for (const k in P.ratings) if (m.R[k] != null) P.ratings[k] = m.R[k]; P.madden = { ovr: m.ovr, ed: MADDEN26.edition }; },

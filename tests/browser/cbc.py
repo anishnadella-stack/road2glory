@@ -18,14 +18,14 @@ async def main():
         print(json.dumps(r))
         # reprise every CBC player (start only, no UI) to prove each one loads with the right identity
         r = await pg.evaluate("""()=>{ SAVE.autosave=()=>{}; SAVE.write=async()=>true; const bad=[]; let ok=0;
-          for (const o of PLAYERDB.all().filter(x=>x.lg==='hs' && x.cpos)) { try { PLAYERDB.start(o,{keep:true,arch:PLAYERDB.arch(o),slot:'2'}); UI.closeModal(); const C=CAREER.C;
+          for (const o of PLAYERDB.all().filter(x=>x.lg==='hs' && x.cpos)) { try { PLAYERDB.start(o,{keep:true,arch:PLAYERDB.arch(o)}); UI.closeModal(); const C=CAREER.C;
             if (C.player.first+' '+C.player.last!==o.n || C.player.num!==o.num || C.player.pos!==o.cpos) bad.push(o.n); else ok++; } catch(e){ bad.push(o.n+': '+e.message); } }
           return {ok, bad: bad.slice(0,5)} }""")
         print('reprise all CBC:', r)
         # Miles Mask: real WR on the depth chart, class of 2027 → depth label; Jaleel Walker class of 2028 → two seasons
-        r = await pg.evaluate("""()=>{ const o=PLAYERDB.all().find(x=>x.n==='Miles Mask'); PLAYERDB.start(o,{keep:true,arch:PLAYERDB.arch(o),slot:'2'}); UI.closeModal(); const C=CAREER.C; return [C.player.pos, C.hs.rank, DEPTH.label(C,C.hs.rank), C.hs.grad, HSDEPTH.role(C)] }""")
+        r = await pg.evaluate("""()=>{ const o=PLAYERDB.all().find(x=>x.n==='Miles Mask'); PLAYERDB.start(o,{keep:true,arch:PLAYERDB.arch(o)}); UI.closeModal(); const C=CAREER.C; return [C.player.pos, C.hs.rank, DEPTH.label(C,C.hs.rank), C.hs.grad, HSDEPTH.role(C)] }""")
         print('Mask', r)
-        r = await pg.evaluate("""()=>{ const o=PLAYERDB.all().find(x=>x.n==='Jaleel Walker'); PLAYERDB.start(o,{keep:true,arch:PLAYERDB.arch(o),slot:'2'}); UI.closeModal(); const C=CAREER.C; C.story.queue=[];
+        r = await pg.evaluate("""()=>{ const o=PLAYERDB.all().find(x=>x.n==='Jaleel Walker'); PLAYERDB.start(o,{keep:true,arch:PLAYERDB.arch(o)}); UI.closeModal(); const C=CAREER.C; C.story.queue=[];
           const out=[[C.hs.grad, HSDEPTH.year(C), HSDEPTH.clsName(C), DEPTH.label(C,C.hs.rank)]]; let g=0;
           while(!C.season.over && g++<20){ C.story.queue=[]; UI.closeModal(); CAREER.simGame(); }
           out.push([C.phase, C.season.w+'-'+C.season.l, HSDEPTH.under(C)]);

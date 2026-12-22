@@ -34,10 +34,10 @@ downloads anything from it.
 | `node/momentum/` | hidden momentum model |
 | `node/cpu/` | CPU tendency tracking / adaptation, situational decisions |
 | `node/mp/` | multiplayer protocol: version handshake, connection states, resync, duplicate / stale packets |
-| `node/saves/` | save migration never drops data |
+| `node/saves/` | save migration never drops data; `integrity.js` (v36): identity, slot isolation, full slots, autosave targeting, ordering/races, backups & recovery, migration, cross-mode, local vs cloud, accounts — against `lib/fakefire.js` (in-memory Firestore + Realtime Database with fault injection) |
 | `node/input/` | controller (Gamepad API) mapping |
 | `node/franchise/` | league sim, schedules, franchise seasons |
-| `browser/` | `ui35.py` career click-through (every section and sub-tab at 3 window sizes, no dead buttons, no sideways scroll), rendering, identity / nameplates, CBC roster, franchise UI, 1v1 sync, cameras, career challenge, MP challenge, benchmarks |
+| `browser/` | `saves36.py` save system through the real screens (create / fill / full-slot prompt / delete / reuse / switch / reload, stored records inspected), `ui35.py` career click-through (every section and sub-tab at 3 window sizes, no dead buttons, no sideways scroll), rendering, identity / nameplates, CBC roster, franchise UI, 1v1 sync, cameras, career challenge, MP challenge, benchmarks |
 
 ## Writing a test
 

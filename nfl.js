@@ -475,7 +475,7 @@ const NFL = {
   bye() {
     const C = this.C, s = C.season, g = s.schedule[s.gi];
     g.res = { bye: true }; this.simWeek(C, g.week - 1, null);
-    const before = RTGUI.snap(C), wk = this.processWeek(null, true); s.gi++;
+    const before = RTGUI.snap(C, true), wk = this.processWeek(null, true); s.gi++;
     STORY.queue(C, 'nfl', 1); C.week = { filmBoost: C.week.filmBoost }; SAVE.autosave(C);
     RTGUI.weekSummary(C, g.label + ' · BYE WEEK', before, wk.lines, () => this.hub('home'));
   },
@@ -523,7 +523,7 @@ const NFL = {
     return { lines, sp, endorse };
   },
   postGame(M) {
-    const C = this.C, s = C.season, g = s.schedule[s.gi], me = this.team(C), pos = C.player.pos, pr = C.pro, before = RTGUI.snap(C), obj = RTGUI.objEval(C, M);
+    const C = this.C, s = C.season, g = s.schedule[s.gi], me = this.team(C), pos = C.player.pos, pr = C.pro, before = RTGUI.snap(C, true), obj = RTGUI.objEval(C, M), cash0 = C.pro.cash;
     const win = M.score.us > M.score.them;
     const played = M.role !== 'out' && (M.grades.length > 0 || Object.keys(M.stats).length > 0 || M.role === 'starter');
     let grade = null;
@@ -561,13 +561,14 @@ const NFL = {
     C.week = { filmBoost: C.week.filmBoost }; C.currentMatch = null;
     if (s.over) this.finishSeason(C);
     SAVE.autosave(C);
-    const nxG = !s.over && s.schedule[s.gi] ? s.schedule[s.gi] : null;
-    RTGUI.post({ lvl: 'nfl', kicker: g.label + (g.prime ? ' · ' + g.prime : ''), us: { abbr: me.abbr, c1: me.c1, score: M.score.us }, them: { abbr: M.oppAbbr, c1: M.oppCol[0], score: M.score.them }, win, ot: M.ot, M,
-      line: played ? CAREER.statLine(pos, M.stats) || 'No stats' : 'Did not play (' + (pr.injury ? 'injured' : pr.depth === 'Practice Squad' ? 'practice squad' : 'backup') + ')', grade: played ? grade : null, gradeSub: M.grades.length ? M.grades.length + ' snaps played' : 'simulated',
-      obj, before, after: RTGUI.snap(C), rows: [['Record', `${s.w}-${s.l}`], ['Endorsements', this.money(wk.endorse || 0)], ['Cash', this.money(pr.cash)]].concat(pr.injury ? [['Injury', `<b class="dn">out ${pr.injury} wk</b>`]] : []),
-      note, lines: wk.lines, awards: s.over ? s.newAwards : null, next: nxG ? (nxG.o ? `${nxG.label} · ${nxG.home ? 'vs' : nxG.neutral ? 'vs' : '@'} ${this.tname(nxG.o)}` : nxG.label + ' · BYE') : null });
     CAREER.release(`${me.name} ${win ? 'beat' : 'fall to'} the ${NFL_BY[g.o].name} ${Math.max(M.score.us, M.score.them)}-${Math.min(M.score.us, M.score.them)}`,
       played ? `${C.player.first} ${C.player.last} (${pos}) finished with ${CAREER.statLine(pos, M.stats) || 'limited stats'}. The ${me.name} are ${s.w}-${s.l}.` : `${C.player.last} was inactive. The ${me.name} are ${s.w}-${s.l}.`, CUTSCENE.quote(grade, me.name + ' head coach'));
+    const R_ = RTGUI.prow.bind(RTGUI);
+    RTGUI.post({ lvl: 'nfl', C, game: g, kicker: g.label + (g.prime ? ' · ' + g.prime : ''), us: { abbr: me.abbr, score: M.score.us }, them: { abbr: g.o, score: M.score.them }, win, ot: M.ot, M,
+      line: played ? CAREER.statLine(pos, M.stats) || 'No stats' : 'Did not play (' + (pr.injury ? 'injured' : pr.depth === 'Practice Squad' ? 'practice squad' : 'backup') + ')', grade: played ? grade : null, gradeSub: M.grades.length ? M.grades.length + ' snaps played' : 'simulated',
+      obj, before, after: RTGUI.snap(C),
+      extra: { standing: [R_('rec', 'Record', s.w + '-' + s.l, null)], condition: pr.injury ? [R_('inj', 'Injury', `out ${pr.injury} wk`, -(pr.injury - before.inj))] : [], team: [R_('cash', 'Cash', this.money(pr.cash), pr.cash - cash0, { raw: this.money(Math.abs(pr.cash - cash0)) })] },
+      note, awards: s.over ? s.newAwards : null });
     const nx = !s.over && s.schedule[s.gi] && s.schedule[s.gi].o ? this.tname(s.schedule[s.gi].o) : null;
     document.getElementById('cont').onclick = () => { if (typeof PRESS !== 'undefined' && PRESS.pending(C)) return PRESS.show(C, () => document.getElementById('cont').click()); this.tab = 'home'; if (M.liveSnaps) CUTSCENE.coachMeeting(C, { grade, line: played ? CAREER.statLine(pos, M.stats) : '', next: nx }, () => this.route()); else this.route(); };
   },

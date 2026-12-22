@@ -468,7 +468,7 @@ const MATCH = {
     M.mom = (M.mom || 0) * 0.85;
     if (R.td || R.turnover) this.bumpMomentum(R.td ? team : opp); if (R.defTD) this.bumpMomentum(opp);
     if (R.stats) this.addStats(R.stats);
-    if (R.box) (M.box = M.box || []).push(Object.assign({ o: M.poss === 'us', u: R.stats ? Object.assign({}, R.stats) : {} }, R.box));
+    if (R.box) (M.box = M.box || []).push(Object.assign({ o: M.poss === 'us', u: R.stats ? Object.assign({}, R.stats) : {}, fd: !R.turnover && R.type !== 'penalty' && !R.safety && (!!R.td || (R.yards || 0) >= (M.toGo || 99)) }, R.box));   // v37: first downs (to-go before the play)
     if (R.sim) M.clockRunning = !this.untimed() && !(R.type === 'inc' || R.turnover || R.td || R.safety);
     if (R.grade != null && !R.sim) M.grades.push(R.grade);
     const before = M.ballOn;

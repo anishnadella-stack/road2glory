@@ -673,7 +673,7 @@ const CAREER = {
     let grade = avg != null ? 0.62 * avg + 0.38 * sg : sg;
     grade += win ? 4 : -3; if (g0.t === 'po') grade += win ? 2 : 0; if (C.week.rivalHype && !win) grade -= 4;
     grade = U.clamp(Math.round(grade), 0, 100);
-    const oldStars = C.player.stars, oldTape = C.tape, oldRank = this.rank(C), before = RTGUI.snap(C), obj = RTGUI.objEval(C, M);
+    const oldStars = C.player.stars, oldTape = C.tape, oldRank = this.rank(C), before = RTGUI.snap(C, true), obj = RTGUI.objEval(C, M);
     const r = this.applyGame(M, grade, false), g = r.g;
     const autos = this.autoWeeks();
     if (!s.over) STORY.queue(C, 'hs', U.chance(0.4) ? 2 : 1);
@@ -681,16 +681,15 @@ const CAREER = {
     const letter = this.letter(grade);
     const starTxt = C.player.stars > oldStars ? `<em class="up">▲ NOW ${U.stars(C.player.stars)}</em>` : C.player.stars < oldStars ? `<em class="dn">▼ NOW ${U.stars(C.player.stars)}</em>` : U.stars(C.player.stars);
     const autoCard = autos.length ? `<div class="card"><h4>AROUND YOUR SEASON · GAMES SIMULATED</h4><div class="sched">${autos.map((a) => `<div class="sg"><span>${U.esc(a.label)}</span><b>vs ${U.esc(a.opp)} · ${a.res}</b><span>${a.line} · <b>${this.letter(a.grade)}</b> <em class="${a.d >= 0 ? 'up' : 'dn'}">${a.d >= 0 ? '▲' : '▼'} tape ${Math.abs(a.d).toFixed(1)}</em></span></div>`).join('')}</div></div>` : '';
-    const nxt = s.over ? null : s.schedule[s.gi];
-    RTGUI.post({ lvl: 'hs', kicker: g.label, us: { abbr: 'CBC', c1: CBC.c1, score: M.score.us }, them: { abbr: M.oppAbbr, c1: M.oppCol[0], score: M.score.them }, win, ot: M.ot, M,
-      line: this.statLine(pos, M.stats) || 'No stats', grade, gradeSub: played ? played + ' moments played' : 'simulated', obj, before, after: RTGUI.snap(C),
-      rows: [['Tape score', `${Math.round(C.tape)} ${RTGUI.delta(C.tape - oldTape, { dp: 1 })}`], ['Stars', starTxt], ['Position rank', `#${this.rank(C)} ${RTGUI.delta(oldRank - this.rank(C))}`], ['Record', `${s.w}-${s.l}`]],
-      note: s.over ? (s.champion ? 'CLASS 6 STATE CHAMPIONS' : 'Season over · ' + s.w + '-' + s.l) : '', lines: r.wk.lines, autos: autoCard,
-      next: nxt ? `${nxt.label} · ${nxt.home ? 'vs' : '@'} ${HS_OPPS[nxt.o].name} ${HS_OPPS[nxt.o].mascot}` : null });
-    // press release + weekly coach meeting cutscene
+    // press release first, so it's part of this week's news wire on the postgame screen
     const P = C.player, opp = HS_OPPS[g.o];
     this.release(`CBC ${win ? 'tops' : 'falls to'} ${opp.name} ${Math.max(M.score.us, M.score.them)}-${Math.min(M.score.us, M.score.them)}${grade >= 85 ? '; ' + P.last + ' stars' : ''}`,
       `${P.first} ${P.last} (${P.pos}, #${P.num}) finished with ${this.statLine(pos, M.stats) || 'limited stats'} as the Cadets ${win ? 'improved' : 'fell'} to ${s.w}-${s.l}. ${U.stars(C.player.stars)} recruit, tape score ${Math.round(C.tape)}.`, CUTSCENE.quote(grade, 'CBC coach Hollis'));
+    const R_ = RTGUI.prow.bind(RTGUI);
+    RTGUI.post({ lvl: 'hs', C, game: g, kicker: g.label, us: { abbr: 'CBC', score: M.score.us }, them: { abbr: opp.abbr, score: M.score.them }, win, ot: M.ot, M,
+      line: this.statLine(pos, M.stats) || 'No stats', grade, gradeSub: played ? played + ' moments played' : 'simulated', obj, before, after: RTGUI.snap(C),
+      extra: { standing: [R_('tape', 'Tape score', Math.round(C.tape), C.tape - oldTape, { dp: 1 }), R_('stars', 'Recruiting stars', `<span class="gold">${U.stars(C.player.stars)}</span>`, C.player.stars - oldStars), R_('prk', 'Position rank', '#' + this.rank(C), oldRank - this.rank(C)), R_('rec', 'Record', s.w + '-' + s.l, null)] },
+      note: s.over ? (s.champion ? 'CLASS 6 STATE CHAMPIONS' : 'Season over · ' + s.w + '-' + s.l) : '', autos: autoCard });
     const nextG = s.over ? null : s.schedule[s.gi];
     document.getElementById('cont').onclick = () => { this.tab = 'home'; if (M.liveSnaps) CUTSCENE.coachMeeting(C, { grade, line: this.statLine(pos, M.stats), next: nextG ? HS_OPPS[nextG.o].name : null }, () => this.hub()); else this.hub(); };
   },

@@ -55,7 +55,7 @@ for (const lv of ['hs', 'college', 'nfl']) {
   for (let w = 0; w < 3 && !C.season.over; w++) {
     const gg = C.season.schedule[C.season.gi]; html = ''; els.cont = null;
     try { if (lv === 'nfl' && (gg.t === 'bye' || !gg.o)) NFL.bye(); else if (lv === 'hs') CAREER.simGame(); else MOD(C).sim(); } catch (e) { errs.push(e.message); break; }
-    if (/rpost/.test(html)) posts++; if (/SCORING SUMMARY|BYE WEEK/.test(html)) scoring++; const b = bad(html); if (b) errs.push(b);
+    if (/rpost|bpost/.test(html)) posts++; if (/SCORING SUMMARY|BYE WEEK/.test(html)) scoring++; const b = bad(html); if (b) errs.push(b);
     C.story.queue = []; if (els.cont && els.cont.onclick) { try { els.cont.onclick(); } catch (e) { /* the coach-meeting cutscene needs a real DOM */ } }
   }
   T(posts >= 2 && !errs.length, lv + ': simulated weeks show the postgame / week summary (' + posts + ')' + (errs.length ? ' — ' + errs[0] : ''));

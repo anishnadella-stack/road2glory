@@ -29,7 +29,7 @@ downloads anything from it.
 | `node/special/` | onside kicks |
 | `node/animation/` | celebration state machine |
 | `node/gameflow/` | shared game flow: periods, clock, PAT / 2-point, overtime, timeouts, kneels, state guards; `scoring.js` (v35): touchdown vs try classification through every consumer |
-| `node/ui/` | career interface (v35): every hub screen at every level, agenda projections = applied effects, objectives, postgame, drive ticker, old saves |
+| `node/ui/` | career interface (v35): every hub screen at every level, agenda projections = applied effects, objectives, postgame, drive ticker, old saves; `postgame.js` (v37) broadcast postgame from fixed games — every section, deltas, timeline styles, no invented values |
 | `node/reviews/` | officiating, challenges, booth reviews |
 | `node/momentum/` | hidden momentum model |
 | `node/cpu/` | CPU tendency tracking / adaptation, situational decisions |
@@ -37,7 +37,7 @@ downloads anything from it.
 | `node/saves/` | save migration never drops data; `integrity.js` (v36): identity, slot isolation, full slots, autosave targeting, ordering/races, backups & recovery, migration, cross-mode, local vs cloud, accounts — against `lib/fakefire.js` (in-memory Firestore + Realtime Database with fault injection) |
 | `node/input/` | controller (Gamepad API) mapping |
 | `node/franchise/` | league sim, schedules, franchise seasons |
-| `browser/` | `saves36.py` save system through the real screens (create / fill / full-slot prompt / delete / reuse / switch / reload, stored records inspected), `ui35.py` career click-through (every section and sub-tab at 3 window sizes, no dead buttons, no sideways scroll), rendering, identity / nameplates, CBC roster, franchise UI, 1v1 sync, cameras, career challenge, MP challenge, benchmarks |
+| `browser/` | `post37.py` postgame from real games at every level and 4 window sizes (no overflow / clipping / overlap, score band = timeline = match, Enter continues), `saves36.py` save system through the real screens (create / fill / full-slot prompt / delete / reuse / switch / reload, stored records inspected), `ui35.py` career click-through (every section and sub-tab at 3 window sizes, no dead buttons, no sideways scroll), rendering, identity / nameplates, CBC roster, franchise UI, 1v1 sync, cameras, career challenge, MP challenge, benchmarks |
 
 ## Writing a test
 

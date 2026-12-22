@@ -250,7 +250,7 @@ const COLLEGE = {
     return { lines, sp };
   },
   postGame(M) {
-    const C = this.C, s = C.season, g = s.schedule[s.gi], me = this.team(C), pos = C.player.pos, before = RTGUI.snap(C), obj = RTGUI.objEval(C, M);
+    const C = this.C, s = C.season, g = s.schedule[s.gi], me = this.team(C), pos = C.player.pos, before = RTGUI.snap(C, true), obj = RTGUI.objEval(C, M);
     const win = M.score.us > M.score.them;
     const played = M.grades.length > 0 || Object.keys(M.stats).length > 0 || (M.role === 'starter');
     let grade = null;
@@ -286,14 +286,16 @@ const COLLEGE = {
     if (s.over) this.finishSeason(C);
     SAVE.autosave(C);
     const newRank = this.rank(C, me.abbr);
-    const nxG = !s.over && s.schedule[s.gi] ? s.schedule[s.gi] : null;
-    RTGUI.post({ lvl: 'college', kicker: g.label, us: { abbr: me.abbr, c1: me.c1, score: M.score.us }, them: { abbr: M.oppAbbr, c1: M.oppCol[0], score: M.score.them }, win, ot: M.ot, M,
-      line: played ? CAREER.statLine(pos, M.stats) || 'No stats' : 'Did not play (' + (M.role === 'out' ? 'unavailable' : M.role === 'redshirt-out' ? 'redshirt' : 'backup') + ')', grade: played ? grade : null, gradeSub: M.grades.length ? M.grades.length + ' snaps played' : 'simulated',
-      obj, before, after: RTGUI.snap(C), rows: [['Record', `${s.w}-${s.l}${me.conf !== 'IND' ? ' (' + s.cw + '-' + s.cl + ' ' + CONF_NAMES[me.conf] + ')' : ''}`], ['AP rank', `${oldRank ? '#' + oldRank : 'NR'} → <b>${newRank ? '#' + newRank : 'NR'}</b>`], ['Depth gap', `${C.col.gap >= 0 ? '+' : ''}${C.col.gap}`]],
-      note, lines: wk.lines, awards: s.over ? s.newAwards : null, next: nxG ? `${nxG.label} · ${nxG.home ? 'vs' : '@'} ${COLLEGE_BY[nxG.o].name} ${COLLEGE_BY[nxG.o].mascot}` : null });
     const OT = COLLEGE_BY[g.o];
     CAREER.release(`${this.rkTxt(C, me.abbr)}${me.name} ${win ? 'defeats' : 'falls to'} ${OT.name} ${Math.max(M.score.us, M.score.them)}-${Math.min(M.score.us, M.score.them)}`,
       played ? `${C.player.first} ${C.player.last} (${this.yearName(C)}, ${pos}) recorded ${CAREER.statLine(pos, M.stats) || 'limited stats'}. The ${me.mascot} are ${s.w}-${s.l}.` : `${C.player.last} did not see the field. The ${me.mascot} are ${s.w}-${s.l}.`, CUTSCENE.quote(grade, me.name + ' coach ' + (C.col.coach ? C.col.coach.hc : 'staff')));
+    const R_ = RTGUI.prow.bind(RTGUI);
+    RTGUI.post({ lvl: 'college', C, game: g, kicker: g.label, us: { abbr: me.abbr, score: M.score.us }, them: { abbr: g.o, score: M.score.them }, win, ot: M.ot, M,
+      line: played ? CAREER.statLine(pos, M.stats) || 'No stats' : 'Did not play (' + (M.role === 'out' ? 'unavailable' : M.role === 'redshirt-out' ? 'redshirt' : 'backup') + ')', grade: played ? grade : null, gradeSub: M.grades.length ? M.grades.length + ' snaps played' : 'simulated',
+      obj, before, after: RTGUI.snap(C),
+      extra: { standing: [R_('aprk', 'AP rank', newRank ? '#' + newRank : 'NR', oldRank && newRank ? oldRank - newRank : newRank && !oldRank ? 1 : !newRank && oldRank ? -1 : null, { raw: !oldRank && newRank ? 'entered' : oldRank && !newRank ? 'dropped out' : '' }), R_('rec', 'Record', `${s.w}-${s.l}${me.conf !== 'IND' ? ' (' + s.cw + '-' + s.cl + ')' : ''}`, null)],
+        condition: C.col.injured ? [R_('inj', 'Injury', `out ${C.col.injured} wk`, before.inj - C.col.injured, { invert: false })] : [] },
+      note, awards: s.over ? s.newAwards : null });
     const nx = !s.over && s.schedule[s.gi] ? COLLEGE_BY[s.schedule[s.gi].o].name : null;
     document.getElementById('cont').onclick = () => { this.tab = 'home'; if (M.liveSnaps) CUTSCENE.coachMeeting(C, { grade, line: played ? CAREER.statLine(pos, M.stats) : '', next: nx }, () => this.route()); else this.route(); };
   },

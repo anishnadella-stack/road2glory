@@ -1262,7 +1262,7 @@ function updateBlocks(S, dt) {
     let gx, gy;
     if (r.isUser) {
       const inp = S._inp; const [dx, dy] = inp ? inputDir(S, inp) : [0, 0];
-      if (dx || dy) { gx = dx; gy = dy; } else { const q = S.carrier || qbOf(S); [gx, gy] = U.unit(q.x - r.x, q.y - r.y); }
+      if (dx || dy) { gx = dx; gy = dy; } else { const q = S.carrier || qbOf(S) || S.ball; if (q) [gx, gy] = U.unit(q.x - r.x, q.y - r.y); else { gx = r.team === 'D' ? -1 : 1; gy = 0; } }   // v37: no carrier and no QB (loose ball / kick) — push upfield instead of crashing
     } else if (tgt) [gx, gy] = U.unit(tgt.x - r.x, tgt.y - r.y); else { gx = r.team === 'D' ? -1 : 1; gy = 0; }
     const run = S.runPhase || S.caught;
     const rs = nr(Math.max(r.R.PMV, r.R.FMV, r.R.BSH)) + (run && hasAb(r, 'shed') ? 0.15 : 0);

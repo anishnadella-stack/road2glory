@@ -54,6 +54,7 @@ TESTS = [
     ('fr-ot',         'node', 'node/franchise/fr_ot.js', [], 'core', 600, [r' 0 failed'], []),
     # career interface (v35)
     ('career-ui',     'node', 'node/ui/career_ui.js', [], 'core', 300, [r' 0 failed'], []),
+    ('postgame',      'node', 'node/ui/postgame.js', [], 'core', 300, [r' 0 failed'], []),   # v37 postgame presentation
     # saves
     ('saves',         'node', 'node/saves/migrate.js', [], 'core', 60, [r' 0 failed'], []),
     ('save-integrity','node', 'node/saves/integrity.js', [], 'core', 300, [r' 0 failed'], []),   # v36: identity, slots, ordering, backups, migration, modes, accounts
@@ -76,6 +77,7 @@ TESTS = [
     ('career-review', 'browser', 'browser/e2e33.py', ['{port}', 'run', '240'], 'browser', 900, [r'overturned'], [r'pageerror']),
     ('career-ui-browser', 'browser', 'browser/ui35.py', ['{port}'], 'browser', 900, [r'UI35 PASS'], [r'PAGEERR', r'DEAD ']),
     ('saves-browser', 'browser', 'browser/saves36.py', ['{port}'], 'browser', 600, [r'SAVES36 PASS'], [r'FAIL ']),
+    ('postgame-browser','browser', 'browser/post37.py', ['{port}'], 'browser', 900, [r'POST37 PASS'], [r'FAIL ']),
     ('mp-challenge',  'browser', 'browser/mpchal33.py', ['{port}', 'run'], 'browser', 900, [r'"stateIdentical": true'], [r'PAGEERR']),
 ]
 

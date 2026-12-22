@@ -97,8 +97,9 @@ const RTGUI = {
   fx(C, p, bye) { return C.level === 'nfl' ? this.FX.nfl(C, p, bye) : C.level === 'college' ? this.FX.college(C, p) : this.FX.hs(C, p); },
 
   // ---------------------------------------------------------------- tracking (week-by-week history in the save; optional field)
-  snap(C) {
+  snap(C, full) {
     const L = C.life || {}, A = C.level === 'nfl' ? C.pro : C.level === 'college' ? C.col : C.hs;
+    if (full) return Object.assign(this.snap(C), { rat: Object.assign({}, C.player.ratings), news: new Set(C.news || []), inj: C.level === 'nfl' ? C.pro.injury || 0 : C.level === 'college' ? C.col.injured || 0 : 0 });   // postgame: ratings + news to diff (not stored)
     return { ovr: CAREER.ovr(C), tr: Math.round(L.coachTrust || 0), en: Math.round(L.energy || 0), sp: C.player.sp, gpa: L.gpa, br: Math.round(L.brand || 0), ch: Math.round(CAREER.chemOf(C)),
       d: C.level === 'nfl' ? C.pro.depth : C.level === 'college' ? C.col.depth : (C.hs ? DEPTH.label(C, C.hs.rank) : ''), rk: A && A.rank != null ? A.rank : null };
   },
@@ -188,7 +189,7 @@ const RTGUI = {
         : `<button class="btn big" data-act="${A.acts.play}">PLAY GAME</button><button class="btn ghost" data-act="${A.acts.sim}">Sim game</button>`;
     const drill = C.week && C.week.drill ? '' : `<button class="btn ghost" data-act="drill">Extra reps</button>`;
     return `<section class="rc hero rgame" style="--tc:${T.c1};--oc:${o.c1}"><header class="rc-h"><h4>${this.esc(g.label)}${g.home ? ' · HOME' : ' · AWAY'}</h4><div class="rtags">${g.tags.map(([t, k]) => this.tag(t, k)).join('')}</div></header>
-      <div class="rc-b"><div class="rmu"><div class="rmu-t us"><b>${A.poll ? '#' + A.poll + ' ' : ''}${this.esc(T.abbr)}</b><span>${this.esc(T.name)} · ${s.w}-${s.l}</span></div><div class="rmu-vs">${g.home ? 'VS' : '@'}</div><div class="rmu-t them"><b>${o.rk ? '#' + o.rk + ' ' : ''}${this.esc(o.abbr)}</b><span>${this.esc(o.name)}</span></div></div>
+      <div class="rc-b">${this.band({ left: Object.assign(this.teamOf(C, T.abbr, 'us'), { home: g.home }), right: Object.assign(this.teamOf(C, o.abbr, 'them'), { home: !g.home }), center: g.home ? 'VS' : '@', sub: '', small: true })}
       <div class="rgame-meta"><span>${this.esc(roleTxt)}</span>${ur != null && o.r != null ? `<span>Team rating ${ur} vs ${o.r} ${this.delta(ur - o.r)}</span>` : ''}</div>
       ${g.play !== false && !A.inProg ? `<div class="rgame-obj"><small>OBJECTIVES</small>${this.objectives(C).map((x) => `<span>◇ ${this.esc(x.t)}</span>`).join('')}</div>` : ''}
       <div class="row">${btns}${drill}</div></div></section>`;
@@ -366,8 +367,8 @@ const RTGUI = {
     const stakes = []; if (g.tags.some(([t]) => /PLAYOFF|POSTSEASON|FINAL|TITLE/.test(t))) stakes.push('Win or go home.'); if (g.tags.some(([t]) => t === 'RIVALRY')) stakes.push('Rivalry week: the crowd is louder and the coaches remember this one.');
     if (o.rk) stakes.push(`A win over a ranked team counts for more in the poll.`); if (ur != null && o.r != null) stakes.push(ur >= o.r ? `You're the better team on paper (${ur} vs ${o.r}).` : `You're the underdog (${ur} vs ${o.r}).`);
     const role = A.lvl === 'college' ? COLLEGE.gameCtx(C, A.s.gi).role : A.role;
-    UI.modal(`<div class="rpre" style="--tc:${T.c1};--oc:${o.c1}"><div class="kicker">${this.esc(g.label)} · ${g.home ? 'HOME' : 'AWAY'}</div>
-      <div class="rmu"><div class="rmu-t us"><b>${A.poll ? '#' + A.poll + ' ' : ''}${this.esc(T.abbr)}</b><span>${A.s.w}-${A.s.l}</span></div><div class="rmu-vs">${g.home ? 'VS' : '@'}</div><div class="rmu-t them"><b>${o.rk ? '#' + o.rk + ' ' : ''}${this.esc(o.abbr)}</b><span>${this.esc(o.name)}</span></div></div>
+    UI.modal(`<div class="rpre rpre-full" style="--tc:${T.c1};--oc:${o.c1}"><div class="kicker">${this.esc(g.label)} · ${g.home ? 'HOME' : 'AWAY'}</div>
+      ${this.band({ left: Object.assign(this.teamOf(C, T.abbr, 'us'), { home: g.home }), right: Object.assign(this.teamOf(C, o.abbr, 'them'), { home: !g.home }), center: 'KICKOFF', sub: ur != null && o.r != null ? 'RTG ' + ur + ' · ' + o.r : '', small: true })}
       <div class="rtags">${g.tags.map(([t, k]) => this.tag(t, k)).join('')}</div>${stakes.map((x) => `<p class="rstake">${this.esc(x)}</p>`).join('')}
       <div class="rpre-obj"><h5>GAME OBJECTIVES <small>+1 SP each · all three: +2 coach trust</small></h5>${C.week.obj.map((x) => `<div class="robj">◇ ${this.esc(x.t)}</div>`).join('')}</div>
       <p class="dim small">${role === 'starter' ? 'You start.' : role === 'backup' ? 'You are a backup: you will see rotation snaps and garbage time.' : 'You will not play in this game.'} Energy ${Math.round(C.life.energy)} → stamina ${Math.round(U.clamp(C.life.energy / 100, 0.55, 1) * 100)}%.</p>
@@ -406,35 +407,148 @@ const RTGUI = {
 
   // a week with no game (bye): what the plan did, before → after
   weekSummary(C, title, before, lines, done) {
-    const a = this.snap(C), dv = (k, l, dp) => `<div class="rrow"><span>${l}</span><b>${typeof a[k] === 'number' ? (dp ? a[k].toFixed(dp) : a[k]) : this.esc(a[k])} ${typeof a[k] === 'number' ? this.delta(a[k] - before[k], { dp }) : ''}</b></div>`;
-    UI.render(`<div class="page post rpost"><div class="kicker">${this.esc(title)}</div><div class="rpost-g">${this.card('THIS WEEK', dv('sp', 'Skill points') + dv('en', 'Energy') + dv('tr', 'Coach trust') + dv('ch', 'Chemistry') + dv('br', 'Brand') + dv('d', 'Depth chart'))}
-      ${lines && lines.length ? this.card('AROUND THE TEAM', `<div class="news">${lines.map((l) => `<div>${l}</div>`).join('')}</div>`) : ''}</div><div class="row end"><button class="btn big" id="cont">CONTINUE</button></div></div>`);
-    document.getElementById('cont').onclick = done;
+    const fresh = before.news ? (C.news || []).filter((x) => !before.news.has(x)) : (lines || []);
+    UI.render(`<div class="page bpost"><div class="bp-top"><span>ROAD TO GLORY</span><i>/</i><b>${this.esc(title)}</b></div>
+      <div class="bgrid"><div class="bg-b" style="grid-column:span 5"><section class="bcard"><header><h4>THIS WEEK</h4><span>change since last week</span></header>${this.progress({ before, after: this.snap(C), lvl: C.level, C })}</section></div>
+      <div class="bg-e" style="grid-column:span 4"><section class="bcard"><header><h4>AROUND THE TEAM</h4></header>${this.wire(fresh)}</section></div>
+      <div class="bg-f" style="grid-column:span 3"><section class="bcard"><header><h4>UP NEXT</h4></header>${this.upNext(C)}<button class="btn big gold bcont" id="cont" autofocus>CONTINUE<small>Enter</small></button></section></div></div></div>`);
+    const go = document.getElementById('cont'); go.onclick = done; try { go.focus(); } catch (e) { } this.enterKey(go);
+    if (UI.app().querySelector) UI.app().onclick = (e) => { const r = e.target.closest && e.target.closest('.bp-r'); if (r) r.classList.toggle('open'); };
   },
-  // ---------------------------------------------------------------- POSTGAME summary (all levels)
-  // o: { kicker, us:{abbr,c1,score}, them:{abbr,c1,score}, win, ot, played, line, grade, gradeSub, M, before, after, rows:[[k,v]], note, lines:[], autos, next, awards, obj }
+
+  // ======================================================================================================================
+  //  v37 BROADCAST COMPONENTS — the game's "TV package": a scoreboard band, team identity, stat tiles, comparison bars,
+  //  a scoring timeline, a news wire and a matchup preview. Used by the postgame, the pre-game screen, the dashboard's next
+  //  game and the bye-week summary, so the whole career reads like one game.
+  // ======================================================================================================================
+  // a team as the band shows it: logo, names, record (only records the game tracks)
+  teamOf(C, abbr, side) {
+    const lvl = C.level || 'hs'; let t = null, rec = '', rk = null;
+    if (lvl === 'hs') { if (abbr === 'CBC') { t = { abbr: 'CBC', name: CBC.name, mascot: 'Cadets', c1: CBC.c1, c2: CBC.c2, lg: 'hs' }; rec = C.season.w + '-' + C.season.l; } else { const k = Object.keys(HS_OPPS).find((x) => HS_OPPS[x].abbr === abbr || x === abbr); const O = k ? HS_OPPS[k] : null; if (O) t = { abbr: O.abbr, name: O.name, mascot: O.mascot, c1: O.c1, c2: O.c2, lg: 'hs', r: O.r }; } }
+    else if (lvl === 'college') { const O = COLLEGE_BY[abbr]; if (O) { t = Object.assign({ lg: 'college' }, O); const R = COLLEGE.rec(C, abbr); rec = R ? R.w + '-' + R.l + (O.conf !== 'IND' && R.cw != null ? ' (' + R.cw + '-' + R.cl + ' ' + (CONF_NAMES[O.conf] || '') + ')' : '') : ''; rk = COLLEGE.rank(C, abbr); } }
+    else { const O = NFL_BY[abbr]; if (O) { t = Object.assign({ lg: 'nfl' }, O, { name: O.city + ' ' + O.name, mascot: O.name }); const R = NFL.rec(C, abbr); rec = R ? R.w + '-' + R.l : ''; } }
+    if (!t) t = { abbr: abbr || '?', name: abbr || '?', c1: '#3b4a6b', c2: '#ffffff', lg: lvl };
+    return Object.assign({}, t, { rec, rk, side });
+  },
+  logo(t, sz) { try { return BRANDING.logo(t, sz || 64); } catch (e) { return `<b class="blogo" style="--tc:${t.c1}">${this.esc(t.abbr)}</b>`; } },
+  // the scoreboard band: two teams, scores (or records before kickoff), a centre label. win = 'us'|'them'|null
+  band(o) {
+    const side = (t, sc, cls) => `<div class="bb-t ${cls} ${o.win ? (o.win === t.side ? 'won' : 'lost') : ''}" style="--tc:${t.c1};--tc2:${t.c2 || '#fff'}">
+      <div class="bb-logo">${this.logo(t, o.small ? 54 : 84)}</div><div class="bb-id"><small>${t.rk ? '#' + t.rk + ' · ' : ''}${this.esc(t.home ? 'HOME' : 'AWAY')}</small><b>${this.esc(t.abbr)}</b><span>${this.esc(t.name)}${t.mascot && t.name.indexOf(t.mascot) < 0 ? ' ' + this.esc(t.mascot) : ''}</span>${t.rec ? `<em>${this.esc(t.rec)}</em>` : ''}</div>
+      ${sc != null ? `<div class="bb-score">${sc}</div>` : ''}</div>`;
+    return `<div class="bband ${o.small ? 'small' : ''}">${side(o.left, o.ls, 'l')}<div class="bb-mid"><b>${this.esc(o.center)}</b>${o.sub ? `<small>${o.sub}</small>` : ''}</div>${side(o.right, o.rs, 'r')}</div>`;
+  },
+  // the player's numbers that matter at his position (only stats the game tracks)
+  tiles(pos, st) {
+    st = st || {}; const n = (k) => st[k] || 0, has = (k) => st[k] != null, pct = (a, b) => b ? (a / b * 100).toFixed(1) + '%' : '—', avg = (a, b) => b ? (a / b).toFixed(1) : '—';
+    let T;
+    if (pos === 'QB') { T = [['C/ATT', n('comp') + '/' + n('passAtt'), 'big'], ['PASS YDS', n('passYds'), 'big'], ['PASS TD', n('passTD')], ['INT', n('int'), n('int') ? 'neg' : ''], ['COMP %', pct(n('comp'), n('passAtt'))]]; if (n('rushAtt')) T.push(['RUSH YDS', n('rushYds')], ['RUSH TD', n('rushTD')]); if (has('sacked')) T.push(['SACKED', n('sacked'), n('sacked') ? 'neg' : '']); }
+    else if (pos === 'HB') { T = [['CAR', n('rushAtt')], ['RUSH YDS', n('rushYds'), 'big'], ['YDS/CAR', avg(n('rushYds'), n('rushAtt'))], ['RUSH TD', n('rushTD'), 'big'], ['REC', n('rec')], ['REC YDS', n('recYds')]]; if (n('fumbles')) T.push(['FUM', n('fumbles'), 'neg']); }
+    else if (pos === 'WR' || pos === 'TE') { T = [['REC', n('rec'), 'big'], ['REC YDS', n('recYds'), 'big'], ['YDS/REC', avg(n('recYds'), n('rec'))], ['REC TD', n('recTD')]]; if (has('targets')) T.splice(1, 0, ['TGT', n('targets')]); if (n('drops')) T.push(['DROPS', n('drops'), 'neg']); }
+    else if (pos === 'K') { T = [['FG', n('fgMade') + '/' + n('fgAtt'), 'big'], ['LONG', n('fgLong') || '—'], ['XP', n('xpMade') + '/' + n('xpAtt')]]; }
+    else { T = [['TACKLES', n('tackles'), 'big'], ['TFL', n('tfl')], ['SACKS', n('sacks'), n('sacks') ? 'big' : ''], ['INT', n('ints')], ['PBU', n('pd')]]; if (n('ff')) T.push(['FF', n('ff')]); if (n('fr')) T.push(['FR', n('fr')]); }
+    return `<div class="btiles">${T.map(([k, v, c]) => `<div class="bst ${c || ''}"><b>${v}</b><small>${k}</small></div>`).join('')}</div>`;
+  },
+  // two-team comparison with horizontal bars; rows: [label, us, them, lowerIsBetter]
+  near(a, b) { const h = (c) => { const m = /^#?([0-9a-f]{6})$/i.exec(c || ''); return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : null; }, x = h(a), y = h(b); return !x || !y || Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) < 90; },
+  compare(us, them, rows) {
+    const lum = (c) => { const m = /^#?([0-9a-f]{6})$/i.exec(c || ''); if (!m) return 0; const v = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+    const tc = !this.near(us.c1, them.c1) && lum(them.c1) > 0.12 ? them.c1 : !this.near(us.c1, them.c2) && lum(them.c2) > 0.25 ? them.c2 : '#b8c4dc';   // two red teams (or a near-black colour on the dark card) still read as two teams
+    return `<div class="bcmp"><div class="bc-h"><span>${this.logo(us, 30)}<b>${this.esc(us.abbr)}</b></span><span></span><span><b>${this.esc(them.abbr)}</b>${this.logo(them, 30)}</span></div>
+      ${rows.map(([k, a, b, low, fa, fb]) => { const x = +a || 0, y = +b || 0, tot = Math.abs(x) + Math.abs(y), pa = tot ? Math.abs(x) / tot * 100 : 50, win = x === y ? 0 : (low ? x < y : x > y) ? 1 : -1;
+        return `<div class="bc-r"><b class="${win > 0 ? 'win' : ''}">${fa != null ? fa : a}</b><div class="bc-mid"><small>${k}</small><div class="bc-bar"><i class="us" style="width:${pa.toFixed(1)}%;--tc:${us.c1}"></i><i class="them" style="width:${(100 - pa).toFixed(1)}%;--tc:${tc}"></i></div></div><b class="${win < 0 ? 'win' : ''}">${fb != null ? fb : b}</b></div>`; }).join('')}</div>`;
+  },
+  // how the score developed: every scoring event in order, by quarter, with the running score
+  EVK: { td: ['TD', 'Touchdown', 'td'], def_td: ['TD', 'Defensive TD', 'td'], st_td: ['TD', 'Return TD', 'td'], xp_good: ['PAT', 'Extra point', 'xp'], xp_miss: ['PAT', 'PAT no good', 'miss'], two_good: ['2PT', '2-pt good', 'two'], two_fail: ['2PT', '2-pt failed', 'miss'], def_two: ['D2', 'Def. 2-pt return', 'two'], fg_good: ['FG', 'Field goal', 'fg'], safety: ['SAF', 'Safety', 'saf'] },
+  timeline(M, us, them) {
+    const ev = (M.scoring || []).filter((e) => this.EVK[e.ev]); if (!ev.length) return '';
+    let a = 0, b = 0, q = null; const qn = (x) => x > 4 ? 'OT' : 'Q' + x, clk = (c) => c != null ? Math.floor(c / 60) + ':' + String(Math.round(c % 60)).padStart(2, '0') : '';
+    return `<div class="btl">${ev.map((e) => { const [tag, lab, k] = this.EVK[e.ev], t = e.team === 'us' ? us : them; if (e.team === 'us') a += e.pts || 0; else b += e.pts || 0; const head = e.q !== q ? `<div class="btl-q">${qn(e.q)}</div>` : ''; q = e.q;
+      return `${head}<div class="btl-r ${k} ${e.team}" style="--tc:${t.c1}"><span class="btl-c">${clk(e.clock)}</span><span class="btl-lg">${this.logo(t, 22)}</span><span class="btl-tag">${tag}</span><span class="btl-l"><b>${this.esc(t.abbr)}</b> ${lab}</span><span class="btl-p">${e.pts ? '+' + e.pts : '—'}</span><span class="btl-s">${a}–${b}</span></div>`; }).join('')}</div>`;
+  },
+  // the career news wire for this week: what the game logged (offers, visits, NIL, depth chart, press) — nothing invented
+  wire(items) {
+    const kind = (h) => /NIL offer|NIL deal/i.test(h) ? ['money', '💰', 'NIL OFFER'] : /scholarship|has offered you|offered you a|OFFER:/i.test(h) ? ['offer', '🎓', 'SCHOLARSHIP OFFER'] : /commit/i.test(h) ? ['offer', '✍', 'COMMITMENT'] : /visit/i.test(h) ? ['visit', '🏟', 'RECRUITING VISIT'] : /interest|recruit/i.test(h) ? ['recruit', '📈', 'RECRUITING'] : /NIL|endorse|\$|rev-share|money/i.test(h) ? ['money', '💰', 'NIL & MONEY'] : /BATTLE/i.test(h) ? ['battle', '⚔', 'POSITION BATTLE'] : /DEPTH|starter|named|depth chart/i.test(h) ? ['depth', '📋', 'DEPTH CHART'] : /injur/i.test(h) ? ['injury', '🩹', 'INJURY'] : /GPA|eligib|academ/i.test(h) ? ['acad', '📚', 'ACADEMICS'] : /coach|film|trust/i.test(h) ? ['coach', '🗣', 'COACHING STAFF'] : /ABILITY/i.test(h) ? ['dev', '⚡', 'DEVELOPMENT'] : ['news', '📰', 'PROGRAM NEWS'];
+    const L = items.map((x) => typeof x === 'string' ? { h: x } : x.kind ? { h: x.head, b: x.body, rel: true } : { h: x.t || '' }).filter((x) => x.h);
+    if (!L.length) return '<p class="bw-none">A quiet week around the program — no offers, visits or roster news.</p>';
+    return `<div class="bwire">${L.map((x) => { const [k, i, t] = x.rel ? ['press', '📣', 'PRESS RELEASE'] : kind(x.h); return `<div class="bw ${k}"><i>${i}</i><div><small>${t}</small><p>${x.h}</p>${x.b ? `<em>${x.b}</em>` : ''}</div></div>`; }).join('')}</div>`;
+  },
+  // weekly progression, grouped, every value with its change and a plain-language explanation (click a row)
+  HELP: { ovr: 'Your overall rating, from your attributes weighted for your position.', sp: 'Spend skill points on attributes in My Player → Profile.', tr: 'How much the coaches trust you (0–100). It moves your depth-chart rating and position battles; good game grades and film study raise it.', d: 'Where you are on the depth chart at your position.', tape: 'Your highlight tape (0–100): what college recruiters see. Each game\'s grade pulls it up or down.', prk: 'Your national rank at your position among recruits — lower is better.', aprk: 'Your team\'s AP poll rank — lower is better.', en: 'Energy (0–100) sets your stamina in the next game; recovery hours restore it.', gpa: 'Grade point average. Below 2.0 in college (2.3 in high school) puts eligibility at risk.', ch: 'Chemistry with teammates (0–100): better throws, catches and blocks for you.', br: 'Your brand (0–100): drives NIL and endorsement income.', stars: 'Recruiting stars, from your recruit score.', rec: 'Team record this season.', inj: 'Weeks you are out injured.', cash: 'Money in the bank after this week.' },
+  // one progression row: value, change (▲ green / ▼ red / — unchanged), and a plain-language explanation revealed on click
+  prow(key, k, v, d, f) { f = f || {}; const sign = d == null || isNaN(d) || Math.abs(d) < (f.dp ? Math.pow(10, -f.dp) / 2 : 0.5) ? 0 : (f.invert ? -d : d) > 0 ? 1 : -1;
+      return `<button class="bp-r ${sign > 0 ? 'up' : sign < 0 ? 'dn' : ''}" data-help="${key}" type="button"><span class="bp-k">${k}</span><b>${v}</b><span class="bp-d">${d == null || isNaN(d) ? '' : sign === 0 ? '—' : (sign > 0 ? '▲ ' : '▼ ') + (f.raw || Math.abs(+d).toFixed(f.dp || 0))}</span><span class="bp-help">${this.esc(this.HELP[key] || '')}</span></button>`; },
+  progress(o) {
+    const a = o.after || {}, b = o.before || {}, X = o.extra || {}, row = this.prow.bind(this);
+    const num = (k) => a[k] != null && b[k] != null ? a[k] - b[k] : null;
+    const rat = []; if (b.rat && o.C) for (const k in o.C.player.ratings) { const d = o.C.player.ratings[k] - (b.rat[k] || 0); if (d) rat.push(`<span class="${d > 0 ? 'up' : 'dn'}">${this.esc(ATTR_NAMES[k] || k)} ${d > 0 ? '+' : ''}${d}</span>`); }
+    const g = [['PLAYER DEVELOPMENT', [row('ovr', 'Overall', a.ovr, num('ovr')), row('sp', 'Skill points', a.sp, num('sp'))].concat(rat.length ? [`<div class="bp-rat">${rat.join('')}</div>`] : [])],
+      ['COACHING & STANDING', [row('tr', 'Coach trust', a.tr, num('tr')), row('d', 'Depth chart', this.esc(a.d || '—'), a.rk != null && b.rk != null ? b.rk - a.rk : null, { raw: b.d && a.d && b.d !== a.d ? 'was ' + this.esc(b.d) : a.rk != null && b.rk != null && a.rk !== b.rk ? Math.abs(b.rk - a.rk) + ' spot' + (Math.abs(b.rk - a.rk) === 1 ? '' : 's') : '' })].concat(X.standing || [])],
+      ['CONDITION', [row('en', 'Energy', a.en, num('en'))].concat(X.condition || [])],
+      ['ACADEMICS & TEAM', (o.lvl !== 'nfl' ? [row('gpa', 'GPA', a.gpa != null ? (+a.gpa).toFixed(2) : '—', num('gpa'), { dp: 2 })] : []).concat([row('ch', 'Chemistry', a.ch, num('ch')), row('br', 'Brand', a.br, num('br'))]).concat(X.team || [])]];
+    return `<div class="bprog">${g.map(([t, rs]) => `<div class="bp-g"><h5>${t}</h5>${rs.join('')}</div>`).join('')}<p class="bp-tip">Tap a row for what it means.</p></div>`;
+  },
+  // the next game, previewed: logos, records, week, why it matters
+  upNext(C) {
+    const A = this.L(C), g = A.next; if (!g) return `<div class="bnext none"><b>SEASON COMPLETE</b><span>${A.s.w}-${A.s.l}</span></div>`;
+    if (g.bye) return `<div class="bnext none"><small>${this.esc(g.label)}</small><b>BYE WEEK</b><span>Rest, train and recover.</span></div>`;
+    const us = Object.assign(this.teamOf(C, A.team.abbr, 'us'), { home: g.home }), them = Object.assign(this.teamOf(C, g.opp.abbr, 'them'), { home: !g.home }), ur = this.usRating(A);
+    return `<div class="bnext"><small>${this.esc(g.label)} · ${g.home ? 'HOME' : 'AWAY'}</small><div class="bn-mu"><div>${this.logo(us, 64)}<b>${this.esc(us.abbr)}</b><em>${this.esc(us.rec || '')}</em></div><span>${g.home ? 'VS' : '@'}</span><div>${this.logo(them, 64)}<b>${them.rk ? '#' + them.rk + ' ' : ''}${this.esc(them.abbr)}</b><em>${this.esc(them.rec || them.name)}</em></div></div>
+      <div class="rtags">${g.tags.map(([t, k]) => this.tag(t, k)).join('')}</div>${ur != null && g.opp.r != null ? `<p>Team rating ${ur} vs ${g.opp.r} · ${ur >= g.opp.r ? 'favored' : 'underdog'}</p>` : ''}</div>`;
+  },
+  // ---------------------------------------------------------------- POSTGAME (all levels)
+  // o: { lvl, C, game, kicker, us:{abbr,score}, them:{abbr,score}, win, ot, M, line, grade, gradeSub, obj, before, after, extra, note, awards, autos }
   post(o) {
-    const M = o.M || {}, a = o.after || {}, b = o.before || {}, sc = (M.scoring || []).filter((e) => e.pts > 0 || /two_fail|xp_miss/.test(e.ev));
-    const lab = { td: 'Touchdown', def_td: 'Defensive TD', st_td: 'Return TD', xp_good: 'Extra point', xp_miss: 'Extra point missed', two_good: '2-pt conversion', two_fail: '2-pt try failed', def_two: 'Defensive 2-pt return', fg_good: 'Field goal', safety: 'Safety' };
-    const qn = (q) => q > 4 ? 'OT' : 'Q' + q;
-    const scoring = sc.length ? sc.map((e) => `<div class="rscore ${e.team === 'us' ? 'us' : 'them'}"><span>${qn(e.q)}</span><b>${this.esc(e.team === 'us' ? o.us.abbr : o.them.abbr)}</b><span>${lab[e.ev] || e.ev}</span><em>${e.pts ? '+' + e.pts : ''}</em></div>`).join('') : '';
-    const box = (M.box || []).filter((x) => x && x.o != null), side = (us) => { const L = box.filter((x) => !!x.o === us); return { n: L.length, yds: L.reduce((t, x) => t + (x.yds || 0), 0), pass: L.filter((x) => x.pass && !x.sack).length, comp: L.filter((x) => x.comp).length, to: L.filter((x) => x.int || x.fum).length, sk: L.filter((x) => x.sack).length }; };
-    let team = ''; if (box.length >= 12) { const U1 = side(true), T1 = side(false);
-      team = this.card('TEAM STATS', `<div class="rts"><div></div><b>${this.esc(o.us.abbr)}</b><b>${this.esc(o.them.abbr)}</b>${[['Plays', U1.n, T1.n], ['Yards', U1.yds, T1.yds], ['Yards / play', U1.n ? (U1.yds / U1.n).toFixed(1) : '—', T1.n ? (T1.yds / T1.n).toFixed(1) : '—'], ['Completions', U1.comp + '/' + U1.pass, T1.comp + '/' + T1.pass], ['Sacks', U1.sk, T1.sk], ['Turnovers', U1.to, T1.to]].map(([k, x, y]) => `<span>${k}</span><b>${x}</b><b>${y}</b>`).join('')}</div><p class="dim small">Every play run on the field (${box.length}${M.liveSnaps ? `, ${M.liveSnaps} of them yours live` : ''}). Drives the game fast-forwards aren't counted.</p>`); }
-    const ob = o.obj, objHTML = ob ? `<div class="robjs">${ob.res.map((r) => `<div class="robj ${r.done ? 'done' : ''}">${r.done ? '✓' : '✗'} ${this.esc(r.t)} <em>${this.objFmt(r, r.v)}</em></div>`).join('')}<small class="dim">${ob.live ? `${ob.met}/${ob.res.length} met · +${ob.sp} SP${ob.trust ? ' · +' + ob.trust + ' coach trust' : ''}` : 'Simulated game: objectives are not rewarded'}</small></div>` : '';
-    const dv = (k, lbl, dp) => b[k] != null && a[k] != null ? `<div class="rrow"><span>${lbl}</span><b>${typeof a[k] === 'number' ? (dp ? a[k].toFixed(dp) : Math.round(a[k])) : this.esc(a[k])} ${typeof a[k] === 'number' ? this.delta(a[k] - b[k], { dp }) : b[k] !== a[k] ? `<small class="dim">was ${this.esc(b[k])}</small>` : ''}</b></div>` : '';
-    const prog = dv('ovr', 'Overall') + dv('sp', 'Skill points') + dv('tr', 'Coach trust') + dv('en', 'Energy') + dv('d', 'Depth chart') + (o.lvl !== 'nfl' ? dv('gpa', 'GPA', 2) : '') + dv('ch', 'Chemistry') + (o.rows || []).map(([k, v]) => this.dataRow(k, v)).join('');
-    UI.render(`<div class="page post rpost"><div class="kicker">${this.esc(o.kicker)} · FINAL${o.ot ? ' / OT' : ''}</div>
-      <div class="final"><div class="mu-t" style="--tc:${o.us.c1}"><b>${this.esc(o.us.abbr)}</b><span>${o.us.score}</span></div><div class="mu-vs">${o.win ? 'WIN' : 'LOSS'}</div><div class="mu-t" style="--tc:${o.them.c1}"><b>${this.esc(o.them.abbr)}</b><span>${o.them.score}</span></div></div>
-      <div class="rpost-g">
-        ${this.card('YOUR GAME', `<p class="statline">${this.esc(o.line)}</p>${o.grade != null ? `<div class="grade-big">${CAREER.letter(o.grade)}<small>GAME GRADE ${o.grade}${o.gradeSub ? ' · ' + this.esc(o.gradeSub) : ''}</small></div>` : ''}${objHTML}`)}
-        ${this.card('THIS WEEK', prog + (o.note ? `<p class="gold"><b>${o.note}</b></p>` : ''))}
-        ${scoring ? this.card('SCORING SUMMARY', `<div class="rscoring">${scoring}</div>`) : ''}
-        ${team}
-        ${o.awards && o.awards.length ? this.card('AWARDS', o.awards.map((x) => `<div class="raward">🏆 ${this.esc(x)}</div>`).join('')) : ''}
-        ${o.lines && o.lines.length ? this.card('AROUND THE PROGRAM', `<div class="news">${o.lines.slice(0, 8).map((l) => `<div>${l}</div>`).join('')}</div>`) : ''}
-        ${o.next ? this.card('UP NEXT', `<p class="rlead">${this.esc(o.next)}</p>`) : ''}
-      </div>${o.autos || ''}
-      <div class="row end"><button class="btn big" id="cont">CONTINUE</button></div></div>`);
+    const C = o.C || CAREER.C, M = o.M || {}, b = o.before || {}, A = this.L(C), P = C.player, gm = o.game || {};
+    const us = Object.assign(this.teamOf(C, A.team.abbr, 'us'), { home: !!gm.home }), them = Object.assign(this.teamOf(C, o.them.abbr, 'them'), { home: !gm.home });
+    if (us.abbr === '?' || !us.name) Object.assign(us, { abbr: o.us.abbr }); if (them.name === them.abbr && M.oppName) them.name = M.oppName;
+    const win = o.us.score > o.them.score ? 'us' : o.us.score < o.them.score ? 'them' : null, wk = this.esc(o.kicker || '');
+    const band = this.band({ left: us, right: them, ls: o.us.score, rs: o.them.score, center: o.ot ? 'FINAL / OT' : 'FINAL', sub: win === 'us' ? '<span class="bres w">WIN</span>' : win === 'them' ? '<span class="bres l">LOSS</span>' : '<span class="bres">TIE</span>', win });
+    // YOUR GAME
+    const ob = o.obj, grade = o.grade, gl = grade != null ? CAREER.letter(grade) : null, perf = grade == null ? '' : grade >= 85 ? 'DOMINANT' : grade >= 75 ? 'STRONG' : grade >= 65 ? 'SOLID' : grade >= 55 ? 'UNEVEN' : 'ROUGH DAY';
+    const model = APPEAR.player(this.ap(P), { c1: us.c1, c2: us.c2, num: P.num, w: P.weight, hin: APPEAR.hinOf(P.height), pos: P.pos, name: P.last, size: 170, full: true });
+    const played = grade != null;
+    const yourGame = `<section class="bcard bgame" style="--tc:${us.c1}"><header><h4>YOUR GAME</h4><span>${this.esc(P.first)} ${this.esc(P.last)} · #${P.num} · ${P.pos}</span></header>
+      <div class="bg-body"><div class="bg-model">${model}</div><div class="bg-main">
+        ${played ? `<div class="bg-grade"><b class="g-${gl[0]}">${gl}</b><div><small>GAME GRADE ${grade}</small><span class="bg-perf">${perf}</span><em>${this.esc(o.gradeSub || '')}</em></div></div>${this.tiles(P.pos, M.stats)}` : `<div class="bg-dnp">${this.esc(o.line)}</div>`}
+        ${C.stats && C.stats.season && CAREER.statLine(P.pos, C.stats.season) ? `<div class="bg-season"><small>SEASON SO FAR · ${A.s.w}-${A.s.l}</small>${this.esc(CAREER.statLine(P.pos, C.stats.season))}</div>` : ''}
+        <div class="bg-foot">${ob ? `<div class="bg-obj">${ob.res.map((r) => `<span class="${r.done ? 'done' : ''}" title="${this.esc(r.t)}">${r.done ? '✓' : '✗'} ${this.esc(r.t)} <em>${this.objFmt(r, r.v)}</em></span>`).join('')}</div>` : ''}
+          <div class="bg-sum">${ob ? `<span><b>${ob.met}/${ob.res.length}</b> OBJECTIVES</span>` : ''}<span><b>${(o.after && b.sp != null) ? (o.after.sp - b.sp >= 0 ? '+' : '') + (o.after.sp - b.sp) : '—'}</b> SKILL POINTS</span>${ob && !ob.live ? '<span class="dim">simulated: objectives unrewarded</span>' : ''}</div></div>
+      </div></div></section>`;
+    // TEAM STATS (every play run on the field)
+    const box = (M.box || []).filter((x) => x && x.o != null); let team = '';
+    if (box.length >= 12) {
+      const side = (u) => { const L = box.filter((x) => !!x.o === u), pass = L.filter((x) => x.pass && !x.sack), rush = L.filter((x) => !x.pass); return { n: L.length, yds: L.reduce((t, x) => t + (x.yds || 0), 0), py: pass.reduce((t, x) => t + (x.yds || 0), 0), ry: rush.reduce((t, x) => t + (x.yds || 0), 0), att: pass.length, comp: L.filter((x) => x.comp).length, sk: L.filter((x) => x.sack).length, to: L.filter((x) => x.int || x.fum).length, fd: L.some((x) => 'fd' in x) ? L.filter((x) => x.fd).length : null }; };
+      const U1 = side(true), T1 = side(false), rows = [];
+      if (U1.fd != null) rows.push(['FIRST DOWNS', U1.fd, T1.fd]);
+      rows.push(['TOTAL PLAYS', U1.n, T1.n], ['TOTAL YARDS', U1.yds, T1.yds], ['YARDS / PLAY', U1.n ? U1.yds / U1.n : 0, T1.n ? T1.yds / T1.n : 0, false, U1.n ? (U1.yds / U1.n).toFixed(1) : '—', T1.n ? (T1.yds / T1.n).toFixed(1) : '—'], ['PASSING YARDS', U1.py, T1.py], ['RUSHING YARDS', U1.ry, T1.ry], ['COMP / ATT', U1.att ? U1.comp / U1.att : 0, T1.att ? T1.comp / T1.att : 0, false, U1.comp + '/' + U1.att, T1.comp + '/' + T1.att], ['SACKS TAKEN', U1.sk, T1.sk, true], ['TURNOVERS', U1.to, T1.to, true]);
+      team = `<section class="bcard"><header><h4>TEAM STATS</h4><span>${box.length} plays on the field${M.liveSnaps ? ' · ' + M.liveSnaps + ' yours live' : ''}</span></header>${this.compare(us, them, rows)}</section>`;
+    }
+    const tl = this.timeline(M, us, them);
+    const fresh = b.news ? (C.news || []).filter((x) => !b.news.has(x)) : (o.lines || []);
+    const html = `<div class="page bpost" tabindex="-1">
+      <div class="bp-top"><span>ROAD TO GLORY</span><i>/</i><b>${wk} · ${o.ot ? 'FINAL / OT' : 'FINAL'}</b></div>
+      ${band}${o.note ? `<div class="bnote">${this.esc(o.note)}</div>` : ''}
+      <div class="bgrid">
+        <div class="bg-a">${yourGame}</div>
+        <div class="bg-b"><section class="bcard"><header><h4>THIS WEEK</h4><span>change since last week</span></header>${this.progress({ before: b, after: o.after, extra: o.extra, lvl: o.lvl, C })}</section></div>
+        <div class="bg-c"><section class="bcard"><header><h4>SCORING SUMMARY</h4><span>${this.esc(us.abbr)} ${o.us.score} – ${o.them.score} ${this.esc(them.abbr)}</span></header>${tl || '<p class="bw-none">No scoring events were recorded for this game.</p>'}</section></div>
+        <div class="bg-d">${team}</div>
+        <div class="bg-e"><section class="bcard"><header><h4>AROUND THE PROGRAM</h4><span>this week</span></header>${this.wire(fresh)}${o.awards && o.awards.length ? `<div class="bwire">${o.awards.map((x) => `<div class="bw offer"><i>🏆</i><div><small>AWARD</small><p>${this.esc(x)}</p></div></div>`).join('')}</div>` : ''}</section></div>
+        <div class="bg-f"><section class="bcard"><header><h4>UP NEXT</h4></header>${this.upNext(C)}<button class="btn big gold bcont" id="cont" autofocus>CONTINUE<small>Enter</small></button></section></div>
+      </div>${o.autos || ''}</div>`;
+    UI.render(html);
+    const root = UI.app(); if (root && root.querySelector) {
+      root.onclick = (e) => { const r = e.target.closest && e.target.closest('.bp-r'); if (r) r.classList.toggle('open'); };
+      const go = document.getElementById('cont'); try { go.focus(); } catch (e) { }
+      this.enterKey(go);
+    }
+  },
+  // Enter presses CONTINUE while that button is on screen and no modal is open (one listener at a time)
+  enterKey(go) {
+    if (typeof document.addEventListener !== 'function' || !go) return;
+    if (this._postKey) document.removeEventListener('keydown', this._postKey);
+    const key = (e) => { if (document.getElementById('cont') !== go) { document.removeEventListener('keydown', key); return; } if (e.key === 'Enter' && !document.querySelector('#modal:not(.hidden)')) { e.preventDefault(); document.removeEventListener('keydown', key); go.click(); } };
+    document.addEventListener('keydown', key); this._postKey = key;
   },
 };

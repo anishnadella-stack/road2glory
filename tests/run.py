@@ -106,7 +106,7 @@ def main():
             env = dict(os.environ, RTG_PORT=str(port or ''), RTG_OUT=OUT)
             t0 = time.time()
             try:
-                p = subprocess.run(cmd, cwd=os.path.dirname(os.path.join(T, path)), capture_output=True, text=True, timeout=to, env=env)
+                p = subprocess.run(cmd, cwd=OUT, capture_output=True, text=True, timeout=to, env=env)
                 out = p.stdout + p.stderr; code = p.returncode
             except subprocess.TimeoutExpired as e:
                 out = (e.stdout or b'').decode(errors='ignore') if isinstance(e.stdout, bytes) else (e.stdout or ''); code = 'timeout'

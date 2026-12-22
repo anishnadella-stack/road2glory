@@ -365,6 +365,7 @@ const MATCH = {
   // ---------- apply any result (engine or sim) ----------
   applyResult(R) {
     const M = this.M, team = M.poss, opp = this.other(team);
+    if (M.poss && (R.kind === 'scrimmage' || R.kind === 'fg')) M.gmom = MOMENTUM.update(M.gmom, R, { toGo: M.toGo, down: M.down, redZone: M.ballOn >= 80, late: M.q >= 4 && Math.abs(M.score.us - M.score.them) <= 8 }, team === 'us');   // hidden gameplay momentum (v33)
     M.mom = (M.mom || 0) * 0.85;
     if (R.td || R.turnover) this.bumpMomentum(R.td ? team : opp); if (R.defTD) this.bumpMomentum(opp);
     if (R.stats) this.addStats(R.stats);
@@ -611,6 +612,7 @@ const MATCH = {
       targetBias: this.pos() === 'WR' ? 0.3 + trust / 250 : this.pos() === 'HB' ? 0.25 : 0,
       offAbbr: us ? M.usAbbr : M.oppAbbr, defAbbr: us ? M.oppAbbr : M.usAbbr, gameday: !!M.gameday, chem: CAREER.chemOf(this.C), rosters: this.rostersFor(us), userSlot: kind === 'scrimmage' ? this._uslot || undefined : undefined, keyed: us && this.pos() === 'QB' && play ? PLAYLOCK.keyed(M, play) * 0.8 : 0,
       // v32: late in a half the offense wants the clock stopped: AI ball carriers near the sideline get out of bounds
+      mom: kind === 'scrimmage' ? MOMENTUM.forOffense(M.gmom, M.poss === 'us') : 0,
       clockOut: kind === 'scrimmage' && ((M.q === 2 && M.clock <= 120) || (M.q >= 4 && M.clock <= 180 && (us ? M.score.us <= M.score.them : M.score.them <= M.score.us))),
       desperate: (M.q === 2 || M.q >= 4) && M.clock <= 10 && (M.q < 4 || (M.score.us < M.score.them && M.score.them - M.score.us <= 8 && us) || (M.score.them < M.score.us && M.score.us - M.score.them <= 8 && !us)),
     };
@@ -680,11 +682,12 @@ const MATCH = {
   // ---------- realtime loop ----------
   run() {
     cancelAnimationFrame(this.raf); this.last = performance.now(); this.acc = 0; this.msgShown = 0;
-    RN.follow(this.S, 0, true); IN.flush(); REPLAY.begin(this.S); this._chantT = 0;
+    RN.follow(this.S, 0, true); IN.flush(); REPLAY.begin(this.S); this._chantT = 0; RN.crowdBase = U.clamp((this.M.home ? 1 : -1) * (this.M.gmom || 0), 0, 1) * 0.35;   // the home crowd rides its team's momentum
     const loop = (now) => {
       this.raf = requestAnimationFrame(loop);
       let dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
       if (IN.p('Escape')) { IN.flush(); this.pause(); }
+      if (IN.p('KeyO')) CAMUI.cycle((RN.meOf(this.S) || { team: 'O' }).team);
       if (this.paused) { IN.flush(); return; }
       if (this.S.phase === 'pre' && this.S.kind === 'scrimmage' && this.S.userSlot === 'QB' && this.S.user && this.S.user.team === 'O' && IN.p('KeyV')) this.audible();
       // student section claps on big downs when the home team is on defense
@@ -698,7 +701,7 @@ const MATCH = {
       if (this.S.sfx && this.S.sfx.length) { for (const e of this.S.sfx) AUDIO.play(e); this.S.sfx.length = 0; }
       if (this.S.setup.pulse) AUDIO.pulseMix(this.S.setup.pulse.v, this.S.setup.pulse.vsUser, this.S.phase === 'live', RN.hype * 0.25);
       this.showMsgs();
-      if (this.S.phase === 'dead' && this.S.result && !this.bannerOn) this.banner(this.S.result);
+      if (this.S.phase === 'dead' && this.S.result && !this.bannerOn) { if (!this.M.simGame) OFFICIALS.call(this.S, this.M.level); this.banner(this.S.result); }
       if (this.S.over) {
         cancelAnimationFrame(this.raf); this.bannerOn = false; const rec = REPLAY.finish(); this.lastRec = rec;
         const go = () => { if (rec && PREFS.d.autoReplay && !this.M.simGame && REPLAY.worth(this.S.result)) { document.getElementById('banner').classList.add('hidden'); REPLAY.play(this, rec, () => this.playDone()); } else this.playDone(); };
@@ -707,6 +710,26 @@ const MATCH = {
       }
     };
     this.raf = requestAnimationFrame(loop);
+  },
+  // ---------- replay review and challenges (v33, OFFICIALS) ----------
+  reviewFlow(S, next) {
+    const M = this.M, rv = S.review, RL = OFFICIALS.rules(M.level); if (!RL.replay) return next();
+    M.chal = M.chal || { us: OFFICIALS.newCounts(M.level), them: OFFICIALS.newCounts(M.level) }; M.to = M.to || { us: 3, them: 3 };
+    const off = M.poss, side = OFFICIALS.hurt(rv) === 'O' ? off : (off === 'us' ? 'them' : 'us');
+    const apply = (v, who) => {
+      if (v === 'overturned') { S.result = rv.truthR; this.log('🎥 REVIEW: call overturned · ' + OFFICIALS.reason(rv, v)); }
+      else this.log('🎥 REVIEW: call stands · ' + OFFICIALS.reason(rv, v));
+      if (who !== 'booth') { const cnt = M.chal[who]; if (OFFICIALS.settle(cnt, v, M.level)) { M.to[who] = Math.max(0, M.to[who] - 1); this.log(this.abbr(who) + ' charged a timeout (failed challenge)'); } }
+      S.review.verdict = v; this.banner(S.result); setTimeout(next, 900);
+    };
+    const review = (who) => { document.getElementById('banner').classList.add('hidden'); OFFICIALS.run(this, this.lastRec, rv, who === 'booth' ? 'booth' : this.abbr(who), (v) => apply(v, who)); };
+    if (OFFICIALS.booth(rv, M.q, M.clock, M.ot) && Math.abs(rv.m) < 0.45) return review('booth');
+    if (OFFICIALS.booth(rv, M.q, M.clock, M.ot)) return next();
+    if (!OFFICIALS.canChallenge(M.chal[side], M.to[side], M.level)) return next();
+    if (side === 'us') return OFFICIALS.prompt(rv, M.chal.us.left, (y) => y ? review('us') : next());
+    const fd = S.setup.firstDownX || 999, firstDown = ((rv.truthR.endX || 0) >= fd) !== ((rv.fieldR.endX || 0) >= fd);
+    if (OFFICIALS.cpuChallenge(rv, { late: M.q >= 4 && M.clock <= 420, left: M.chal.them.left, timeouts: M.to.them, firstDown })) return review('them');
+    next();
   },
   // ---------- touchdown celebrations ----------
   // the menu comes from the league's library (CELEB.LIB); keys 1..n in order
@@ -794,6 +817,7 @@ const MATCH = {
   },
   playDone() {
     const S = this.S;
+    if (S.review && !S.review._done && !this.M.simGame) { S.review._done = true; return this.reviewFlow(S, () => this.playDone()); }
     if (S.kind === 'scrimmage' && S.result && S.result.pen && !S.result._penShown) { S.result._penShown = true; return this.penaltyCall(S.result, (N) => { N._penShown = true; S.result = N; this.playDone(); }); }
     if ((S.kind === 'fg' || S.kind === 'pat') && S.result && S.result.kickFouls && !S.result._kfDone) { S.result._kfDone = true; return this.kickFoulCall(S.result, () => this.playDone()); }
     const R = S.result, M = this.M;
@@ -850,19 +874,20 @@ const MATCH = {
     const M = this.M; if (!M) return; let { dd, spot } = this.situation();
     if (M.patPending) { dd = 'PAT'; spot = 'TRY'; } else if (M.kickoffPending) { dd = 'KICKOFF'; spot = this.abbr(M.kicking) + ' ' + M.kickFrom; }
     const bug = document.getElementById('scorebug');
-    const team = (t) => { const us = t === 'us'; const c = us ? M.usCol[0] : M.oppCol[0], rk = us ? M.usRank : M.oppRank; return `<div class="sb-team" style="--tc:${c}"><span class="sb-abbr">${rk ? `<small class="sb-rk">${rk}</small>` : ''}${us ? M.usAbbr : M.oppAbbr}</span><span class="sb-score">${M.score[t]}</span>${M.poss === t ? '<i class="sb-poss"></i>' : ''}</div>`; };
+    const team = (t) => { const us = t === 'us'; const c = us ? M.usCol[0] : M.oppCol[0], rk = us ? M.usRank : M.oppRank; const to = (M.to || { us: 3, them: 3 })[t]; return `<div class="sb-team${M.poss === t ? ' has' : ''}" style="--tc:${c}"><span class="sb-abbr">${rk ? `<small class="sb-rk">${rk}</small>` : ''}${us ? M.usAbbr : M.oppAbbr}</span><span class="sb-score">${M.score[t]}</span>${M.poss === t ? '<i class="sb-poss"></i>' : ''}<i class="sb-to">${'<u></u>'.repeat(Math.max(0, to))}${'<u class="x"></u>'.repeat(Math.max(0, 3 - to))}</i></div>`; };
     const away = M.home ? 'them' : 'us', home = M.home ? 'us' : 'them';
     const pv = this.pulse();
-    bug.innerHTML = `${team(away)}${team(home)}<div class="sb-pulse" title="Stadium Pulse"><small>PULSE</small><div class="pbar v"><div style="height:${pv}%;background:${pv >= 80 ? '#ff4d6d' : pv >= 60 ? '#ff9f1c' : '#ffd23f'}"></div></div></div><div class="sb-q">${U.ord(Math.min(M.q, 4)).toUpperCase()}<b id="sbClock">${U.clock(Math.ceil(M.clock))}</b><i class="tos">${'●'.repeat((M.to || {us:3}).us)}${'○'.repeat(3 - (M.to || {us:3}).us)}</i></div><div class="sb-pulse"><small>GAS</small><div class="pbar v"><div style="height:${Math.round(this.stam() * 100)}%;background:${this.stam() < 0.35 ? '#ff4d6d' : '#3ddc84'}"></div></div></div><div class="sb-dd">${dd}<small>${spot}</small></div>`;
+    bug.innerHTML = `${team(away)}${team(home)}<div class="sb-pulse" title="Stadium Pulse"><small>PULSE</small><div class="pbar v"><div style="height:${pv}%;background:${pv >= 80 ? '#ff4d6d' : pv >= 60 ? '#ff9f1c' : '#ffd23f'}"></div></div></div><div class="sb-q">${U.ord(Math.min(M.q, 4)).toUpperCase()}<b id="sbClock">${U.clock(Math.ceil(M.clock))}</b></div><div class="sb-pulse"><small>GAS</small><div class="pbar v"><div style="height:${Math.round(this.stam() * 100)}%;background:${this.stam() < 0.35 ? '#ff4d6d' : '#3ddc84'}"></div></div></div><div class="sb-dd">${dd}<small>${spot}</small></div>`;
   },
   pause() {
     this.paused = true; const el = document.getElementById('pause');
-    el.innerHTML = `<div class="pm"><h2>PAUSED</h2><button data-a="resume">Resume</button><button data-a="controls">Controls</button><button data-a="sim">Sim to end of game</button><button data-a="quit">Save &amp; exit to hub</button><p class="hint">Mid-game progress is saved between snaps.</p></div>`;
+    el.innerHTML = `<div class="pm"><h2>PAUSED</h2><button data-a="resume">Resume</button><button data-a="cams">Camera</button><button data-a="controls">Controls</button><button data-a="sim">Sim to end of game</button><button data-a="quit">Save &amp; exit to hub</button><p class="hint">Mid-game progress is saved between snaps.</p></div>`;
     el.classList.remove('hidden');
     el.onclick = (e) => {
       const a = e.target.dataset.a; if (!a) return;
       if (a === 'resume') { el.classList.add('hidden'); this.paused = false; }
       if (a === 'controls') UI.controlsModal();
+      if (a === 'cams') { UI.modal(`<h3>CAMERA</h3><div class="cam-box">${CAMUI.panel()}</div><div class="row"><button class="btn" data-m="close">Done</button></div>`); const mb = document.getElementById('modal'); if (mb && !mb._cam) { mb._cam = true; CAMUI.bind(mb); } }
       if (a === 'sim') { el.classList.add('hidden'); this.paused = false; cancelAnimationFrame(this.raf); this.M.simGame = true; document.getElementById('presnap').classList.add('hidden'); this.advance(); }
       if (a === 'quit') { AUDIO.silenceBeds(); this.stopJumble(); el.classList.add('hidden'); this.paused = false; cancelAnimationFrame(this.raf); IN.active = false; this.saveMid(); UI.show('hub'); if (this.C.tutorial) { TUTORIAL.exit(); return; } CAREER.hub(); }
     };

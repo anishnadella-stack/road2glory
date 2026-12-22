@@ -67,8 +67,21 @@ const P3D = {
     const m = this.mode(), on = m === 'high' || (m === 'auto' && this.gov.q <= 1), sun = h.sun;
     if (sun.castShadow !== on) { sun.castShadow = on; h.catcher.visible = on; }
     if (!on) return;
-    const fx = c.x + c.dir * 16, fz = c.y;   // three (x, z) = game (x, y)
+    const ms = m === 'high' || this.gov.q === 0 ? 2048 : 1024;   // v33: adaptive shadow-map resolution
+    if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+    const fx = c.x + c.fx * 16, fz = c.y + c.fy * 16;   // three (x, z) = game (x, y)
     sun.target.position.set(fx, 0, fz); sun.position.set(fx - 30, 60, fz + 25); sun.target.updateMatrixWorld();
+  },
+  // v33: the lighting follows the game: night games are lit by stadium banks (cooler key from high over the sideline,
+  // darker sky fill, stronger rim), overcast / rain / snow / fog flatten it (more fill, softer and lighter shadows),
+  // domes are warm and even. Changed only when the conditions change.
+  light(h, M) {
+    const W = (M && M.weather) || {}, V = (M && M.venue) || {}, key = (V.indoor ? 'dome' : W.night ? 'night' : (W.type === 'clear' || !W.type) ? 'day' : 'flat') + (W.type || '');
+    if (h.lightKey === key) return; h.lightKey = key;
+    const sun = h.sun, hemi = h.hemi || (h.hemi = h.scene.children.find((o) => o.isHemisphereLight)), rim = h.rim || (h.rim = h.scene.children.find((o) => o.isDirectionalLight && o !== sun));
+    const L = { day: [0xfff3e0, 1.8, 0xdfeaff, 0x3e5a30, 0.45, 0.7, 0.34, 0.9], night: [0xf2f5ff, 1.55, 0x8fa3c8, 0x2a3d24, 0.32, 1.05, 0.4, 0.86], flat: [0xeef1f5, 1.05, 0xd6dde6, 0x47603a, 0.72, 0.45, 0.17, 0.92], dome: [0xfff0dc, 1.35, 0xf0e6d8, 0x4a5a38, 0.62, 0.6, 0.26, 0.9] }[key.startsWith('dome') ? 'dome' : key.startsWith('night') ? 'night' : key.startsWith('flat') ? 'flat' : 'day'];
+    sun.color.setHex(L[0]); sun.intensity = L[1]; if (hemi) { hemi.color.setHex(L[2]); hemi.groundColor.setHex(L[3]); hemi.intensity = L[4]; } if (rim) rim.intensity = L[5];
+    if (h.catcher && h.catcher.material) h.catcher.material.opacity = L[6]; if (this.R) this.R.toneMappingExposure = L[7];
   },
   nearCount() { const m = this.mode(); if (m === 'high') return 12; if (m === 'performance') return 0; return [12, 8, 4, 0][this.gov.q]; },
   dprCap() { const m = this.mode(); return m === 'performance' || (m === 'auto' && this.gov.q >= 3) ? 1 : 2; },
@@ -138,7 +151,7 @@ const P3D = {
   camera(h) {
     const c = RN.cam, W = RN.W, H = RN.H, cam = h.cam;
     cam.fov = 2 * Math.atan(H / 2 / c.F) * 180 / Math.PI; cam.aspect = W / H; cam.near = 0.5; cam.far = 220;
-    cam.position.set(c.x, c.h, c.y); cam.up.set(0, 1, 0); cam.lookAt(c.x + c.dir * 10, c.h, c.y);
+    cam.position.set(c.x, c.h, c.y); cam.up.set(0, 1, 0); cam.lookAt(c.x + c.fx * 10, c.h, c.y + c.fy * 10);
     cam.setViewOffset(W, H, 0, H / 2 - c.hz, W, H); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   },
   // ---------------- materials ----------------
@@ -237,7 +250,7 @@ const P3D = {
     const c = RN.cam, seen = new Set(); let tris = 0, n = 0;
     // triangle budget: full detail only for the NEAR closest players (inside 34 yd); everyone else uses the lighter mesh
     this.govern(t0); const NEAR = this.nearCount(), dist = new Map();
-    for (const p of S.P) dist.set(p, (p.x - c.x) * c.dir);
+    for (const p of S.P) dist.set(p, RN.dep(p.x, p.y));
     const order = S.P.filter((p) => dist.get(p) >= 0.8 && dist.get(p) <= 110).sort((a, b) => dist.get(a) - dist.get(b)), rank = new Map(order.map((p, i) => [p, i]));
     // view-frustum test per character (skinned meshes have no usable static bounds): off-screen players are neither posed nor drawn
     const F = this._fr || (this._fr = { f: new THREE.Frustum(), m: new THREE.Matrix4(), s: new THREE.Sphere(), v: new THREE.Vector3() });
@@ -270,7 +283,7 @@ const P3D = {
     for (const [k, ch] of h.chars) if (!seen.has(k)) { if (ch.rig) { h.world.remove(ch.rig.root); ch.rig = null; } if (!S.P.includes(ch.p)) { this.drop(ch, h, true); h.chars.delete(k); } }
     this.ball(S, h);
     this.flags(S, h);
-    this.shadows(h, c);
+    this.light(h, M); this.shadows(h, c);
     h.R.render(h.scene, h.cam); this.frameOK();
     this.stats = { chars: n, tris, calls: h.R.info.render.calls, ms: performance.now() - t0, tri: h.R.info.render.triangles };
     return h;

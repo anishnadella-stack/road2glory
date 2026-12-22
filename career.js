@@ -449,7 +449,7 @@ const CAREER = {
       <p>Game style</p><div class="row">${opt('style', 'moments', 'Key Moments')}${opt('style', 'full', 'Every Snap')}</div>
       <div class="row"><button class="btn ghost" data-act="controls">Controls</button><button class="btn ghost" data-act="tutorial">Replay interactive tutorial</button></div></div>
       <div class="card"><h4>GAMEPLAY PRESENTATION</h4>
-      <p>Camera</p><div class="row">${Object.entries(CAMERAS).map(([k, v]) => `<button class="btn sm ${PREFS.d.camera === k ? '' : 'ghost'}" data-pref="camera:${k}">${v.name}</button>`).join('')}</div>
+      ${CAMUI.panel()}
       <p>Instant replays after big plays</p><div class="row">${pb('autoReplay', true, 'On')}${pb('autoReplay', false, 'Off')}</div>
       <p>PA announcer / referee mic (browser speech)</p><div class="row">${pb('announcer', true, 'On')}${pb('announcer', false, 'Off')}</div>
       <p>HUD</p><div class="row">${pb('hud', 'full', 'Full')}${pb('hud', 'minimal', 'Minimal')}</div>

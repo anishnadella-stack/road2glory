@@ -43,9 +43,19 @@ const A3 = {
     TE: { stride: 0.95, lean: 0.06, arm: 0.95, el: 0.1, spread: 0.02, knee: 1.0 },
     LB: { stride: 0.95, lean: 0.07, arm: 0.95, el: 0.1, spread: 0.02, knee: 1.0 },
     BIG: { stride: 0.82, lean: 0.12, arm: 0.75, el: 0.25, spread: 0.05, knee: 0.85 },
+    EDGE: { stride: 0.92, lean: 0.11, arm: 0.92, el: 0.14, spread: 0.03, knee: 0.98 },   // v33: edge rushers are not interior linemen
   },
+  // v33: each man gets his own copy of his position's style, shaded by his ratings (cached on the player): fast men
+  // open their stride, quick-twitch men pump their arms harder, heavy men stay shorter and more bent
   styleOf(p) {
-    const r = p.role || p.pos || ''; if (r === 'OL' || r === 'DL' || /^(OT|OG|C|DT|NT)$/.test(r)) return this.STYLE.BIG;
+    if (p._st && p._stK === p.role) return p._st;
+    const base = this.baseStyle(p), R = p.R || {}, n = (k) => (R[k] != null ? (R[k] - 70) / 30 : 0), wt = ((p.w || 200) - 200) / 100;
+    const s = Object.assign({}, base); s.stride *= 1 + 0.05 * n('SPD') - 0.03 * Math.max(0, wt - 0.5); s.arm *= 1 + 0.06 * n('ACC'); s.knee *= 1 + 0.04 * n('AGI'); s.lean += 0.015 * n('STR');
+    s.big = base === this.STYLE.BIG; s.agi = U.clamp(0.5 + n('AGI') * 0.5, 0.1, 1);
+    p._st = s; p._stK = p.role; return s;
+  },
+  baseStyle(p) {
+    const r = p.role || p.pos || ''; if (r === 'OL' || r === 'DL' || /^(OT|OG|C|DT|NT)$/.test(r)) return this.STYLE.BIG; if (r === 'DE') return this.STYLE.EDGE;
     if (r === 'QB') return this.STYLE.QB; if (r === 'RB' || r === 'FB' || r === 'HB') return this.STYLE.RB; if (r === 'WR' || r === 'K' || r === 'P') return this.STYLE.WR;
     if (r === 'CB' || r === 'S' || r === 'DB' || r === 'FS' || r === 'SS') return this.STYLE.DB; if (r === 'TE') return this.STYLE.TE; return this.STYLE.LB;
   },
@@ -80,7 +90,7 @@ const A3 = {
     let dy = X.yaw - sm.yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI; sm.yaw = X.yaw;
     sm.yr += (U.clamp(dy / dt, -8, 8) - sm.yr) * (1 - Math.exp(-8 * dt));
     const run = U.clamp(sp / 5.5, 0, 1), sprint = U.clamp((sp - 5) / 3, 0, 1), moving = sp > 0.35;
-    const live = S.phase === 'live', pre = S.phase === 'pre' && S.kind === 'scrimmage', big = st === this.STYLE.BIG;
+    const live = S.phase === 'live', pre = S.phase === 'pre' && S.kind === 'scrimmage', big = !!st.big;
     const back = sp > 1 && vf / sp < -0.4, lateral = sp > 0.8 && Math.abs(vl) / sp > 0.7;
     const opp = p.eng ? (p.eng.b === p ? p.eng.r : p.eng.b) : null;
     // ---- state targets ----
@@ -92,6 +102,7 @@ const A3 = {
     // live snap: everyone in an athletic base; linemen play with their hands up and their pads low
     const scrim = S.kind === 'scrimmage' && live && !p.down, nearLos = S.los != null && Math.abs(p.x - S.los) < 3.2;
     if (live && !p.down) crouchT = Math.max(crouchT, sp < 4 ? 0.2 : 0.08);
+    if (live && sm.plant > 0) crouchT = Math.max(crouchT, 0.08 + 0.2 * sm.plant);   // the dip of a planted cut
     const oLine = scrim && p.team === 'O' && (big || (p.role === 'TE' && nearLos)) && !(S.ball.holder === p);
     if (oLine && !opp) { crouchT = Math.max(crouchT, S.runPhase || S.thrown ? 0.26 : 0.36); blockT = S.runPhase || S.thrown ? 0.4 : 0.6; }
     const rusher = scrim && p.team === 'D' && (big || p.role === 'DE') && nearLos && !opp;
@@ -154,7 +165,14 @@ const A3 = {
     if ((p.pushT != null && S.t - p.pushT < 0.2) || (p.tushT != null && S.t - p.tushT < 0.2)) leanAdd += 0.55;
     sm.yawOff = yawOff; ch.yawOff = yawOff;
     // ---- torso lean, bank, twist ----
-    let lean = leanX + st.lean + run * 0.2 + sprint * 0.12 + U.clamp(sm.acc * 0.03, -0.15, 0.32) + crouch * 0.95 + (threePt ? 0.5 : 0) + leanAdd + (back ? 0.12 : 0);
+    // v33: plant on a hard cut (heading turning fast at speed): a quick dip and a lean into the new direction; quicker
+    // men (AGI) get through it faster. Decelerating men sit back on their heels (negative acc lean, below).
+    const cutRate = Math.abs(sm.yr) * sp; if (live && cutRate > 9 && !p.down && !opp) sm.plant = Math.min(1, (sm.plant || 0) + dt * (4 + 6 * st.agi)); else sm.plant = Math.max(0, (sm.plant || 0) - dt * (3 + 5 * st.agi));
+    const plant = sm.plant || 0;
+    // QB weight transfer: rock back while winding up, drive forward through the release
+    const thr = S.pass && S.pass.thrower === p ? S.t - S.pass.t0 : -1, wind = S.qbCharge && (p.slot === 'QB' || (S.tr && S.tr.passer === p)) && S.ball.holder === p;
+    const qbW = wind ? -0.1 : thr >= 0 && thr < 0.5 ? 0.24 * Math.sin(Math.PI * Math.min(1, thr / 0.5)) : 0;
+    let lean = leanX + st.lean + run * 0.2 + sprint * 0.12 + U.clamp(sm.acc * 0.03, -0.18, 0.32) + crouch * 0.95 + (threePt ? 0.5 : 0) + leanAdd + (back ? 0.12 : 0) + plant * 0.16 + qbW;
     // engaged: lean in until the chests meet at the real distance between the two players
     let oL = null;
     if (opp) { oL = this.toLocal(this.v(), opp.x, opp.y, 0, X); const D = Math.hypot(oL.x, oL.y), reach = (D / 2 - 0.34) / C.torso; lean = U.lerp(lean, Math.asin(U.clamp(reach, -0.3, 0.75)) + 0.22, 0.75); }   // arms' length: facemasks stay apart
@@ -165,7 +183,7 @@ const A3 = {
     const ph2 = sm.ph * 2 * Math.PI, pYaw = 0.13 * run * Math.sin(ph2) * g, cYaw = -pYaw * 1.5;
     const isPasser = p.slot === 'QB' || (S.tr && S.tr.passer === p);
     const statue = p.statueT != null && !p.gaveT && S.ball.holder === p, pump = p.pumpT != null && S.t - p.pumpT < 0.45 && S.ball.holder === p;
-    let twist = 0; if ((S.qbCharge && isPasser) || statue || pump) twist = -0.55; else if (S.pass && S.pass.thrower === p && S.t - S.pass.t0 < 0.3) twist = 0.35; if (cel === 'dance') twist = Math.sin((S.t || 0) * 8) * 0.5;
+    let twist = 0; if ((S.qbCharge && isPasser) || statue || pump) twist = -0.55; else if (S.pass && S.pass.thrower === p && S.t - S.pass.t0 < 0.45) twist = 0.35 * (1 - this.ease((S.t - S.pass.t0 - 0.12) / 0.33));   // follow-through unwinds instead of snapping back if (cel === 'dance') twist = Math.sin((S.t || 0) * 8) * 0.5;
     // ---- legs ----
     const md = sp > 0.3 ? [vf / sp, vl / sp] : [1, 0], stepM = step / X.sc, Lc = 0.95 * (C.lT + C.lS);
     // duty factor: the foot is on the turf for one contact length (~1 leg); faster = shorter stance, longer flight

@@ -4,7 +4,10 @@
 // =====================================================================
 const RN = {
   cv: null, g: null, W: 0, H: 0, dpr: 1,
-  cam: { x: 0, y: 0, h: 7.5, dir: 1, F: 600, hz: 60, back: 13 },
+  // v33: the camera has a yaw. fx/fy = forward on the ground plane, rx/ry = screen-right; yaw 0 + dir ±1 is the old
+  // behind-the-play camera (forward = (dir, 0), right = (0, dir)), so every older view projects exactly as before
+  cam: { x: 0, y: 0, h: 7.5, dir: 1, F: 600, hz: 60, back: 13, yaw: 0, fx: 1, fy: 0, rx: 0, ry: 1 },
+  fx: [],
   init(cv) { this.cv = cv; this.g = cv.getContext('2d'); this.resize(); window.addEventListener('resize', () => this.resize()); },
   resize() {
     const r = this.cv.getBoundingClientRect(); this.dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -14,10 +17,22 @@ const RN = {
     if (this.last) this.draw(this.last[0], this.last[1]);
   },
   proj(x, y, z) {
-    const c = this.cam, d = (x - c.x) * c.dir;
+    const c = this.cam, dx = x - c.x, dy = y - c.y, d = dx * c.fx + dy * c.fy;
     if (d < 0.7) return null;
     const s = c.F / d;
-    return { x: this.W / 2 + (y - c.y) * c.dir * s, y: c.hz + (c.h - z) * s, s, d };
+    return { x: this.W / 2 + (dx * c.rx + dy * c.ry) * s, y: c.hz + (c.h - z) * s, s, d };
+  },
+  dep(x, y) { const c = this.cam; return (x - c.x) * c.fx + (y - c.y) * c.fy; },
+  // world-space polygon (array of [x, y, z]) clipped to the near plane, then projected and filled
+  poly3(pts, fill) {
+    const N = 0.75, out = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length], da = this.dep(a[0], a[1]) - N, db = this.dep(b[0], b[1]) - N;
+      if (da >= 0) out.push(a);
+      if ((da >= 0) !== (db >= 0)) { const t = da / (da - db); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]); }
+    }
+    if (out.length < 3) return;
+    this.quad(out.map((q) => this.proj(q[0], q[1], q[2])), fill);
   },
   // follow focus with physical smoothing
   // camera system: QB cam pre-snap / in the pocket, run cam on ball carriers, ball cam on passes, kick cam, replay angles
@@ -43,26 +58,42 @@ const RN = {
   },
   crest(cx, cy, R, M, maxD) {
     const g = this.g, c = this.proj(cx, cy, 0); if (!c || c.d > maxD) return;
-    const poly = (r, n, rot) => { const pts = []; for (let i = 0; i < n; i++) { const a = rot + i / n * Math.PI * 2; pts.push(this.proj(this.clipX(cx + Math.cos(a) * r), cy + Math.sin(a) * r, 0)); } return pts; };
+    const poly = (r, n, rot) => { const pts = []; for (let i = 0; i < n; i++) { const a = rot + i / n * Math.PI * 2; pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r, 0]); } return pts; };
     const c1 = M ? M.homeCol : '#4f2683', c2 = M ? M.homeCol2 : '#c5a253';
-    g.globalAlpha = 0.92; this.quad(poly(R, 8, Math.PI / 8), c2); this.quad(poly(R * 0.86, 8, Math.PI / 8), c1);
-    g.globalAlpha = 0.35; this.quad(poly(R * 0.62, 4, 0), c2); g.globalAlpha = 1;
+    g.globalAlpha = 0.92; this.poly3(poly(R, 8, Math.PI / 8), c2); this.poly3(poly(R * 0.86, 8, Math.PI / 8), c1);
+    g.globalAlpha = 0.35; this.poly3(poly(R * 0.62, 4, 0), c2); g.globalAlpha = 1;
     const txt = M ? String(M.homeAbbr || '').slice(0, 4) : 'CBC', fs = (txt.length > 3 ? 2.1 : 2.7) * R / 6.2 * c.s;
     this.txt(g, txt, c.x, c.y, fs, 900, c2, 'rgba(0,0,0,.45)', 0.14);
   },
   // the player this screen belongs to (1v1: each side sees its own guy)
   meOf(S) { return S.setup && S.setup.mp ? S.P.find((p) => p.isUser && p.ctl === (this.view || 'A')) || null : S.user; },
+  // camera modes (v33). Offense and defense each have a preferred camera (Settings / pause / O key):
+  //   standard · wide · all22 · zoom: behind the play at different distances (the position-aware framing runs in all four)
+  //   broadcast: TV sideline view, high on the far sideline, offense moving left to right
+  //   endzone: from downfield looking back at the line (best near the goal line and on short yardage)
+  //   perspective (defense default): the position-specific defensive camera
+  camPref(side) { const d = typeof PREFS !== 'undefined' ? PREFS.d : {}; const v = side === 'D' ? (d.camD || (d.camera === 'broadcast' ? 'wide' : 'perspective')) : (d.camO || ({ elevated: 'wide', close: 'zoom', broadcast: 'wide' })[d.camera] || d.camera || 'standard'); return CAMERAS[v] ? v : (side === 'D' ? 'perspective' : 'standard'); },
+  camModeOf(S, me) {
+    const side = me ? me.team : 'O', k = this.camPref(side), C = CAMERAS[k];
+    const live = S.kind === 'scrimmage' || (S.kick && S.kick.stage >= 4);
+    return { key: k, preset: C.base ? CAMERAS[C.base] : C, persp: side === 'D' ? k === 'perspective' : (k === 'standard' || k === 'zoom'), place: live ? C.place : null };
+  },
+  nearestOpp(S, p) { let best = null; for (const o of S.P) { if (o.team === p.team || o.down) continue; const d = Math.hypot(o.x - p.x, o.y - p.y); if (!best || d < best.d) best = { p: o, d }; } return best; },
+  setAngle(a) { const c = this.cam; if (Math.abs(Math.sin(a)) < 1e-4) { const d = Math.cos(a) >= 0 ? 1 : -1; c.fx = d; c.fy = 0; c.rx = 0; c.ry = d; c.yaw = 0; c.dir = d; return; } c.fx = Math.cos(a); c.fy = Math.sin(a); c.rx = -c.fy; c.ry = c.fx; c.yaw = a - (c.dir < 0 ? Math.PI : 0); },
   follow(S, dt, snap) {
     this.t += dt || 0; this.lastDt = dt || 0.016; if (this.agents.length && dt && !S.replaying) this.updateAgents(S, dt);
-    const c = this.cam, O = this.camOverride, preset = CAMERAS[(typeof PREFS !== 'undefined' && PREFS.d.camera) || 'standard'] || CAMERAS.standard;
+    const c = this.cam, O = this.camOverride;
     const me = S.setup && S.setup.mp ? S.P.find((p) => p.isUser && p.ctl === (this.view || 'A')) : S.user;
-    const dir = (S.setup && S.setup.mp && me ? (me.team === 'O' ? 1 : -1) : S.camDir) * (O && O.flip ? -1 : 1); if (dir !== c.dir) snap = true; c.dir = dir;
-    c.F = this.H * 0.95; c.hz = this.H * 0.07;
+    const cm = O ? { key: 'replay', preset: CAMERAS.standard, persp: false, place: null } : this.camModeOf(S, me), preset = cm.preset;
+    const dir = (S.setup && S.setup.mp && me ? (me.team === 'O' ? 1 : -1) : S.camDir) * (O && O.flip ? -1 : 1); if (dir !== c.dir && !cm.place && !(O && O.place)) snap = true; c.dir = dir;
+    if (cm.key !== this._camKey) { this._camKey = cm.key; this._ease = 0.9; }   // a camera change glides instead of cutting
     let fx, fy, back = preset.back, h = preset.h;
     const b = S.ball, car = S.carrier;
     const kb = me && me.team === 'D' && (S.kind === 'fg' || S.kind === 'pat' || S.kind === 'punt') ? this.kickBlockCam(S, me) : null;
     if (kb) { fx = kb.fx; fy = kb.fy; back = kb.back; h = kb.h; }
     else if (S.kind !== 'scrimmage' && (!S.kick || S.kick.stage < 4)) { fx = S.kind === 'kickoff' ? S.los : S.los - 6; fy = 0; back = 9; h = 3.6; }
+    else if (S.phase === 'pre' && me && me.team === 'O' && (me.slot === 'RB' || me.slot === 'FB') && cm.persp) { fx = S.los + 1; fy = U.lerp(S.by, me.y, 0.35); back = preset.back + 1.5; h = preset.h + 1.2; }   // RB cam: the front and the gaps
+    else if (S.phase === 'pre' && me && me.team === 'O' && me.slot === 'TE' && cm.persp) { fx = S.los; fy = U.lerp(S.by, me.y, 0.55); back = preset.back + 1; h = preset.h + 1.5; }   // TE cam: the edge he blocks or releases from
     else if (S.phase === 'pre') {
       if (me && me.team === 'D') { fx = U.lerp(S.los + 2, me.x, 0.4); fy = U.lerp(S.by, me.y, 0.6); back = preset.back + 4; h = preset.h + 3; } // defensive cam: assignment + formation
       else if (me && me.slot !== 'QB' && me.team === 'O') { fx = S.los - 2; fy = U.lerp(S.by, me.y, 0.65); back = preset.back + 2; h = preset.h + 1.5; } // skill player: frame YOUR alignment
@@ -70,34 +101,90 @@ const RN = {
     }
     else if (b.st === 'kick' && S.kind !== 'kickoff') { fx = b.x - 2; fy = b.y * 0.5; back = 12; h = 4.5; }
     else if (b.st === 'air' && S.pass && S.pass.land) { const f = S.pass.T ? U.clamp((S.t - S.pass.t0) / S.pass.T * 2.5, 0, 1) : 1, k = 0.55 * f * f * (3 - 2 * f); fx = U.lerp(b.x, S.pass.land.x, k); fy = U.lerp(b.y, S.pass.land.y, k); back = preset.back + 2; h = preset.h + 1.3; }
-    else if (car && car.slot === 'QB' && !S.thrown && !S.runPhase && S.kind === 'scrimmage') { fx = car.x + 4 * c.dir; fy = car.y * 0.8; } // pocket view
-    else if (car) { const sp = Math.hypot(car.vx, car.vy) || 1; fx = car.x + car.vx / sp * 3; fy = car.y + car.vy / sp * 1.5; back = preset.back - 1.5; h = preset.h - 0.8; } // run cam leads the carrier
+    else if (car && car.slot === 'QB' && !S.thrown && !S.runPhase && S.kind === 'scrimmage') {   // pocket view: the routes downfield and the rush closing in
+      const qbMe = me === car, pass = S.play && S.play.type === 'pass';
+      fx = car.x + (qbMe && pass ? 6 : 4) * c.dir; fy = car.y * 0.8; if (qbMe && pass) { back = preset.back + 1.5; h = preset.h + 1.8; }
+      const rush = this.nearestOpp(S, car); if (rush && rush.d < 4) { fx = U.lerp(fx, rush.p.x, 0.15); fy = U.lerp(fy, rush.p.y, 0.25); }   // pressure pulls the frame toward the rusher
+    }
+    else if (car) {   // run cam: leads the carrier by where he will be in ~0.4 s (not just his heading), widens with speed
+      const sp = Math.hypot(car.vx, car.vy), lead = Math.min(4.5, sp * 0.42), ux = sp > 0.3 ? car.vx / sp : (car.team === 'O' ? 1 : -1) * c.dir, uy = sp > 0.3 ? car.vy / sp : 0;
+      fx = car.x + ux * lead; fy = car.y + uy * lead * 0.5; back = preset.back - 1.5 + Math.min(2.5, sp * 0.22); h = preset.h - 0.8 + Math.min(1.6, sp * 0.14);
+      if (me && me === car && me.team === 'O' && (me.slot === 'RB' || me.slot === 'FB') && S.handT != null && S.t - S.handT < 0.6) { back += 1; h += 0.8; }   // RB cam: see the hole open as the ball arrives
+    }
     else { fx = b.x; fy = b.y; }
     if (S.kind === 'kickoff' && S.kick && S.kick.stage >= 4) { back = 16; h = 9; }
     // defense cam: keep YOUR defender and the ball both in frame — higher and further back, centred between them
     const du = me && me.team === 'D' ? me : null;
     let defCam = !!kb;
-    if (!O && du && !du.down && S.kind === 'scrimmage' && car !== du && !(S.phase === 'pre' && S.mpPick)) {
+    if (!O && du && !du.down && S.kind === 'scrimmage' && car !== du && !(S.phase === 'pre' && S.mpPick) && cm.persp) {
       const v = this.defCam(S, du, preset); fx = v.fx; fy = v.fy; back = v.back; h = v.h; defCam = true; this._camSrc = v.tag;
     }
     // receiver cam: on pass plays follow YOU, pulled back far enough to see the QB deliver it to you
-    if (!O && me && me.team === 'O' && me.slot !== 'QB' && me !== car && S.kind === 'scrimmage' && S.phase !== 'pre' && S.play && S.play.type === 'pass' && !S.caught && !S.runPhase && !(S.pass && S.pass.away)) {
+    if (!O && cm.persp && me && me.team === 'O' && me.slot !== 'QB' && me !== car && S.kind === 'scrimmage' && S.phase !== 'pre' && S.play && S.play.type === 'pass' && !S.caught && !S.runPhase && !(S.pass && S.pass.away)) {
       const qb = S.P.find((p) => p.team === 'O' && p.slot === 'QB'), air = b.st === 'air';
       if (qb && (air || car === qb)) {
         const ax = air ? b.x : qb.x, ay = air ? b.y : qb.y, gap = Math.hypot(me.x - ax, me.y - ay), w = air && S.pass.target === me ? 0.5 : 0.62;
         fx = U.lerp(ax, me.x, w); fy = U.lerp(ay, me.y, 0.72); back = preset.back + 2 + Math.min(9, gap * 0.3); h = preset.h + 1.5 + Math.min(6, gap * 0.2); defCam = true;
       }
     }
-    if (O) { fx = b.x; fy = b.y; back = O.back; h = O.h; }
-    const tx = fx - c.dir * back, ty = U.clamp(fy * (defCam ? 0.9 : 0.75), -18, 18); this._camT = [tx, ty, h, defCam ? this._camSrc : 'std']; this._camLook = [fx, fy];
-    // critically damped spring with a speed cap: framing changes (snap, throw, catch, tackle) ease in and out
-    // instead of whipping the lens across the field in a frame or two
-    if (snap || !(dt > 0) || c.vx == null) { if (snap || c.vx == null) { c.x = snap ? tx : c.x; c.y = snap ? ty : c.y; c.h = snap ? h : c.h; } c.vx = c.vy = c.vh = 0; }
-    else {
-      const w = defCam ? 3.4 : 3.9, d = Math.min(dt, 0.05), sp = (pos, v, T, vmax) => { const a = U.clamp(w * w * (T - pos) - 2 * w * v, -vmax * 3, vmax * 3); v = U.clamp(v + a * d, -vmax, vmax); return [pos + v * d, v]; };
-      [c.x, c.vx] = sp(c.x, c.vx, tx, 24); [c.y, c.vy] = sp(c.y, c.vy, ty, 18); [c.h, c.vh] = sp(c.h, c.vh, h, 9);
+    if (O) { fx = b.x; fy = b.y; back = O.back; h = O.h; if (O.focus) { fx = O.focus[0]; fy = O.focus[1]; } }
+    // ball and action stay in frame: widen until the ball (and the man it is going to) fits inside the lens
+    if (!O && !cm.place && S.phase !== 'pre') {
+      const halfW = 0.42 * this.W / (this.H * 0.95), chk = [[b.x, b.y, 10]]; if (b.st === 'air' && S.pass && S.pass.target) chk.push([S.pass.target.x, S.pass.target.y, 10]);
+      if (me && me.team === 'D' && !me.down && !defCam) chk.push([me.x, me.y, 14]);   // a defender always sees himself (non-perspective defensive cameras)
+      for (const q of chk) {
+        let d = (q[0] - (fx - c.dir * back)) * c.dir;
+        const dMin = 1.5 + h * 1.15;   // nearer than this he drops below the bottom edge (or is behind the lens): back up
+        if (d < dMin) { const add = Math.min(q[2] + 8, (dMin - d) / 0.6); back += add; h += add * 0.4; d += add; }
+        const need = Math.abs(q[1] - fy * (defCam ? 0.9 : 0.75)) / halfW - d; if (need > 0) { const add = Math.min(q[2], need * 0.8); back += add; h += add * 0.45; }
+      }
     }
-    const PU = S.setup.pulse; if (!O && PU && PU.vsUser && PU.v > 0.55) { const a = (PU.v - 0.55) * 0.12 * (S.phase === 'pre' ? 1 : 0.5); c.y += Math.sin(this.t * 31) * a; c.h += Math.cos(this.t * 27) * a; }
+    const look = [fx, fy]; this._camLook = look;
+    // placement: where the lens is (px, py, ph), which way it points (ang), its focal length and horizon (lens shift)
+    let px, py, ph, ang, F = this.H * 0.95, hz = this.H * 0.07;
+    const place = (O && O.place) || cm.place;
+    if (place === 'broadcast') {   // far sideline, high, panning: offense always moves left to right
+      const side = 1, dist = (O && O.dist) || 34, cx = U.lerp(50, fx, 0.82);
+      px = cx; py = side * (PHY.HALFW + dist); ph = (O && O.h) || 19; F = this.H * ((O && O.zoom) || 1.75);
+      ang = Math.atan2(fy * 0.4 - py, fx - px); const dl = Math.hypot(fx - px, fy * 0.4 - py); hz = this.H * 0.56 - ph * F / dl;
+    } else if (place === 'endzone') {   // downfield, looking back at the line of scrimmage / the ball
+      const tgt = S.phase === 'pre' ? S.los : fx, gx = Math.min(Math.max(tgt + 24, me && me.team === 'D' && !me.down ? me.x + 10 : -99), 128);   // a defender stays in front of the lens
+      px = gx; py = U.clamp(fy * 0.5, -12, 12); ph = (O && O.h) || 6.5; ang = Math.atan2(fy - py, tgt - px); F = this.H * 1.05;
+      const dl = Math.max(4, Math.hypot(tgt - px, fy - py)); hz = this.H * 0.5 - ph * F / dl;
+    } else if (place === 'pylon' || place === 'sideline' || place === 'pocket') {   // replay angles that frame one spot
+      const sp = (O && O.spot) || [fx, fy], sd = sp[1] >= 0 ? 1 : -1;
+      if (place === 'pylon') { const gx = sp[0] >= 50 ? 111.5 : -11.5; px = gx; py = sd * (PHY.HALFW + 1.5); ph = 1.6; }
+      else if (place === 'sideline') { px = sp[0] - 4 * (O && O.lead || 1); py = sd * (PHY.HALFW + 7); ph = 1.9; }
+      else { const qd = (O && O.qdir) || 1; px = sp[0] - qd * 7; py = sp[1] + 3; ph = 3.2; }
+      ang = Math.atan2(sp[1] - py, sp[0] - px); F = this.H * ((O && O.zoom) || 1.6); const dl = Math.max(3, Math.hypot(sp[0] - px, sp[1] - py)); hz = this.H * 0.5 - (ph - 0.9) * F / dl;
+    } else {
+      px = fx - c.dir * back; py = U.clamp(fy * (defCam ? 0.9 : 0.75), -18, 18); ph = h; ang = c.dir > 0 ? 0 : Math.PI;
+      const hk = (O && O.hzK) || preset.hzK; if (hk) { const dl = Math.max(4, back); hz = this.H * hk - h * F / dl; }   // all-22 / skycam: aim the lens down at the action
+    }
+    this._camT = [px, py, ph, defCam ? this._camSrc : (place || 'std')];
+    // critically damped springs with speed caps on position, height, heading and lens: framing changes (snap, throw,
+    // catch, tackle, turnover, camera switch) ease in and out; a big jump in the target briefly softens the spring
+    const T = c._t || (c._t = {});
+    if (T.px != null && !snap) { const jump = Math.hypot(px - T.px, py - T.py); if (jump > 8) this._ease = Math.max(this._ease || 0, Math.min(0.8, jump / 30)); }
+    T.px = px; T.py = py;
+    if (snap || !(dt > 0) || c.vx == null) {
+      if (snap || c.vx == null) { c.x = px; c.y = py; c.h = ph; c.ang = ang; c.F = F; c.hz = hz; }
+      c.vx = c.vy = c.vh = c.va = c.vF = c.vz = 0;
+    } else {
+      this._ease = Math.max(0, (this._ease || 0) - dt);
+      const w = (defCam ? 3.4 : 3.9) * (1 - 0.55 * Math.min(1, this._ease || 0)), d = Math.min(dt, 0.05), sp = (pos, v, T2, vmax) => { const a = U.clamp(w * w * (T2 - pos) - 2 * w * v, -vmax * 3, vmax * 3); v = U.clamp(v + a * d, -vmax, vmax); return [pos + v * d, v]; };
+      [c.x, c.vx] = sp(c.x, c.vx, px, place ? 40 : 24); [c.y, c.vy] = sp(c.y, c.vy, py, place ? 40 : 18); [c.h, c.vh] = sp(c.h, c.vh, ph, 12);
+      let da = ang - (c.ang == null ? ang : c.ang); da = Math.atan2(Math.sin(da), Math.cos(da)); let a0 = c.ang == null ? ang : c.ang;
+      [a0, c.va] = sp(a0, c.va || 0, a0 + da, 2.4); c.ang = a0;
+      [c.F, c.vF] = sp(c.F, c.vF || 0, F, this.H * 2); [c.hz, c.vz] = sp(c.hz, c.vz || 0, hz, this.H * 2.5);
+    }
+    this.setAngle(c.ang);
+    // v33 restrained impact: a big hit nudges the lens (decays in ~0.3 s) and kicks up a little turf; nothing flashes
+    if (S.tk && S.tk !== this._lastTk && !S.replaying) { this._lastTk = S.tk; const tk = S.tk, big = tk.hit || ((tk.kind === 'shoulder' || tk.kind === 'hit') && tk.speed > 4.5) || tk.speed > 7;
+      if (big) { this._jolt = { t: 0, a: Math.min(0.22, 0.08 + tk.speed * 0.018) }; const cy = S.carrier ? S.carrier.y : S.ball.y; for (let i = 0; i < 9; i++) { const a2 = i / 9 * 6.283 + (tk.speed % 1); this.fx.push({ x: tk.x + Math.cos(a2) * 0.2, y: cy + Math.sin(a2) * 0.2, z: 0.05, vx: Math.cos(a2) * 1.6, vy: Math.sin(a2) * 1.6, vz: 1.2 + (i % 3) * 0.5, t: 0, life: 0.55 }); } } }
+    if (this._jolt && dt > 0) { const J = this._jolt; J.t += dt; const k = Math.max(0, 1 - J.t / 0.3); c.h += Math.sin(J.t * 55) * J.a * k * 0.6; c.x -= c.fx * J.a * k * 0.4; c.y -= c.fy * J.a * k * 0.4; if (k <= 0) this._jolt = null; }
+    // crowd noise rattles the lens a little (half the old amplitude, mostly before the snap)
+    const PU = S.setup.pulse; if (!O && PU && PU.vsUser && PU.v > 0.55) { const a = (PU.v - 0.55) * 0.06 * (S.phase === 'pre' ? 1 : 0.4); c.y += Math.sin(this.t * 31) * a * c.ry; c.x += Math.sin(this.t * 31) * a * c.rx; c.h += Math.cos(this.t * 27) * a; }
   },
   // Kick-block camera (FG / PAT / punt, the human is on the rush): low, behind YOUR rusher, aimed at the hold spot
   // (or the punter) so the lane, the protection and the ball are all in front of you. Once the ball is up it widens
@@ -144,10 +231,11 @@ const RN = {
       lx = cx; ly = cyy; tag = 'lb'; wMe = 0.55; bk = 6.5 + Math.min(5, Math.abs(du.x - cx) * 0.3); hh = 4.2;
     } else if (pos === 'DE') {   // the tackle you're beating, with the QB in the background (not the subject)
       const ot = (du.eng && du.eng.b) || nearest(O2, (p) => p.role === 'OL'), q = qb || b;
-      lx = ot ? U.lerp(ot.x, q.x, 0.3) : q.x; ly = ot ? U.lerp(ot.y, q.y, 0.25) : q.y; tag = 'de'; wMe = 0.62; bk = 5.2; hh = 2.7;
+      lx = ot ? U.lerp(ot.x, q.x, 0.5) : q.x; ly = ot ? U.lerp(ot.y, q.y, 0.45) : q.y; tag = 'de'; wMe = 0.55; bk = 6.6; hh = 3.6;   // v33: tackle AND quarterback in frame
     } else {   // DT: the interior linemen on you, and the ball if it's handed off inside
-      const ol = (du.eng && du.eng.b) || nearest(O2, (p) => p.role === 'OL'); lx = ol ? ol.x : S.los; ly = ol ? ol.y : du.y; tag = 'dt'; wMe = 0.65; bk = 5; hh = 2.9;
+      const ol = (du.eng && du.eng.b) || nearest(O2, (p) => p.role === 'OL'), q = qb || b; lx = ol ? U.lerp(ol.x, q.x, 0.35) : S.los; ly = ol ? U.lerp(ol.y, q.y, 0.35) : du.y; tag = 'dt'; wMe = 0.58; bk = 6.2; hh = 3.5;
     }
+    if (!L && (pos === 'CB' || pos === 'S')) { lx = U.lerp(lx, b.x, 0.14); ly = U.lerp(ly, b.y, 0.14); bk += 1; }   // v33: a little of the quarterback stays in the coverage view
     // ball in the air: stay on your man / your area, but lean the frame toward the football (CB/S/LB more, the rush less)
     if (L && !S.pass.away) { const fl2 = S.pass.T ? U.clamp((S.t - S.pass.t0) / S.pass.T, 0, 1) : 1, bx = U.lerp(b.x, L.x, 0.35 + 0.4 * fl2), by = U.lerp(b.y, L.y, 0.35 + 0.4 * fl2), k = pos === 'DE' || pos === 'DT' ? 0.45 : 0.5;
       lx = U.lerp(lx, bx, k); ly = U.lerp(ly, by, k); const gp = Math.hypot(du.x - bx, du.y - by); bk += Math.min(8, gp * 0.28); hh += Math.min(5, gp * 0.18); tag += '+ball'; }
@@ -188,17 +276,17 @@ const RN = {
   },
   domeWalls(M) {
     const HW = PHY.HALFW, yw = HW + 10.5, z1 = 14, c = this.cam, tc = (M && M.homeCol) || '#4f2683', tc2 = (M && M.homeCol2) || '#ffd23f';
-    const P = (x, y, z) => this.proj(x, y, z), x0 = this.clipX(-25), x1 = this.clipX(125);
+    const P = (x, y, z) => this.proj(x, y, z), PW = (x, y, z) => [x, y, z], x0 = -25, x1 = 125;
     for (const s of [-1, 1]) {   // side walls: pad band, wall, a team-color stripe
       const y = s * yw;
-      this.quad([P(x0, y, 0), P(x1, y, 0), P(x1, y, z1), P(x0, y, z1)], '#3a414e');
-      this.quad([P(x0, y, 0), P(x1, y, 0), P(x1, y, 2.2), P(x0, y, 2.2)], tc);
-      this.quad([P(x0, y, 2.2), P(x1, y, 2.2), P(x1, y, 2.6), P(x0, y, 2.6)], tc2);
-      for (let x = 0; x <= 100; x += 25) { const a = this.clipX(x + 3), b = this.clipX(x + 12); if (Math.abs(b - a) < 1) continue; this.quad([P(a, y, 6), P(b, y, 6), P(b, y, 10.5), P(a, y, 10.5)], x % 50 ? tc2 : tc); }
+      this.poly3([PW(x0, y, 0), PW(x1, y, 0), PW(x1, y, z1), PW(x0, y, z1)], '#3a414e');
+      this.poly3([PW(x0, y, 0), PW(x1, y, 0), PW(x1, y, 2.2), PW(x0, y, 2.2)], tc);
+      this.poly3([PW(x0, y, 2.2), PW(x1, y, 2.2), PW(x1, y, 2.6), PW(x0, y, 2.6)], tc2);
+      for (let x = 0; x <= 100; x += 25) { const a = x + 3, b = x + 12; this.poly3([PW(a, y, 6), PW(b, y, 6), PW(b, y, 10.5), PW(a, y, 10.5)], x % 50 ? tc2 : tc); }
     }
     const xe = c.dir > 0 ? 125 : -25;   // the far end wall the camera looks at, with a big team banner
-    this.quad([P(xe, -yw, 0), P(xe, yw, 0), P(xe, yw, z1), P(xe, -yw, z1)], '#333a46');
-    this.quad([P(xe, -yw, 0), P(xe, yw, 0), P(xe, yw, 2.2), P(xe, -yw, 2.2)], tc);
+    this.poly3([PW(xe, -yw, 0), PW(xe, yw, 0), PW(xe, yw, z1), PW(xe, -yw, z1)], '#333a46');
+    this.poly3([PW(xe, -yw, 0), PW(xe, yw, 0), PW(xe, yw, 2.2), PW(xe, -yw, 2.2)], tc);
     const a = P(xe, -14, 5), b = P(xe, 14, 11.5);
     if (a && b) { const g = this.g; g.fillStyle = tc; g.fillRect(Math.min(a.x, b.x), b.y, Math.abs(b.x - a.x), a.y - b.y); g.fillStyle = tc2; g.font = `900 ${Math.max(10, (a.y - b.y) * 0.5)}px Oswald, Impact`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText((M && M.homeAbbr) || 'PRACTICE', (a.x + b.x) / 2, (a.y + b.y) / 2); }
   },
@@ -208,11 +296,11 @@ const RN = {
     pts.forEach((p, i) => { if (!p) return; ok = true; i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y); });
     if (!ok) return; g.closePath(); g.fillStyle = fill; g.fill();
   },
-  clipX(x) { const c = this.cam, near = c.x + c.dir * 0.75; return c.dir > 0 ? Math.max(x, near) : Math.min(x, near); },
+  clipX(x) { const c = this.cam; if (c.yaw) return x; const near = c.x + c.dir * 0.75; return c.dir > 0 ? Math.max(x, near) : Math.min(x, near); },   // legacy axis clip (yawed views use poly3)
   // ground stripe drawn as a true quad so width shrinks correctly with distance
   gline(x1, y1, x2, y2, col, w) {
     const [ux, uy] = U.unit(x2 - x1, y2 - y1), nx = -uy * w / 2, ny = ux * w / 2;
-    const c = this.cam, near = 0.75, d1 = (x1 - c.x) * c.dir, d2 = (x2 - c.x) * c.dir;
+    const near = 0.75, d1 = this.dep(x1, y1), d2 = this.dep(x2, y2);
     if (d1 < near && d2 < near) return;
     if (d1 < near) { const t = (near - d1) / (d2 - d1); x1 += (x2 - x1) * t; y1 += (y2 - y1) * t; }
     if (d2 < near) { const t = (near - d2) / (d1 - d2); x2 += (x1 - x2) * t; y2 += (y1 - y2) * t; }
@@ -221,17 +309,14 @@ const RN = {
   line3(x1, y1, z1, x2, y2, z2, col, w) {
     if (z1 < 0.06 && z2 < 0.06) return this.gline(x1, y1, x2, y2, col, w);
     // clip to near plane
-    const c = this.cam, d1 = (x1 - c.x) * c.dir, d2 = (x2 - c.x) * c.dir, nearD = 0.75;
+    const d1 = this.dep(x1, y1), d2 = this.dep(x2, y2), nearD = 0.75;
     if (d1 < nearD && d2 < nearD) return;
     if (d1 < nearD) { const t = (nearD - d1) / (d2 - d1); x1 += (x2 - x1) * t; y1 += (y2 - y1) * t; z1 += (z2 - z1) * t; }
     if (d2 < nearD) { const t = (nearD - d2) / (d1 - d2); x2 += (x1 - x2) * t; y2 += (y1 - y2) * t; z2 += (z1 - z2) * t; }
     const a = this.proj(x1, y1, z1), b = this.proj(x2, y2, z2); if (!a || !b) return;
     const g = this.g; g.strokeStyle = col; g.lineWidth = Math.max(1, w * (a.s + b.s) / 2); g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
   },
-  rect3(x1, x2, y1, y2, fill) {
-    x1 = this.clipX(x1); x2 = this.clipX(x2); if (Math.abs(x2 - x1) < 0.01) return;
-    this.quad([this.proj(x1, y1, 0), this.proj(x2, y1, 0), this.proj(x2, y2, 0), this.proj(x1, y2, 0)], fill);
-  },
+  rect3(x1, x2, y1, y2, fill) { this.poly3([[x1, y1, 0], [x2, y1, 0], [x2, y2, 0], [x1, y2, 0]], fill); },
 
   draw(S, M) {
     this._S = S;
@@ -283,8 +368,8 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     // end zones: team-colour wash, the nickname in outlined block letters, and a crest either side
     for (const [ex, txt] of [[-5, M ? M.ezTxt[0] : 'CADETS'], [105, M ? M.ezTxt[1] : 'CADETS']]) {
       const p = this.proj(ex, 0, 0); if (!p || p.d > 120) continue;
-      const x0 = ex < 50 ? -10 : 100, x1 = ex < 50 ? 0 : 110, ez = [this.proj(this.clipX(x0), -PHY.HALFW, 0), this.proj(this.clipX(x1), -PHY.HALFW, 0), this.proj(this.clipX(x1), PHY.HALFW, 0), this.proj(this.clipX(x0), PHY.HALFW, 0)];
-      if (V.ez !== 'checker') { g.globalAlpha = 0.55; this.quad(ez, M ? M.homeCol : '#4f2683'); g.globalAlpha = 1; }
+      const x0 = ex < 50 ? -10 : 100, x1 = ex < 50 ? 0 : 110, ez = [[x0, -PHY.HALFW, 0], [x1, -PHY.HALFW, 0], [x1, PHY.HALFW, 0], [x0, PHY.HALFW, 0]];
+      if (V.ez !== 'checker') { g.globalAlpha = 0.55; this.poly3(ez, M ? M.homeCol : '#4f2683'); g.globalAlpha = 1; }
       this.txt(g, txt, p.x, p.y, 3.4 * p.s, 900, V.ezTxtCol || 'rgba(255,255,255,0.92)', V.ezTxtCol ? '#ffffff' : M ? M.homeCol2 : '#c5a253', 0.12);
       for (const sy of [-19, 19]) this.crest(ex, sy, 2.6, M, 110);
     }
@@ -319,9 +404,9 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     }
     // entities depth-sorted (far first)
     if (indoor) this.domeWalls(M); else this.stands(M);
-    const ents = S.P.map((p) => ({ k: 'p', o: p, d: (p.x - c.x) * c.dir }));
-    for (const a of this.agents) ents.push({ k: 'a', o: a, d: (a.x - c.x) * c.dir });
-    if (!S.noBall) ents.push({ k: 'b', o: S.ball, d: (S.ball.x - c.x) * c.dir - 0.05 });
+    const ents = S.P.map((p) => ({ k: 'p', o: p, d: this.dep(p.x, p.y) }));
+    for (const a of this.agents) ents.push({ k: 'a', o: a, d: this.dep(a.x, a.y) });
+    if (!S.noBall) ents.push({ k: 'b', o: S.ball, d: this.dep(S.ball.x, S.ball.y) - 0.05 });
     ents.sort((a, b) => b.d - a.d);
     for (const e of ents) if (e.k === 'p') this.shadow(e.o); else if (e.k === 'b') this.ballShadow(S.ball);
     // players and the ball: real 3D characters on the WebGL layer (2D figures only for anyone whose meshes are still being built)
@@ -334,6 +419,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       if (h) { this._g0 = this.g; this.g = g = h.og; P3D.labels(S, h); } // everything after this (icons, weather, HUD) goes on the overlay above the players
     } else { if (typeof P3D !== 'undefined') P3D.hide(this.cv); for (const e of ents) e.k === 'p' ? this.player(e.o, S) : e.k === 'a' ? this.agent(e.o) : this.drawBall(S.ball, S); }
     if (!use3 || !this._3dOn) this.drawFlags(S);
+    this.drawFx(S);
     // QB receiver icons
     if (RN.meOf(S) && RN.meOf(S).slot === 'QB' && S.kind === 'scrimmage' && !S.thrown && S.play.type === 'pass') {
       QB_KEYS.forEach((slot, i) => {
@@ -447,7 +533,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
   skinFor(seed) { return ['#f1c9a5', '#d9a97c', '#b9835a', '#8d5a3b', '#6b4127', '#4a2c1a'][Math.abs(seed | 0) % 6]; },
   // ---------------- grounded / recovering player: torso angle, hip height and knee bend from ANIM keyframes ----------------
   downBody(p, S, s, k, U_, skin, bw, H, glove, lw, B) {
-    const g = this.g, dir = (p.face[1] * this.cam.dir >= 0 ? 1 : -1), Hs = H / 2.03, Ll = 0.98 * k * Hs, Lt = 0.64 * k * Hs, hr = 0.25 * k;
+    const g = this.g, dir = ((p.face[0] * this.cam.rx + p.face[1] * this.cam.ry) >= 0 ? 1 : -1), Hs = H / 2.03, Ll = 0.98 * k * Hs, Lt = 0.64 * k * Hs, hr = 0.25 * k;
     const lying = B.a > 1.1, hipY = s.y - Math.max(0.1, B.hip) * Ll, hipX = s.x + (lying ? -dir * 0.15 * k : 0);
     const sh = [hipX + dir * Math.sin(B.a) * Lt * (lying ? 1.35 : 1), hipY - Math.cos(B.a) * Lt];
     const head = [sh[0] + dir * Math.sin(B.a) * 0.32 * k, sh[1] - Math.cos(B.a) * 0.32 * k + (lying ? -0.02 * k : 0)];
@@ -517,7 +603,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       g.fillStyle = U_.jersey; g.beginPath(); g.ellipse(s.x, s.y - 0.22 * k, 0.5 * H * k, 0.26 * k, 0, 0, 6.283); g.fill(); return;
     }
     const pv = S.phase === 'pre' && p.preV ? p.preV : null, sp = pv ? Math.hypot(pv[0], pv[1]) : Math.hypot(p.vx, p.vy), run = Math.min(1, sp / 5.5), ph = p.anim;
-    const facing = p.face[0] * this.cam.dir; // >0: running away from camera (we see his back)
+    const facing = (p.face[0] * this.cam.fx + p.face[1] * this.cam.fy); // >0: running away from camera (we see his back)
     const away = facing > -0.15;
     // backpedal: moving opposite to the way he faces (DBs/LBs in coverage)
     const back = sp > 1.2 && (p.vx * p.face[0] + p.vy * p.face[1]) / sp < -0.4;
@@ -532,7 +618,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     if (p.move === 'hit') { crouch = 0.25; armsFwd = 0.8; }
     if (S.qbCharge && p.slot === 'QB') throwArm = -1; // cocked
     if (S.pass && S.pass.thrower === p && S.t - S.pass.t0 < 0.28) throwArm = 1; // release & follow-through
-    const hk = p.celeb === 'heisman' ? U.clamp(p.celebK || 0, 0, 1) : 0, fwdS = p.face[1] * this.cam.dir >= 0 ? 1 : -1;
+    const hk = p.celeb === 'heisman' ? U.clamp(p.celebK || 0, 0, 1) : 0, fwdS = (p.face[0] * this.cam.rx + p.face[1] * this.cam.ry) >= 0 ? 1 : -1;
     if (p.celeb && p.celeb !== 'heisman') armsUp = p.celeb === 'ref' ? 0 : 1;
     if (hk) crouch = Math.max(crouch, 0.18 * hk);
     if (S.ball.st === 'air' && S.pass && !S.pass.away && p.slot !== 'QB') { const L = S.pass.land, tl = S.pass.t0 + S.pass.T - S.t; if (tl < 0.7 && Math.hypot(L.x - p.x, L.y - p.y) < 2.6) armsUp = 1; }
@@ -543,7 +629,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     // body bob & lean: sprinting players lean forward and bounce; heavier players bounce less
     const bob = Math.abs(Math.sin(ph)) * 0.05 * k * run * (1 - wf * 0.5), fwd = run * (0.12 + (p.R && p.R.SPD ? (p.R.SPD - 60) / 400 : 0)) * k;
     const hipY = s.y - (0.98 - crouch * 0.42) * k * H / 2.03 - bob, shY = s.y - (1.62 - crouch * 0.72) * k * H / 2.03 - bob;
-    const lean = U.clamp(p.vy * this.cam.dir * 0.022, -0.2, 0.2), hx = s.x + lean * k * 0.6, sx = s.x + lean * k * 1.6 + (away ? 0 : 0) * fwd;
+    const lean = U.clamp((p.vx * this.cam.rx + p.vy * this.cam.ry) * 0.022, -0.2, 0.2), hx = s.x + lean * k * 0.6, sx = s.x + lean * k * 1.6 + (away ? 0 : 0) * fwd;
     g.lineCap = 'round'; g.lineJoin = 'round';
     // legs: thigh (pants + pads) + calf (sock) + cleat, knee drive scales with speed and stride with SPD
     const base = crouch > 0.3 ? 0.55 : back ? 0.42 : 0.36, stride = 0.07 + (p.R && p.R.SPD ? (p.R.SPD - 60) / 900 : 0);
@@ -630,7 +716,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       const SP = U_.stripes || [U_.stripe], sw = hr * (SP.length > 1 ? 0.1 : 0.22);
       if (SP.length) SP.forEach((c, i) => { g.fillStyle = c; g.fillRect(hxh - sw * SP.length / 2 + i * sw, hy - hr * 1.02, sw, away ? hr * 1.6 : hr * 0.75); });
       g.fillStyle = 'rgba(255,255,255,0.42)'; g.beginPath(); g.ellipse(hxh - hr * 0.4, hy - hr * 0.45, hr * 0.26, hr * 0.13, -0.6, 0, 6.283); g.fill();
-      if (U_.numHelmet && k > 11 && Math.abs(p.face[1]) > 0.3) this.txt(g, p.num, hxh + (p.face[1] * this.cam.dir > 0 ? 1 : -1) * hr * 0.42, hy + hr * 0.05, hr * 0.55, 900, this.isLight(U_.helmet) ? '#111' : '#fff');
+      if (U_.numHelmet && k > 11 && Math.abs(p.face[1]) > 0.3) this.txt(g, p.num, hxh + ((p.face[0] * this.cam.rx + p.face[1] * this.cam.ry) > 0 ? 1 : -1) * hr * 0.42, hy + hr * 0.05, hr * 0.55, 900, this.isLight(U_.helmet) ? '#111' : '#fff');
       if (!away) {
         // face behind the mask
         g.fillStyle = skin; g.beginPath(); g.ellipse(hxh, hy + hr * 0.25, hr * 0.52, hr * 0.44, 0, 0, 6.283); g.fill();
@@ -648,7 +734,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
         g.fillStyle = '#222'; g.fillRect(hxh - hr * 0.3, hy + hr * 0.82, hr * 0.6, hr * 0.12); // rear bumper
       }
       // side decal (team monogram) when the helmet is seen in profile
-      if (k > 12 && Math.abs(p.face[1]) > 0.35 && this._abbr && !U_.numHelmet) { const sd = p.face[1] * this.cam.dir > 0 ? 1 : -1, tm = p.team === 'O' ? this._abbr[0] : this._abbr[1]; if (tm) this.txt(g, tm.slice(0, 1), hxh + sd * hr * 0.45, hy - hr * 0.05, hr * 0.62, 900, U_.stripe); }
+      if (k > 12 && Math.abs(p.face[1]) > 0.35 && this._abbr && !U_.numHelmet) { const sd = (p.face[0] * this.cam.rx + p.face[1] * this.cam.ry) > 0 ? 1 : -1, tm = p.team === 'O' ? this._abbr[0] : this._abbr[1]; if (tm) this.txt(g, tm.slice(0, 1), hxh + sd * hr * 0.45, hy - hr * 0.05, hr * 0.62, 900, U_.stripe); }
     }
     // selected-player marker (CFB style: ring + star above)
     if (p.isUser && !this._rp && (!this._mpView || p.ctl === this.view)) {
@@ -762,28 +848,29 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
   },
   // a hedge row in front of the wall (Georgia: "between the hedges")
   hedge(M, y0, xs, side) {
-    const P = (x, yy, z) => this.proj(x, side * yy, z), y = y0 - 1.8;
-    this.quad([P(xs[0], y, 0), P(xs[1], y, 0), P(xs[1], y, 1.8), P(xs[0], y, 1.8)], '#1d4a22');
-    this.quad([P(xs[0], y, 1.8), P(xs[1], y, 1.8), P(xs[1], y + 1.2, 1.9), P(xs[0], y + 1.2, 1.9)], '#2c6a32');
+    const PW = (x, yy, z) => [x, side * yy, z], P = (x, yy, z) => this.proj(x, side * yy, z), y = y0 - 1.8;
+    this.poly3([PW(xs[0], y, 0), PW(xs[1], y, 0), PW(xs[1], y, 1.8), PW(xs[0], y, 1.8)], '#1d4a22');
+    this.poly3([PW(xs[0], y, 1.8), PW(xs[1], y, 1.8), PW(xs[1], y + 1.2, 1.9), PW(xs[0], y + 1.2, 1.9)], '#2c6a32');
   },
   // venue architecture: upper deck, press box, video boards, light towers (scaled by venue tier)
   venueExtras(M, V, layer) {
-    const g = this.g, c = this.cam, HW = PHY.HALFW, P = (x, y, z) => this.proj(x, y, z), xs = [this.clipX(-21 - V.rows * 1.35), this.clipX(121 + V.rows * 1.35)];
+    const g = this.g, c = this.cam, HW = PHY.HALFW, P = (x, y, z) => this.proj(x, y, z), PW = (x, y, z) => [x, y, z], xs = [-21 - V.rows * 1.35, 121 + V.rows * 1.35];
     const lowerTop = HW + 11 + V.rows * 1.35, lowerZ = 1.2 + V.rows * 0.75;
     if (V.shape === 'hs') {   // press box on top of the home grandstand; four light poles
       const rows = V.rows, zt = 1.2 + rows * 0.75, yt = HW + 11 + rows * 1.35;
-      this.quad([P(36, -yt, zt), P(64, -yt, zt), P(64, -yt, zt + 3.6), P(36, -yt, zt + 3.6)], '#c9c2b4');
-      this.quad([P(36.5, -(yt - 0.05), zt + 1.4), P(63.5, -(yt - 0.05), zt + 1.4), P(63.5, -(yt - 0.05), zt + 3), P(36.5, -(yt - 0.05), zt + 3)], 'rgba(40,60,80,0.85)');
-      this.quad([P(35.5, -yt - 0.6, zt + 3.6), P(64.5, -yt - 0.6, zt + 3.6), P(64.5, -yt + 0.6, zt + 4.1), P(35.5, -yt + 0.6, zt + 4.1)], M ? M.homeCol : '#4f2683');
+      this.poly3([PW(36, -yt, zt), PW(64, -yt, zt), PW(64, -yt, zt + 3.6), PW(36, -yt, zt + 3.6)], '#c9c2b4');
+      this.poly3([PW(36.5, -(yt - 0.05), zt + 1.4), PW(63.5, -(yt - 0.05), zt + 1.4), PW(63.5, -(yt - 0.05), zt + 3), PW(36.5, -(yt - 0.05), zt + 3)], 'rgba(40,60,80,0.85)');
+      this.poly3([PW(35.5, -yt - 0.6, zt + 3.6), PW(64.5, -yt - 0.6, zt + 3.6), PW(64.5, -yt + 0.6, zt + 4.1), PW(35.5, -yt + 0.6, zt + 4.1)], M ? M.homeCol : '#4f2683');
       for (const [lx, ly] of [[-2, -1], [102, -1], [-2, 1], [102, 1]]) { const yy = ly * (HW + 13), b = P(lx, yy, 0), t = P(lx, yy, 22); if (b && t && t.d > 2) { g.strokeStyle = '#9aa0a8'; g.lineWidth = Math.max(1, 0.25 * t.s); g.beginPath(); g.moveTo(b.x, b.y); g.lineTo(t.x, t.y); g.stroke(); g.fillStyle = 'rgba(255,250,225,0.95)'; g.fillRect(t.x - 1.6 * t.s, t.y - 1.2 * t.s, 3.2 * t.s, 1.4 * t.s); } }
     }
     if (V.shape !== 'hs') for (const side of [-1, 1]) {
+      if (c.yaw && side * c.y > HW + 9) continue;
       if (V.upper) { // second deck: a facade then a steep upper bowl full of crowd color
         const y1 = lowerTop + 1, y2 = y1 + V.upper * 1.3, z1 = lowerZ + 3.2, z2 = z1 + V.upper * 0.95;
-        this.quad([P(xs[0], side * y1, lowerZ + 0.4), P(xs[1], side * y1, lowerZ + 0.4), P(xs[1], side * y1, z1), P(xs[0], side * y1, z1)], this.shade(M ? M.homeCol : '#333', -35));
-        this.quad([P(xs[0], side * y1, z1), P(xs[1], side * y1, z1), P(xs[1], side * y2, z2), P(xs[0], side * y2, z2)], '#353b4c');
-        for (let i = 0; i < V.upper; i += 2) { const yy = y1 + i * 1.3, zz = z1 + i * 0.95; this.quad([P(xs[0], side * yy, zz + 0.4), P(xs[1], side * yy, zz + 0.4), P(xs[1], side * (yy + 1.2), zz + 1.3), P(xs[0], side * (yy + 1.2), zz + 1.3)], i % 4 ? 'rgba(120,124,140,0.55)' : (M ? M.homeCol : '#4f2683')); }
-        if (V.press && side === -1) { const zp = z2 + 0.5; this.quad([P(15, -(y2 - 2), zp), P(85, -(y2 - 2), zp), P(85, -(y2 - 2), zp + 4), P(15, -(y2 - 2), zp + 4)], '#1c2232'); for (let x = 18; x < 84; x += 4) this.quad([P(x, -(y2 - 2.1), zp + 1), P(x + 3, -(y2 - 2.1), zp + 1), P(x + 3, -(y2 - 2.1), zp + 3), P(x, -(y2 - 2.1), zp + 3)], 'rgba(255,240,200,0.55)'); }
+        this.poly3([PW(xs[0], side * y1, lowerZ + 0.4), PW(xs[1], side * y1, lowerZ + 0.4), PW(xs[1], side * y1, z1), PW(xs[0], side * y1, z1)], this.shade(M ? M.homeCol : '#333', -35));
+        this.poly3([PW(xs[0], side * y1, z1), PW(xs[1], side * y1, z1), PW(xs[1], side * y2, z2), PW(xs[0], side * y2, z2)], '#353b4c');
+        for (let i = 0; i < V.upper; i += 2) { const yy = y1 + i * 1.3, zz = z1 + i * 0.95; this.poly3([PW(xs[0], side * yy, zz + 0.4), PW(xs[1], side * yy, zz + 0.4), PW(xs[1], side * (yy + 1.2), zz + 1.3), PW(xs[0], side * (yy + 1.2), zz + 1.3)], i % 4 ? 'rgba(120,124,140,0.55)' : (M ? M.homeCol : '#4f2683')); }
+        if (V.press && side === -1) { const zp = z2 + 0.5; this.poly3([PW(15, -(y2 - 2), zp), PW(85, -(y2 - 2), zp), PW(85, -(y2 - 2), zp + 4), PW(15, -(y2 - 2), zp + 4)], '#1c2232'); for (let x = 18; x < 84; x += 4) this.poly3([PW(x, -(y2 - 2.1), zp + 1), PW(x + 3, -(y2 - 2.1), zp + 1), PW(x + 3, -(y2 - 2.1), zp + 3), PW(x, -(y2 - 2.1), zp + 3)], 'rgba(255,240,200,0.55)'); }
       }
       // light towers
       if (V.light) for (const lx of [5, 50, 95]) { const top = this.proj(lx, side * (lowerTop + (V.upper ? V.upper * 1.3 + 3 : 2)), lowerZ + (V.upper ? V.upper * 0.95 + 9 : 12)); if (top && top.d > 2) { g.fillStyle = 'rgba(255,250,225,0.95)'; g.fillRect(top.x - 2.2 * top.s, top.y - 0.8 * top.s, 4.4 * top.s, 1.4 * top.s); g.fillStyle = 'rgba(255,250,225,0.08)'; g.beginPath(); g.arc(top.x, top.y, 9 * top.s, 0, 6.283); g.fill(); } }
@@ -793,7 +880,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       const bx = c.dir > 0 ? 121 + V.rows * 1.35 + 1 : -21 - V.rows * 1.35 - 1, w = V.board === 2 ? 15 : 9, z0 = lowerZ + 2, z1 = z0 + w * 0.56;
       const q = [P(bx, -w, z0), P(bx, w, z0), P(bx, w, z1), P(bx, -w, z1)];
       if (q.every(Boolean)) {
-        this.quad([P(bx, -w - 0.6, z0 - 0.6), P(bx, w + 0.6, z0 - 0.6), P(bx, w + 0.6, z1 + 0.6), P(bx, -w - 0.6, z1 + 0.6)], '#0c0f16');
+        this.poly3([PW(bx, -w - 0.6, z0 - 0.6), PW(bx, w + 0.6, z0 - 0.6), PW(bx, w + 0.6, z1 + 0.6), PW(bx, -w - 0.6, z1 + 0.6)], '#0c0f16');
         this.quad(q, '#0b1a33');
         const mid = P(bx, 0, (z0 + z1) / 2), s = mid.s;
         if (M && M.board) { const fs = Math.min(2.2, w * 0.13) * s, up = mid.y - w * 0.09 * s; this.txt(g, M.board.l, mid.x - w * 0.48 * s, up, fs, 800, '#fff'); this.txt(g, M.board.r, mid.x + w * 0.48 * s, up, fs, 800, '#fff'); this.txt(g, M.board.c, mid.x, mid.y + w * 0.14 * s, fs * 0.75, 700, '#ffd23f'); }   // scores on top, clock underneath
@@ -828,17 +915,17 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     // end-zone stands: close the bowl behind the end line the camera faces (corners overlap the sideline decks).
     // None at high-school fields or sideline-only stadiums; a horseshoe leaves its south (x < 0) end open.
     {
-      const d = c.dir > 0 ? 1 : -1, xf = d > 0 ? eFront : 100 - eFront, Q = (dx, y, z) => this.proj(xf + d * dx, y, z);
+      const d = c.yaw ? (c.fx >= 0 ? 1 : -1) : (c.dir > 0 ? 1 : -1), xf = d > 0 ? eFront : 100 - eFront, Q = (dx, y, z) => this.proj(xf + d * dx, y, z), QW = (dx, y, z) => [xf + d * dx, y, z];
       const endOpen = hs || V.shape === 'sides' || (V.shape === 'horseshoe' && d < 0);
       if (!endOpen && (xf - c.x) * d > 2) {
-        this.quad([Q(-0.5, -yOut, 0), Q(-0.5, yOut, 0), Q(-0.5, yOut, 1.2), Q(-0.5, -yOut, 1.2)], this.shade(homeC, -20));
-        this.quad([Q(0, -yOut, 1.2), Q(0, yOut, 1.2), Q(depth, yOut, 1.2 + rows * rise), Q(depth, -yOut, 1.2 + rows * rise)], '#2b3142');
+        this.poly3([QW(-0.5, -yOut, 0), QW(-0.5, yOut, 0), QW(-0.5, yOut, 1.2), QW(-0.5, -yOut, 1.2)], this.shade(homeC, -20));
+        this.poly3([QW(0, -yOut, 1.2), QW(0, yOut, 1.2), QW(depth, yOut, 1.2 + rows * rise), QW(depth, -yOut, 1.2 + rows * rise)], '#2b3142');
         for (let r = rows - 1; r >= 0; r--) {
           const dx = r * rowW + 0.4, zz = 1.2 + r * rise;
           for (let y = -yOut + 0.6; y <= yOut - 0.6; y += 1.25) {
             const seed = ((y * 17.3 + r * 71 + d * 33) | 0) & 1023;
             if (seed % 11 === 0 || (seed % 100) / 100 > V.fill) continue;
-            const bob = Math.max(0, Math.sin(this.t * (2 + (seed % 7) * 0.3) + seed)) * (0.05 + this.hype * 0.45) * ((seed % 4) ? 1 : 0.3);
+            const bob = Math.max(0, Math.sin(this.t * (2 + (seed % 7) * 0.3) + seed)) * (0.05 + Math.max(this.hype, this.crowdBase || 0) * 0.45) * ((seed % 4) ? 1 : 0.3);
             const p = Q(dx, y + ((seed % 5) - 2) * 0.12, zz + bob); if (!p || p.s < 0.8) continue;
             const k = p.s, col = pal[seed % pal.length]; g.fillStyle = col;
             if (k < 3) { g.fillRect(p.x - k * 0.25, p.y - k * 0.9, k * 0.5, k * 0.7); continue; }
@@ -849,17 +936,18 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       }
     }
     for (const side of [-1, 1]) {
+      if (c.yaw && side * c.y > y0 - 2) continue;   // a sideline camera sits over this stand: it is below and behind the lens
       // concrete bowl + front wall (runs the full length so it meets the end-zone decks); high-school bleachers are
       // aluminium, between the 10s (home, side -1) or the 25s (visitors), and much shallower on the visitor side
       const rows = hs && side === 1 ? (V.awayRows || 4) : V.rows;
-      const xs = hs ? (side === -1 ? [this.clipX(8), this.clipX(92)] : [this.clipX(25), this.clipX(75)]) : [this.clipX(100 - eFront - depth), this.clipX(eFront + depth)];
-      const P = (x, yy, z) => this.proj(x, side * yy, z);
-      this.quad([P(xs[0], y0 - 0.5, 0), P(xs[1], y0 - 0.5, 0), P(xs[1], y0 - 0.5, 1.2), P(xs[0], y0 - 0.5, 1.2)], hs ? '#6d7580' : this.shade(homeC, -20));
-      this.quad([P(xs[0], y0, 1.2), P(xs[1], y0, 1.2), P(xs[1], y0 + rows * rowW, 1.2 + rows * rise), P(xs[0], y0 + rows * rowW, 1.2 + rows * rise)], hs ? (V.bleacher || '#8e98a6') : '#2b3142');
+      const xs = hs ? (side === -1 ? [8, 92] : [25, 75]) : [100 - eFront - depth, eFront + depth];
+      const P = (x, yy, z) => this.proj(x, side * yy, z), PW = (x, yy, z) => [x, side * yy, z];
+      this.poly3([PW(xs[0], y0 - 0.5, 0), PW(xs[1], y0 - 0.5, 0), PW(xs[1], y0 - 0.5, 1.2), PW(xs[0], y0 - 0.5, 1.2)], hs ? '#6d7580' : this.shade(homeC, -20));
+      this.poly3([PW(xs[0], y0, 1.2), PW(xs[1], y0, 1.2), PW(xs[1], y0 + rows * rowW, 1.2 + rows * rise), PW(xs[0], y0 + rows * rowW, 1.2 + rows * rise)], hs ? (V.bleacher || '#8e98a6') : '#2b3142');
       if (V.hedge) this.hedge(M, y0, xs, side);
       if (hs) for (let r = 1; r < rows; r++) this.line3(xs[0], side * (y0 + r * rowW), 1.2 + r * rise, xs[1], side * (y0 + r * rowW), 1.2 + r * rise, 'rgba(230,235,240,0.55)', 0.05);   // bench planks
       // fans: back rows first
-      const step = 1.25, x1 = c.x + c.dir * 2, x2 = c.x + c.dir * 70;
+      const step = c.yaw ? 1.6 : 1.25, x1 = c.yaw ? -24 : c.x + c.dir * 2, x2 = c.yaw ? 124 : c.x + c.dir * 70;   // yawed views see the whole far stand
       const lo = Math.min(x1, x2), hi = Math.max(x1, x2);
       const start = Math.ceil(lo / step) * step;
       for (let r = rows - 1; r >= 0; r--) {
@@ -869,7 +957,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
           const seed = ((x * 13.7 + r * 91 + side * 57) | 0) & 1023;
           if (seed % 11 === 0 || (seed % 100) / 100 > V.fill) continue; // empty seats (attendance)
           const fx = x + ((seed % 5) - 2) * 0.12;
-          const bob = Math.max(0, Math.sin(this.t * (2 + (seed % 7) * 0.3) + seed)) * (0.05 + this.hype * 0.45) * ((seed % 4) ? 1 : 0.3);
+          const bob = Math.max(0, Math.sin(this.t * (2 + (seed % 7) * 0.3) + seed)) * (0.05 + Math.max(this.hype, this.crowdBase || 0) * 0.45) * ((seed % 4) ? 1 : 0.3);
           const p = this.proj(fx, side * yy, zz + bob); if (!p || p.s < 0.8) continue;
           const k = p.s, col = pal[seed % pal.length];
           if (k < 3) { g.fillStyle = col; g.fillRect(p.x - k * 0.25, p.y - k * 0.9, k * 0.5, k * 0.7); continue; }
@@ -879,6 +967,13 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
         }
       }
     }
+  },
+  // turf kicked up by big hits + a soft team-colour edge glow on scores and turnovers (0.8 s, low alpha)
+  drawFx(S) {
+    const g = this.g, dt = this.lastDt || 0.016;
+    if (this.fx.length) { g.fillStyle = 'rgba(70,92,52,0.75)'; for (let i = this.fx.length - 1; i >= 0; i--) { const f = this.fx[i]; f.t += dt; if (f.t > f.life) { this.fx.splice(i, 1); continue; } f.x += f.vx * dt; f.y += f.vy * dt; f.vz -= 9 * dt; f.z = Math.max(0, f.z + f.vz * dt); const q = this.proj(f.x, f.y, f.z); if (!q) continue; const r = Math.max(1, 0.07 * q.s) * (1 - f.t / f.life * 0.5); g.globalAlpha = 1 - f.t / f.life; g.fillRect(q.x - r, q.y - r, r * 2, r * 2); } g.globalAlpha = 1; }
+    const R = S.result; if (R && R !== this._glowR && !S.replaying && (R.td || R.defTD || R.turnover)) { this._glowR = R; const t = (R.td ? S.setup.offCol : S.setup.defCol) || ['#ffd23f']; this._glow = { c: t[0], t: 0 }; }
+    if (this._glow) { const G = this._glow; G.t += dt; const a = 0.2 * Math.sin(Math.PI * Math.min(1, G.t / 0.8)); if (G.t > 0.8) this._glow = null; else { const W = this.W, H = this.H, gr = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.72); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, G.c); g.globalAlpha = a; g.fillStyle = gr; g.fillRect(0, 0, W, H); g.globalAlpha = 1; } }
   },
   // 2D penalty flags (the 3D layer draws its own): a yellow cloth on its arc, then lying at the spot
   drawFlags(S) {

@@ -1,7 +1,8 @@
-# Road to Glory: Gridiron — v32
+# Road to Glory: Gridiron — v33
 
 A College Football 26–style Road to Glory career game that runs locally in your browser.
 Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → recruiting → Early Signing Day → graduation → freshman move-in.
+**v33:** camera system rebuilt (Broadcast, End Zone, All-22, Wide, Zoom and position cameras; O to switch), directed instant replays with slow motion and a scrub bar, replay review and coach's challenges that can overturn calls, subtle hidden momentum, smoother position-specific animation, game-aware lighting and a cleaner scorebug.
 **v32:** real sidelines — no catches out of bounds or past the end line (two feet in the NFL, one in college/HS), players stay in bounds on routes and coverage, ball carriers get out to stop the clock late.
 **v31:** performance and reliability pass — faster model download (compressed, parallel, no failed requests), smoother 3D on smaller windows, smoother online play for the joining player, and bug fixes (draw-play handoff, drill key handlers).
 **v30 (1v1):** defensive cameras built around your position (CB sees his receiver, S the deep field, LB the backfield, DE the tackle he's beating, DT the interior), live controllable onside kicks (left / pop / right, 10-yard and first-touch rules), Victory Formation with a real kneel, the Tush Push (pile physics with forward progress), and a 1v1-only trick-play book (Philly Special, flea flicker, double reverse, reverse pass, halfback pass, fake handoff boot, fake pass delay, end around, hook and lateral, Statue of Liberty, fake QB sneak, double / reverse / triple laterals) with diagrams, assignments and risk tags.
@@ -170,9 +171,9 @@ Home crowds get louder in rivalry games, the playoffs, on 3rd/4th down, after ho
 Use the `RoadToGlory_v7_github` folder. Everything is at the top level (no subfolders), so drag every file into your repo, replace the old ones, and commit.
 
 ## Known limitations (honest)
-- Pseudo-3D sprites, not true 3D models; cameras look down the field (no sideline-rotated view).
-- No control remapping yet; no 2-point conversions; overtime is simulated.
-- Real current NFL player rosters aren't included (see Rosters above). Trades happen through free agency or a trade request, not mid-season.
+- No control remapping or gamepad yet. Career overtime and career 2-point tries are simulated (1v1 plays both live).
+- Franchise live games have no replay review or challenges yet.
+- Trades happen through free agency or a trade request, not mid-season.
 - RPO is an approximation (pre-set give/keep read), no protection slides or pre-snap motion.
 - Venue names/capacities aren't modeled — stadiums are generic by level.
 

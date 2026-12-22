@@ -237,6 +237,7 @@ const MP = {
       if (m.t === 'in') { this.vin.feed(m); return; }
       if (m.t === 'choice') { this.choice('B', m.c); return; }
       if (m.t === 'penPick') { if (this._penWait) this._penWait(m.k); return; }
+      if (m.t === 'chal') { if (this._chWait) this._chWait(!!m.y); return; }
       if (m.t === 'celebPick') { if (this._celWait) this._celWait(m.id); return; }
       if (m.t === 'rematch') { this.rematch(); return; }
     } else {
@@ -248,6 +249,8 @@ const MP = {
       if (m.t === 'result') { this.G = m.G; if (REPLAY.rec) this.lastRec = REPLAY.finish(); this.showResult(m.R, () => this.maybeReplay(m.R, () => { if (this.G && this.G.phase !== 'live') this.callPanel(); })); return; }
       if (m.t === 'celebMenu') { this.celebMenu(m.level, (id) => this.send({ t: 'celebPick', id })); return; }
       if (m.t === 'toast') { UI.toast(m.s); return; }
+      if (m.t === 'chq') { OFFICIALS.prompt(m.rv, m.left, (y) => this.send({ t: 'chal', y }), 8); return; }
+      if (m.t === 'review') { if (REPLAY.rec) this.lastRec = REPLAY.finish(); OFFICIALS.runWith(this, this.lastRec, m.rv, m.who, m.v, () => {}); return; }
       if (m.t === 'pen') { const mine = m.chooser === 'B'; PEN.show({ pen: m.pen }, mine, (k) => { if (mine) this.send({ t: 'penPick', k }); }, Object.assign({ auto: 2600 }, m.o || {})); return; }
     }
   },
@@ -471,6 +474,7 @@ const MP = {
       user: { pos, R, abil: '', num: nm ? nm.num : '', w: (rk && rk.w) || 220, hin: rk && rk.hin, ap: rk ? rk.ap : undefined, stamina: 1, last: nm ? nm.name : TO.abbr + ' ' + pos },
       offR: Math.round((kind === 'scrimmage' ? TO.off : TO.st) - this.injMod(off, 'O')), defR: Math.round((kind === 'scrimmage' ? TD.def : TD.st) - this.injMod(def, 'D')),
       offCol: [TO.c1, TO.c2], defCol: [TD.c1, TD.c2], offAbbr: TO.abbr, defAbbr: TD.abbr, offUni: this.uni(TO, off === 'A'), defUni: this.uni(TD, def === 'A'),
+      mom: kind === 'scrimmage' ? MOMENTUM.forOffense(G.gmom, off === 'A') : 0,
       clockOut: kind === 'scrimmage' && ((G.q === 2 && G.clock <= 120) || (G.q >= 4 && G.clock <= 180 && G.score[off] <= G.score[def])),
       userSide: 'O', firstDownX: G.mark, wind: { x: 0, y: 0 }, diff: { ai: 0, user: 0, pd: 1 }, level: G.level, targetBias: 0,
       weather: null, pulse: { v: 0.35, vsUser: false }, rosters: { O: ro, D: rd }, disc: typeof PEN !== 'undefined' && PEN.teamDisc ? { O: PEN.teamDisc(TO.abbr), D: PEN.teamDisc(TD.abbr) } : null, keyed: kind === 'scrimmage' && play ? PLAYLOCK.keyed(this.lockG(off), play) * 0.6 : 0,
@@ -490,7 +494,7 @@ const MP = {
     if (!RN.cv) RN.init(document.getElementById('field')); else RN.resize();
     RN.view = this.role === 'host' ? 'A' : 'B';
     RN.crowdKey = null; RN.initAgents(this.fieldInfo());
-    const kh = document.getElementById('keyhint'); this._kh = this._kh || kh.textContent; kh.textContent = 'Esc: leave · Tab: switch defender · V: give yourself up (slide / knee)';
+    const kh = document.getElementById('keyhint'); this._kh = this._kh || kh.textContent; kh.textContent = 'Esc: leave · O: camera · Tab: switch defender · V: give yourself up (slide / knee)';
     this.startIdle();
   },
   fieldInfo() {
@@ -518,6 +522,7 @@ const MP = {
       this.raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
       if (IN.p('Escape')) { IN.flush(); return this.confirmLeave(); }
+      if (IN.p('KeyO')) CAMUI.cycle((RN.meOf(this.S || S) || { team: 'O' }).team);
       acc += dt; let first = true;
       while (acc >= PHY.DT) { stepPlay(S, PHY.DT, IN); if (first) { IN.flush(); this.vin.flush(); first = false; } acc -= PHY.DT; if (S.over) break; }
       this.clock(dt);
@@ -527,8 +532,10 @@ const MP = {
       if (S.sfx) S.sfx.length = 0;
       this.msgs(S);
       if (!S.over) REPLAY.record(S, dt);
-      if (S.over) { cancelAnimationFrame(this.raf); this.T.bin(this.encode(S)); this.sendMeta(S, true); this.lastRec = REPLAY.finish(); const R = S.result;
-        if ((R.td || R.defTD || R.retTD) && !this.two) this.celebrateMP(S, R, () => this.afterPlay(R)); else this.afterPlay(R); }
+      if (S.over) { cancelAnimationFrame(this.raf); this.T.bin(this.encode(S)); this.sendMeta(S, true); this.lastRec = REPLAY.finish();
+        if (!this.two) OFFICIALS.call(S, this.G.level);
+        this.reviewMP(S, () => { const R = S.result;
+          if ((R.td || R.defTD || R.retTD) && !this.two) this.celebrateMP(S, R, () => this.afterPlay(R)); else this.afterPlay(R); }); }
     };
     this.raf = requestAnimationFrame(loop);
   },
@@ -580,6 +587,28 @@ const MP = {
 
   // ------------------------------------------------------------------ host: after the whistle
   // the referee's card, career-style, on both screens; the offended team (whichever player that is) accepts or declines
+  // ---------------------------------------------------------------- replay review / challenges (v33): the HOST decides everything
+  reviewMP(S, next) {
+    const G = this.G, rv = S.review; if (!rv || this.two || !OFFICIALS.rules(G.level).replay) return next();
+    G.chal = G.chal || { A: OFFICIALS.newCounts(G.level), B: OFFICIALS.newCounts(G.level) };
+    const off = G.poss, hs = OFFICIALS.hurt(rv) === 'O' ? off : this.other(off), ab = (k) => G.teams[k].abbr;
+    const review = (who) => {
+      const v = OFFICIALS.verdict(rv), name = who === 'booth' ? 'booth' : ab(who);
+      this.send({ t: 'review', rv: { kind: rv.kind, field: rv.field, end: rv.end, int: rv.int, feet: rv.feet, spot: rv.spot, m: rv.m, truth: rv.truth }, who: name, v });
+      OFFICIALS.runWith(this, this.lastRec, rv, name, v, () => {
+        if (v === 'overturned') S.result = rv.truthR;
+        if (who !== 'booth' && OFFICIALS.settle(G.chal[who], v, G.level)) { G.to[who] = Math.max(0, (G.to[who] || 0) - 1); this.log(ab(who) + ' charged a timeout (failed challenge)'); }
+        this.log('🎥 REVIEW · ' + (v === 'overturned' ? 'call overturned' : 'call stands') + ' · ' + OFFICIALS.reason(rv, v)); next();
+      });
+    };
+    if (OFFICIALS.booth(rv, G.q, G.clock, G.ot)) return Math.abs(rv.m) < 0.45 ? review('booth') : next();
+    if (!OFFICIALS.canChallenge(G.chal[hs], G.to[hs], G.level)) return next();
+    if (this.cpu === hs) { const fd = S.setup.firstDownX || 999; return OFFICIALS.cpuChallenge(rv, { late: G.q >= 4 && G.clock <= 420, left: G.chal[hs].left, timeouts: G.to[hs], firstDown: ((rv.truthR.endX || 0) >= fd) !== ((rv.fieldR.endX || 0) >= fd) }) ? review(hs) : next(); }
+    if (hs === 'A') return OFFICIALS.prompt(rv, G.chal.A.left, (y) => y ? review('A') : next());
+    let done = false; const fin = (y) => { if (done) return; done = true; clearTimeout(this._chT); this._chWait = null; y ? review('B') : next(); };
+    this._chWait = fin; this._chT = setTimeout(() => fin(false), 9000);
+    this.send({ t: 'chq', rv: { kind: rv.kind, field: rv.field, int: rv.int }, left: G.chal.B.left });
+  },
   afterPlay(R) {
     const G = this.G, S = this.S;
     if (!R.pen || S.kind !== 'scrimmage' || typeof PEN === 'undefined') return this.afterPlayApply(R);
@@ -602,6 +631,7 @@ const MP = {
     this.live = false; this._mShown = 0; this._mSent = 0;
     this.teamStats(S, R, off, def);
     if (R.fake) { G.fakes = G.fakes || {}; G.fakes[off] = (G.fakes[off] || 0) + 1; const st = G.stats[off]; st.fakes = (st.fakes || 0) + 1; if (R.yards >= (G.toGo || 0) || R.td) st.fakesOK = (st.fakesOK || 0) + 1; }
+    if (!this.two && (S.kind === 'scrimmage' || S.kind === 'fg')) G.gmom = MOMENTUM.update(G.gmom, R, { toGo: G.toGo, down: G.down, redZone: G.ballOn >= 80, late: G.q >= 4 && Math.abs(G.score.A - G.score.B) <= 8 }, off === 'A');   // hidden momentum, host only (v33)
     const wasTwo = !!this.two; this.two = false; G.phase = 'result';
     if (S.kind === 'kickoff' || S.kind === 'punt') {
       G.koAdj = null; const nm = S.kind === 'punt' ? 'PUNT' : 'KICK';
@@ -752,6 +782,7 @@ const MP = {
       this.raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
       if (IN.p('Escape')) { IN.flush(); return this.confirmLeave(); }
+      if (IN.p('KeyO')) CAMUI.cycle((RN.meOf(this.S || S) || { team: 'O' }).team);
       this.sendInput();
       this.applyFrame(S, dt); if (S.phase === 'live' || S.phase === 'pre') REPLAY.record(S, dt);
       RN.follow(S, dt); RN.draw(S, this.fieldInfo());
@@ -833,10 +864,10 @@ const MP = {
   },
   renderBug() {
     const G = this.G; if (!G) return; const T = G.teams, me = this.mySide();
-    const team = (s) => `<div class="sb-team" style="--tc:${T[s].c1}"><span class="sb-abbr">${T[s].abbr}${s === me ? '<small> YOU</small>' : ''}</span><span class="sb-score">${G.score[s]}</span>${G.poss === s ? '<i class="sb-poss"></i>' : ''}</div>`;
+    const team = (s) => `<div class="sb-team${G.poss === s ? ' has' : ''}" style="--tc:${T[s].c1}"><span class="sb-abbr">${T[s].abbr}${s === me ? '<small> YOU</small>' : ''}</span><span class="sb-score">${G.score[s]}</span>${G.poss === s ? '<i class="sb-poss"></i>' : ''}<i class="sb-to">${'<u></u>'.repeat(Math.max(0, (G.to || {})[s] == null ? 3 : G.to[s]))}${'<u class="x"></u>'.repeat(Math.max(0, 3 - ((G.to || {})[s] == null ? 3 : G.to[s])))}</i></div>`;
     const dd = G.phase === 'kickoff' ? 'KICKOFF' : G.phase === 'pat' || G.phase === 'two' ? 'TRY' : U.ord(G.down).toUpperCase() + ' & ' + (G.mark >= 100 ? 'GOAL' : G.toGo);
     const spot = G.ballOn === 50 ? '50' : G.ballOn < 50 ? T[G.poss].abbr + ' ' + G.ballOn : T[this.other(G.poss)].abbr + ' ' + (100 - G.ballOn);
-    document.getElementById('scorebug').innerHTML = `${team('B')}${team('A')}<div class="sb-q">${G.ot ? 'OT' : U.ord(Math.min(G.q, 4)).toUpperCase()}<b id="sbClock">${U.clock(Math.ceil(G.clock))}</b><small>TO ${'●'.repeat(G.to[me])}</small></div><div class="sb-dd">${dd}<small>${spot}</small></div>`;
+    document.getElementById('scorebug').innerHTML = `${team('B')}${team('A')}<div class="sb-q">${G.ot ? 'OT' : U.ord(Math.min(G.q, 4)).toUpperCase()}<b id="sbClock">${U.clock(Math.ceil(G.clock))}</b></div><div class="sb-dd">${dd}<small>${spot}</small></div>`;
     const pc = document.getElementById('playclock');
     if (this.S && this.S.phase === 'pre' && this.S.kind === 'scrimmage') { pc.classList.remove('hidden'); pc.textContent = Math.max(0, Math.ceil(this.playClock || 0)); pc.classList.toggle('low', (this.playClock || 0) < 6); } else pc.classList.add('hidden');
   },

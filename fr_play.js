@@ -160,6 +160,7 @@ const FRPLAY = {
     const loop = (now) => {
       if (this.S !== S) return; this.raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, (now - last) / 1000); last = now; acc += dt;
+      if (IN.p('KeyO')) CAMUI.cycle((RN.meOf(S) || { team: 'O' }).team);
       while (acc >= PHY.DT) { stepPlay(S, PHY.DT, IN); IN.flush(); acc -= PHY.DT; if (S.over) break; }
       if (S.phase === 'live') G.clock = Math.max(0, G.clock - dt * (900 / (this.G.qlen || 300)) * 0.35);
       RN.follow(S, dt); RN.draw(S, this.fieldInfo());

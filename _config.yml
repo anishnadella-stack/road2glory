@@ -1,0 +1,8 @@
+# GitHub Pages: publish the game only. The regression suite and dev notes stay in the repo but are not served.
+exclude:
+  - tests
+  - README.md
+  - DEVELOPMENT_HANDOFF.md
+  - server.py
+  - start_mac_linux.sh
+  - start_windows.bat

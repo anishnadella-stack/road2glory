@@ -1,6 +1,7 @@
 'use strict';
 (async function main() {
   IN.init();
+  if (typeof PERFHUD !== 'undefined') PERFHUD.init();   // developer overlay: ?perf=1 or the ` key
   // preload the player model at boot so no screen ever has to wait for it (or show stand-ins)
   if (typeof PM !== 'undefined' && typeof P3D !== 'undefined' && P3D.mode() !== '2d') PM.load();
   await SAVE.init();

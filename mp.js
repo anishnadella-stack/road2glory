@@ -87,7 +87,7 @@ const MPNET = {
         ch.binaryType = 'arraybuffer';
         ch.onmessage = (e) => { if (T.relay) return; if (typeof e.data === 'string') h.onMsg(JSON.parse(e.data)); else h.onBin(new Float32Array(e.data)); };
         ch.onopen = () => { if (ready() && !T.relay) { T.send = (o) => { if (T.rel.readyState === 'open') T.rel.send(JSON.stringify(o)); }; T.bin = (a) => { if (T.fast.readyState === 'open' && T.fast.bufferedAmount < 96000) T.fast.send(a); }; opened(); } };
-        ch.onclose = () => { if (!T.relay && T.opened) h.onClose && h.onClose('closed'); };
+        ch.onclose = () => { if (!T.relay && T.opened) { useRelay(); h.onClose && h.onClose('switching'); } };   // v34: keep the game alive over the relay
         if (ch.readyState === 'open') ch.onopen();
       };
       pc.onicecandidate = (e) => { if (e.candidate) root.child(me + 'c').push(JSON.stringify(e.candidate.toJSON())).catch(() => { }); };
@@ -99,7 +99,8 @@ const MPNET = {
       else pc.ondatachannel = (e) => { if (e.channel.label === 'rel') T.rel = e.channel; else T.fast = e.channel; wire(e.channel); };
     }
     // either side flips the room to relay → both follow
-    off(root.child('relay'), 'value', (snap) => { if (snap.val() === true && !T.opened) useRelay(); });
+    off(root.child('relay'), 'value', (snap) => { if (snap.val() === true && !T.relay) useRelay(); });
+    T.toRelay = useRelay;
     const armTimer = () => { clearTimeout(T.timer); T.timer = setTimeout(() => { if (!T.opened) { say('Direct link blocked on this network — using relay…'); useRelay(); } }, pc ? 6000 : 10); };
     if (role === 'host') {
       const offer = pc ? await pc.createOffer() : null; if (pc) await pc.setLocalDescription(offer);
@@ -203,23 +204,66 @@ const MP = {
     this.teamPick();
   },
   async connect(code, role, online) {
-    this.cpu = null; this.role = role; this.code = code; this.vin = new VInput(); this.picks = {};
+    this.cpu = null; this.role = role; this.code = code; this.vin = new VInput(); this.picks = {}; this.link = {}; this.netPaused = false;
     const h = {
       onMsg: (m) => this.onMsg(m), onBin: (b) => this.onBin(b),
       onOpen: () => { if (role === 'guest') this.helloLoop(); },
-      onClose: (why) => { if (this.T && !this.ended) { UI.toast('Opponent disconnected'); this.leave(true); } },
+      onClose: (why) => { if (this.T && !this.ended) this.netNote(why); },   // v34: the monitor decides (pause, recover or give up)
       onStatus: (t) => { const el = document.getElementById('mpStatus') || document.getElementById('mpMsg'); if (el) { let st = document.getElementById('mpStatus'); if (!st) { st = document.createElement('div'); st.id = 'mpStatus'; st.className = 'mp-status'; el.appendChild(st); } st.textContent = t; } if (/relay/i.test(t)) UI.toast(t); },
     };
     this.T = online ? await MPNET.online(code, role, h) : MPNET.local(code, role, h);
+    this.startBeat();
+  },
+  // ------------------------------------------------------------------ v34 connection reliability (MPLINK)
+  startBeat() {
+    clearInterval(this._beat); this.mon = MPLINK.monitor(performance.now());
+    this._beat = setInterval(() => this.beat(), MPLINK.PING_MS);
+  },
+  beat(now) {
+    if (!this.T || this.ended || this.cpu) return; now = now || performance.now();
+    this.T.send(MPLINK.ping(this.mon, now));
+    if (!this.welcomed && this.role === 'guest') return;   // not paired yet: nothing to monitor
+    if (this.role === 'host' && !this.paired) return;
+    const r = MPLINK.tick(this.mon, now); this.netShow(r);
+    if (r.changed) this.netChange(r);
+  },
+  netNote(why) { if (this.mon) this.mon.heard = Math.min(this.mon.heard, performance.now() - MPLINK.INTERRUPT_MS + 1500); },   // a closed link: expect silence
+  netChange(r) {
+    const st = r.state, was = r.prev;
+    if (st === 'interrupted') { if (this.role === 'host') this.netPaused = true; this.log && this.G && this.log('⚠ connection interrupted · paused'); }
+    if (st === 'lost') { this.netLost(); return; }
+    if ((st === 'ok' || st === 'lag') && (was === 'interrupted')) {
+      if (this.role === 'host' && this.inGame) { this.resync(); clearTimeout(this._resume); this._resume = setTimeout(() => { this.netPaused = false; this.netShow({ state: 'ok' }); }, 1500); }
+      if (this.role === 'guest' && this.inGame && this.T) this.T.send({ t: 'resyncReq' });   // in case only our side went quiet
+    }
+  },
+  netShow(r) {
+    if (typeof document === 'undefined') return; let el = document.getElementById('netBox');
+    const txt = r.state === 'ok' ? '' : MPLINK.label(r.state, this.role, r.quiet || 0);
+    if (!txt) { if (el && el.classList) el.classList.add('hidden'); return; }
+    if (!el || !el.classList) { el = document.createElement('div'); el.id = 'netBox'; el.className = 'net-box'; (document.getElementById('match') || document.body).appendChild(el); }
+    el.textContent = txt; el.classList.remove('hidden'); el.classList.toggle('bad', r.state !== 'lag');
+  },
+  netLost() {
+    if (this.ended) return; const host = this.role === 'host';
+    UI.toast(host ? 'Opponent disconnected — game ended (not recorded)' : 'The host disconnected — the game cannot continue (the host runs the game)');
+    this.leave(true);
+  },
+  // the host sends one full snapshot: the game record plus the live play (setup and current frame), stamped so it resets
+  // the guest's message order. Used after an interruption and when a guest rejoins mid-game.
+  resync() {
+    if (this.role !== 'host' || !this.G) return;
+    const live = this.live && this.S ? { setup: this.S.setup, frame: Array.from(this.encode(this.S)) } : null;
+    this.send({ t: 'resync', resync: 1, G: this.G, live, paused: !!this.netPaused });
   },
   helloLoop() {
     clearInterval(this._hello); let n = 0;
-    const say = () => { if (this.welcomed || n++ > 60) return clearInterval(this._hello); this.T.send({ t: 'hello' }); };
+    const say = () => { if (this.welcomed || n++ > 60) return clearInterval(this._hello); this.T.send({ t: 'hello', ver: MPLINK.ver() }); };
     say(); this._hello = setInterval(say, 500);
   },
-  send(o) { if (this.T) this.T.send(o); },
+  send(o) { if (!this.T) return; if (this.role === 'host' && MPLINK.STAMPED.includes(o.t)) MPLINK.stamp(this.link || (this.link = {}), o); this.T.send(o); },
   leave(silent) {
-    this.ended = true; cancelAnimationFrame(this.raf); clearInterval(this._hello); clearInterval(this._inTimer);
+    this.ended = true; cancelAnimationFrame(this.raf); clearInterval(this._hello); clearInterval(this._inTimer); clearInterval(this._beat); clearTimeout(this._resume); this.netPaused = false; this.paired = false; this.netShow({ state: 'ok' });
     if (this.T) { this.T.close(); this.T = null; }
     IN.active = false; this.S = null; this.G = null; stopIdle(this); this.inGame = false; this.live = false; this.pickShown = false; this.welcomed = false;
     if (this._kh) document.getElementById('keyhint').textContent = this._kh;
@@ -230,9 +274,20 @@ const MP = {
   // ------------------------------------------------------------------ messages
   onMsg(m) {
     if (!m || !m.t) return;
+    if (this.mon) MPLINK.heard(this.mon, performance.now());
+    if (m.t === 'ping') { if (this.T) this.T.send({ t: 'pong', n: m.n }); return; }
+    if (m.t === 'pong') { if (this.mon) MPLINK.pong(this.mon, m.n, performance.now()); return; }
     if (m.t === 'bye') { if (!this.ended) { UI.toast('Opponent left the game'); this.leave(true); } return; }
     if (this.role === 'host') {
-      if (m.t === 'hello') { this.send({ t: 'welcome', level: this.level, qlen: this.qlen, bal: this.bal }); if (!this.pickShown) this.teamPick(); return; }
+      if (m.t === 'hello') {   // v34: version handshake; a guest that rejoins mid-game gets a full snapshot
+        const c = MPLINK.compat(MPLINK.ver(), m.ver);
+        if (!c.ok) { this.T.send({ t: 'refuse', ver: MPLINK.ver(), why: c.why }); if (!this._refused) { this._refused = true; UI.toast('Opponent is on ' + c.theirs + ' — versions must match'); } return; }
+        this.paired = true; this.send({ t: 'welcome', level: this.level, qlen: this.qlen, bal: this.bal, ver: MPLINK.ver(), inGame: !!this.inGame });
+        if (this.inGame) { this.resync(); return; }
+        if (!this.pickShown) this.teamPick(); return;
+      }
+      if (m.t === 'choice' && !MPLINK.newChoice(this.link || (this.link = {}), m.id)) return;   // a resent decision is applied once
+      if (m.t === 'resyncReq') { if (this.inGame) this.resync(); return; }
       if (m.t === 'pick') { this.picks.B = m.abbr; this.sendLobby(); this.maybeStart(); return; }
       if (m.t === 'in') { this.vin.feed(m); return; }
       if (m.t === 'choice') { this.choice('B', m.c); return; }
@@ -241,6 +296,10 @@ const MP = {
       if (m.t === 'celebPick') { if (this._celWait) this._celWait(m.id); return; }
       if (m.t === 'rematch') { this.rematch(); return; }
     } else {
+      if (m.t === 'refuse') { this.welcomed = true; clearInterval(this._hello); return this.versionBlock(MPLINK.compat(MPLINK.ver(), m.ver)); }
+      if (!MPLINK.fresh(this.link || (this.link = {}), m)) return;   // v34: duplicate or out-of-date message from the host
+      if (m.t === 'resync') { this.G = m.G; if (!this.inGame) this.enterGame(); if (m.live) { this.guestStart(m.live.setup, m.G); this.frame = Float32Array.from(m.live.frame); } else { this.S = null; this.onState(); } this.netShow({ state: 'ok' }); return; }
+      if (m.t === 'welcome') { const c = MPLINK.compat(MPLINK.ver(), m.ver); if (!c.ok) { this.welcomed = true; clearInterval(this._hello); return this.versionBlock(c); } if (m.inGame) { this.welcomed = true; return; } }
       if (m.t === 'welcome') { this.welcomed = true; this.level = m.level; this.qlen = m.qlen; this.bal = m.bal || 'standard'; if (!this.pickShown) this.teamPick(); return; }
       if (m.t === 'lobby') { this.picks = m.picks; this.paintPicks(); return; }
       if (m.t === 'state') { this.G = m.G; if (!this.inGame) this.enterGame(); this.onState(); return; }
@@ -254,7 +313,11 @@ const MP = {
       if (m.t === 'pen') { const mine = m.chooser === 'B'; PEN.show({ pen: m.pen }, mine, (k) => { if (mine) this.send({ t: 'penPick', k }); }, Object.assign({ auto: 2600 }, m.o || {})); return; }
     }
   },
-  onBin(b) { if (this.role === 'guest') this.frame = b; },
+  onBin(b) { if (this.mon) MPLINK.heard(this.mon, performance.now()); if (this.role === 'guest') this.frame = b; },
+  versionBlock(c) {
+    const txt = MPLINK.refuseText(c, this.role);
+    UI.modal(`<h2>VERSIONS DON'T MATCH</h2><p>${U.esc(txt)}</p><div class="choices"><button class="btn gold" data-m="reload">Reload now</button><button class="btn ghost" data-m="leave">Back to the menu</button></div>`, (k) => { UI.closeModal(); if (k === 'reload') location.reload(); else this.leave(true); });
+  },
 
   // ------------------------------------------------------------------ team select
   teamPick() {
@@ -311,10 +374,11 @@ const MP = {
     // rules: mixed games use NFL rules unless both teams are college
     const lv = mixed ? (TA.lg === 'college' && TB.lg === 'college' ? 'college' : 'nfl') : this.level;
     const recv = 'A';   // provisional: the coin toss decides (phase 'coin')
+    this.tend = null;   // v34: the CPU's read of the human offence starts fresh each game
     this.G = {
       level: lv, qlen: this.qlen, teams: { A: TA, B: TB }, score: { A: 0, B: 0 }, q: 1, clock: this.qlen, poss: recv, ballOn: 25, down: 1, toGo: 10, mark: 35, hashY: 0,
       to: { A: 3, B: 3 }, phase: 'kickoff', kicking: this.other(recv), openRecv: recv, clockRunning: false, kickFrom: lv === 'nfl' ? 35 : 35, tb: lv === 'nfl' ? 35 : 25,
-      stats: { A: {}, B: {}, inj: [] }, inj: [], log: [U.esc(TA.abbr) + ' vs ' + U.esc(TB.abbr) + ' · coin toss'], use: { A: {}, B: {} }, playN: 0, ot: 0, warned: {}, chew: true, burnPending: false,
+      stats: { A: {}, B: {}, inj: [] }, inj: [], log: [U.esc(TA.abbr) + ' vs ' + U.esc(TB.abbr) + ' · coin toss'], use: { A: {}, B: {} }, playN: 0, ot: 0, warned: {}, chew: true, burnPending: false, flow: GAMEFLOW.create(lv),
     };
     for (const s of ['A', 'B']) { const T = this.G.teams[s], r = this.rost(T); T.qb = r && r.QB ? r.QB : { name: U.pick(LAST), num: U.pick([2, 5, 7, 9, 10, 11, 12, 15, 16, 18]) }; }
     // coin toss: the visitor (B, the guest / CPU side) calls it in the air, the winner receives or defers
@@ -339,7 +403,12 @@ const MP = {
   },
   push() { this.send({ t: 'state', G: this.G }); this.onState(); if (this.cpu) CPUC.poke(this); },
   log(s) { const G = this.G; G.log.push(s); if (G.log.length > 30) G.log.shift(); },
-  give(team, ballOn) { const G = this.G; G.poss = team; G.ballOn = U.clamp(Math.round(ballOn), 1, 99); G.down = 1; G.toGo = Math.min(10, 100 - G.ballOn); G.mark = G.ballOn + G.toGo; G.hashY = 0; G.clockRunning = false; if (G.ot) this.otPossEnd(); },
+  give(team, ballOn) { const G = this.G; G.poss = team; G.ballOn = U.clamp(Math.round(ballOn), 1, 99); G.down = 1; G.toGo = Math.min(10, 100 - G.ballOn); G.mark = G.ballOn + G.toGo; G.hashY = 0; G.clockRunning = false;
+    if (G.ot && !this._otGive) {   // v34: a change of possession in OT ends the side's possession (GAMEFLOW decides what follows)
+      const was = G.otSide; if (!was) { G.otSide = team; return; }
+      if (team !== was) { this.otPossEnd(was); if (G.phase !== 'over' && GAMEFLOW.rules(G.level).otType === 'nfl') G.otSide = team; }
+    }
+  },
   // what each side has to decide right now
   needs(side) {
     const G = this.G; if (!G) return null;
@@ -352,8 +421,21 @@ const MP = {
   },
   nextPhase() {
     const G = this.G; this.choices = {};
+    this.flowGuard();
     if (G.phase === 'over') return this.push();
     this.push();
+  },
+  // v34 shared game flow on the host: sudden death, the try (kick / two / forced two / no try), invariants
+  flowGuard() {
+    const G = this.G; if (!G || this.role === 'guest') return; const F = G.flow || (G.flow = GAMEFLOW.create(G.level)), RL = GAMEFLOW.rules(G.level);
+    if (F.state === 'final' && G.phase !== 'over') G.phase = 'over';   // an OT possession ending decided it (later code may have set the next phase)
+    if (G.phase === 'over') { GAMEFLOW.go(F, 'final', 'game over'); return; }
+    if (G.ot && RL.otType === 'nfl' && F.sudden && G.score.A !== G.score.B) { G.phase = 'over'; GAMEFLOW.go(F, 'final', 'sudden death'); this.log('FINAL / OT'); return; }
+    if (G.phase === 'pat' && !G.tryChecked) {
+      G.tryChecked = true; const off = G.poss, opt = GAMEFLOW.tryOptions(F, G.score, off, this.other(off), !G.ot && G.q >= 4 && G.clock <= 0);
+      if (!opt) { this.log('No try · the result is decided'); this.afterTry(off); return this.flowGuard(); }
+      if (!opt.kick) { G.phase = 'two'; this.toastAll('2-POINT TRY REQUIRED'); }
+    }
   },
   // a side locked in its decision
   choice(side, c) {
@@ -470,7 +552,7 @@ const MP = {
       rk = nm = ro && ro[F.ident.QB]; if (F.ident.QB === 'P') { R = Object.assign(aiRatings(TO.st - 14, 'QB'), { SPD: 62, THP: 70, SAC: 62, MAC: 55, DAC: 45 }); } else R = this.qbRatings(TO, off);
     }
     const s = {
-      kind, down: G.down, los: kind === 'pat' ? (G.level === 'nfl' ? 85 : 97) : kind === 'kickoff' ? G.kickFrom + (G.koAdj && G.koAdj.team === G.kicking ? G.koAdj.yds : 0) : G.ballOn, hashY: kind === 'scrimmage' ? G.hashY : 0, play, defCall: defCall || 'C3',
+      kind, down: G.down, los: kind === 'pat' ? GAMEFLOW.rules(G.level).kickFrom : kind === 'kickoff' ? G.kickFrom + (G.koAdj && G.koAdj.team === G.kicking ? G.koAdj.yds : 0) : G.ballOn, hashY: kind === 'scrimmage' ? G.hashY : 0, play, defCall: defCall || 'C3',
       user: { pos, R, abil: '', num: nm ? nm.num : '', w: (rk && rk.w) || 220, hin: rk && rk.hin, ap: rk ? rk.ap : undefined, stamina: 1, last: nm ? nm.name : TO.abbr + ' ' + pos },
       offR: Math.round((kind === 'scrimmage' ? TO.off : TO.st) - this.injMod(off, 'O')), defR: Math.round((kind === 'scrimmage' ? TD.def : TD.st) - this.injMod(def, 'D')),
       offCol: [TO.c1, TO.c2], defCol: [TD.c1, TD.c2], offAbbr: TO.abbr, defAbbr: TD.abbr, offUni: this.uni(TO, off === 'A'), defUni: this.uni(TD, def === 'A'),
@@ -482,8 +564,9 @@ const MP = {
     };
     if (kind === 'kickoff' || kind === 'punt') s.ret = this._ret || (kind === 'punt' ? 'PRM' : 'RM');
     if (kind === 'kickoff' && this._onside) { s.onside = this._onside; this._onside = null; }
-    if (kind === 'scrimmage' && this._dsel) { s.defForm = DEF_FORMS[this._dsel.form] ? this._dsel.form : undefined; s.adj = this._dsel.adj || {}; }
-    if (two && kind === 'scrimmage') { s.los = G.level === 'nfl' ? 98 : 97; s.firstDownX = 100; }
+    if (kind === 'scrimmage' && this._dsel) { s.defForm = DEF_FORMS[this._dsel.form] ? this._dsel.form : undefined; s.adj = this._dsel.adj || {}; if (this._dsel.bracket) s.bracket = this._dsel.bracket; }
+    if (two && kind === 'scrimmage') { s.los = GAMEFLOW.rules(G.level).twoFrom; s.firstDownX = 100; }
+    if (kind === 'scrimmage' && GAMEFLOW.rules(G.level).deadOnChangeTry && (two || G.ot)) s.deadOnChange = true;   // HS: the ball is dead when the defence gets it
     // how ready the defense is for a fake: short yardage and a team that has already faked one tonight are on alert
     if (kind === 'scrimmage' && play && play.fake) s.fakeAlert = U.clamp((G.toGo <= 3 ? 0.38 : 0.2) + 0.2 * ((G.fakes && G.fakes[off]) || 0), 0.1, 0.85);
     return s;
@@ -523,6 +606,7 @@ const MP = {
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
       if (IN.p('Escape')) { IN.flush(); return this.confirmLeave(); }
       if (IN.p('KeyO')) CAMUI.cycle((RN.meOf(this.S || S) || { team: 'O' }).team);
+      if (this.netPaused) { IN.flush(); RN.draw(S, this.fieldInfo()); return; }   // v34: guest connection lost — the play waits
       acc += dt; let first = true;
       while (acc >= PHY.DT) { stepPlay(S, PHY.DT, IN); if (first) { IN.flush(); this.vin.flush(); first = false; } acc -= PHY.DT; if (S.over) break; }
       this.clock(dt);
@@ -611,6 +695,8 @@ const MP = {
   },
   afterPlay(R) {
     const G = this.G, S = this.S;
+    // v34: the CPU learns the human offence from plays it has SEEN (recorded after the snap, never the call in advance)
+    if (this.cpu && S && S.kind === 'scrimmage' && !this.two && S.setup.play && G.poss !== this.cpu) { this.tend = this.tend || CPUAI.TEND.create(); const pl = S.setup.play; CPUAI.TEND.see(this.tend, { down: G.down, toGo: G.toGo, ballOn: G.ballOn, type: pl.type, dir: pl.type === 'run' ? Math.sign(pl.hole || 0) : null, form: pl.form, target: S.pass && S.pass.target ? S.pass.target.slot : null, deep: !!(S.pass && S.pass.T > 1.45) }); }
     if (!R.pen || S.kind !== 'scrimmage' || typeof PEN === 'undefined') return this.afterPlayApply(R);
     const off = G.poss, def = this.other(off), chooser = R.pen.chooser === 'O' ? off : R.pen.chooser === 'D' ? def : null;
     const can = !R.pen.forced && R.pen.options && R.pen.options.length > 1 && chooser;
@@ -641,10 +727,11 @@ const MP = {
     } else if (S.kind === 'pat') {
       if (R.good) this.score(off, 1); this.log(G.teams[off].abbr + ' PAT ' + (R.good ? 'good' : 'no good')); this.afterTry(off);
     } else if (S.kind === 'fg') {
-      if (R.good) { this.score(off, 3); this.log(G.teams[off].abbr + ' ' + R.desc); G.kicking = off; G.phase = 'kickoff'; if (G.ot) this.otPossEnd(); }
+      if (R.good) { this.score(off, 3); this.log(G.teams[off].abbr + ' ' + R.desc); G.kicking = off; G.phase = 'kickoff'; if (G.ot && GAMEFLOW.rules(G.level).otType !== 'nfl') { G.phase = 'call'; this.otPossEnd(off); } }
       else { this.log(G.teams[off].abbr + ' ' + R.desc); this.give(def, Math.max(20, 100 - (S.los - 7))); G.phase = 'call'; }
     } else if (wasTwo) {
-      const ok = R.td && !R.turnover; if (ok) this.score(off, 2); this.log(G.teams[off].abbr + ' 2-PT ' + (ok ? 'GOOD' : 'FAILED')); this.afterTry(off);
+      const tp = GAMEFLOW.tryPoints(G.flow || GAMEFLOW.create(G.level), 'two', R); if (tp.off) this.score(off, 2); if (tp.def) { this.score(def, tp.def); this.log(G.teams[def].abbr + ' returns the try for 2'); }
+      this.log(G.teams[off].abbr + ' 2-PT ' + (tp.off ? 'GOOD' : 'FAILED')); this.afterTry(off);
     } else this.applyScrimmage(R, off, def);
     // clock
     const scrim = S.kind === 'scrimmage' && !wasTwo;
@@ -657,14 +744,17 @@ const MP = {
     if (G.level === 'nfl' && (G.q === 2 || G.q === 4) && G.clock <= 120 && !G.warned[G.q]) { G.warned[G.q] = true; if (G.clock > 0) { G.clock = Math.min(G.clock, 120); G.clockRunning = false; this.toastAll('⏱ TWO-MINUTE WARNING'); } }
     if (scrim) this.injuries(S, off, def);
     this.tickInjuries();
-    if (G.clock <= 0 && !['pat', 'two'].includes(G.phase)) this.endQuarter();
+    if (G.clock <= 0 && !['pat', 'two', 'over'].includes(G.phase) && !(G.ot && GAMEFLOW.rules(G.level).otType !== 'nfl')) this.endQuarter();
     this.send({ t: 'result', R: this.slimR(R), G }); this.renderBug();
     this.showResult(this.slimR(R), () => this.maybeReplay(R, () => { if (!this.ended) { this.S = null; this.nextPhase(); } }));
   },
   slimR(R) { return { desc: R.desc, td: R.td, defTD: R.defTD, turnover: R.turnover, yards: R.yards, kind: R.kind, good: R.good, retTD: R.retTD, safety: R.safety, type: R.type }; },
   late() { const G = this.G; return (G.q === 2 && G.clock <= 120) || (G.q >= 4 && G.clock <= 300); },
   score(side, n) { this.G.score[side] += n; this.renderBug(); },
-  afterTry(side) { const G = this.G; G.kicking = side; G.phase = 'kickoff'; G.patTwo = false; if (G.ot) { G.phase = 'call'; this.otPossEnd(); } },
+  afterTry(side) {
+    const G = this.G; G.kicking = side; G.phase = 'kickoff'; G.patTwo = false; G.tryChecked = false;
+    if (G.ot && GAMEFLOW.rules(G.level).otType !== 'nfl') { G.phase = 'call'; this.otPossEnd(side); }   // college / HS: the possession is over
+  },
   applyScrimmage(R, off, def) {
     const G = this.G, T = G.teams, before = G.ballOn;
     if (R.type === 'penalty' && R.enf) {
@@ -686,7 +776,14 @@ const MP = {
       this.log(R.desc); G.phase = 'call'; return;
     }
     if (R.td) { this.score(off, 6); this.log(T[off].abbr + ' TOUCHDOWN' + (R.pen ? ' · ' + R.desc : '')); if (R.kickPen) G.koAdj = { team: off, yds: R.kickPen.against === (R.kickPen.scorer || 'O') ? -15 : 15 }; G.phase = 'pat'; return; }
+    if (R.defTD && G.ot && GAMEFLOW.otDefScore(G.flow, 'defTD')) { this.score(def, 6); this.log(T[def].abbr + ' ' + R.desc + ' · wins it in overtime'); G.phase = 'over'; return; }
     if (R.defTD) { this.score(def, 6); this.log(T[def].abbr + ' ' + R.desc); G.poss = def; G.phase = 'pat'; return; }
+    if (R.safety && G.ot) {
+      this.score(def, 2); const nfl = GAMEFLOW.rules(G.level).otType === 'nfl';
+      const end = nfl ? GAMEFLOW.otScore(G.flow, G.score, ['A', 'B'], def, 'safety', !Object.keys(G.flow.otHad).length).over : GAMEFLOW.otDefScore(G.flow, 'safety');
+      if (end) { this.log('SAFETY · ' + T[def].abbr + ' wins it in overtime'); G.phase = 'over'; return; }
+      this.log('SAFETY · ' + T[def].abbr + ' +2'); G.kicking = off; G.phase = 'kickoff'; return;
+    }
     if (R.safety) { this.score(def, 2); this.log('SAFETY · ' + T[def].abbr + ' +2'); G.kicking = off; G.phase = 'kickoff'; return; }
     if (R.turnover) { this.log(T[off].abbr + ' ' + R.desc); this.give(def, R.touchback ? 20 : 100 - Math.round(R.endX)); G.phase = 'call'; return; }
     G.ballOn = U.clamp(Math.round(R.endX), 1, 99);
@@ -751,24 +848,39 @@ const MP = {
   },
   // ------------------------------------------------------------------ quarters, halftime, overtime
   endQuarter() {
-    const G = this.G;
-    if (G.ot) return;
+    const G = this.G, F = G.flow || (G.flow = GAMEFLOW.create(G.level));
+    if (G.ot) {   // only the NFL's OT has a clock
+      if (GAMEFLOW.rules(G.level).otType !== 'nfl') return;
+      const r = GAMEFLOW.otClockOut(F, G.score, ['A', 'B']); if (r.over) return this.otOver(r); return this.otPlan(r.plan);
+    }
     G.q++;
     if (G.q === 3) { G.clock = G.qlen; G.kicking = G.openRecv; G.phase = 'kickoff'; G.to = { A: 3, B: 3 }; this.log('— HALFTIME —'); this.toastAll('HALFTIME'); return; }
-    if (G.q === 5) {
-      if (G.score.A !== G.score.B) { G.phase = 'over'; this.log('FINAL'); return; }
-      // college-style overtime: each side gets a possession from the 25
-      G.ot = 1; G.otFirst = U.chance(0.5) ? 'A' : 'B'; G.otTurn = 0; G.clock = 0; G.q = 5; this.toastAll('OVERTIME');
-      G.ot = 0; this.give(G.otFirst, 75); G.ot = 1; G.phase = 'call'; this.log('OVERTIME · ' + G.teams[G.otFirst].abbr + ' ball at the 25');
-      return;
+    if (G.q === 5) {   // v34: overtime by the level's rules (GAMEFLOW)
+      const plan = GAMEFLOW.endOfRegulation(F, G.score, ['A', 'B'], U.chance(0.5) ? 'A' : 'B');
+      if (plan.final) { G.phase = 'over'; this.log('FINAL'); return; }
+      return this.otPlan(plan);
     }
     G.clock = G.qlen; this.log('— END OF Q' + (G.q - 1) + ' —');
   },
-  otPossEnd() {
-    const G = this.G; G.otTurn++;
-    if (G.otTurn % 2 === 0 && G.score.A !== G.score.B) { G.phase = 'over'; this.log('FINAL / OT'); return; }
-    const next = G.otTurn % 2 === 0 ? G.otFirst : this.other(G.otFirst);
-    G.ot = 0; this.give(next, 75); G.ot = G.ot || 1; G.phase = 'call';
+  otPlan(plan) {
+    const G = this.G, T = G.teams; G.ot = plan.ot; G.q = 4 + plan.ot; G.to = { A: plan.timeouts, B: plan.timeouts }; G.tryChecked = false; G.patTwo = false; this.toastAll(plan.ot > 1 ? 'OVERTIME ' + plan.ot : 'OVERTIME');
+    if (plan.mode === 'kickoff') {
+      const recv = plan.receive || 'A'; G.flow.otFirst = G.flow.otFirst || recv; G.clock = plan.clock; G.poss = recv; G.kicking = this.other(recv); G.otSide = recv; G.phase = 'kickoff';
+      this.log('OVERTIME · ' + T[recv].abbr + ' receives · ' + Math.round(plan.clock / 60) + ':00 period'); return;
+    }
+    G.clock = 0; this._otGive = true; this.give(plan.first, plan.start); this._otGive = false; G.otSide = plan.first;
+    G.phase = plan.mode === 'shootout' ? 'two' : 'call';
+    this.log('OVERTIME' + (plan.ot > 1 ? ' ' + plan.ot : '') + ' · ' + T[plan.first].abbr + (plan.mode === 'shootout' ? ' · 2-point plays' : ' ball at the ' + (100 - plan.start)));
+  },
+  otOver(r) { const G = this.G; G.phase = 'over'; this.log(r.tie ? 'FINAL · TIE' : 'FINAL / OT'); },
+  // a possession in OT ended (GAMEFLOW decides: game over, the other team's turn, or the next period)
+  otPossEnd(side) {
+    const G = this.G, F = G.flow; side = side || G.otSide || G.poss;
+    const r = GAMEFLOW.otPossEnd(F, G.score, ['A', 'B'], side);
+    if (r.over) return this.otOver(r);
+    if (GAMEFLOW.rules(G.level).otType === 'nfl') return;   // NFL: play goes on (kickoff after a score, takeover after a turnover)
+    if (r.plan) return this.otPlan(r.plan);
+    this._otGive = true; this.give(r.next, r.start); this._otGive = false; G.otSide = r.next; G.phase = F.shootout ? 'two' : 'call';
   },
 
   // ------------------------------------------------------------------ guest: mirror the host's play
@@ -791,6 +903,7 @@ const MP = {
     this.raf = requestAnimationFrame(loop);
   },
   sendInput() {
+    if (this.mon && this.mon.state === 'interrupted') { IN.flush(); return; }
     const d = Object.keys(IN.down).filter((k) => IN.down[k]), p = Object.keys(IN.pr), r = Object.keys(IN.rl), key = d.join(',');
     if (p.length || r.length || key !== this._lastDown) { this.send({ t: 'in', d, p, r }); this._lastDown = key; }
     IN.flush();
@@ -915,7 +1028,7 @@ const MP = {
   decide(c) {
     if (['play', 'fg', 'punt'].includes(c.k)) c.hurry = this._hurry ? 1 : 0;
     if (c.k !== 'to') this._sent = c;
-    if (this.role === 'host') this.choice('A', c); else { this.send({ t: 'choice', c }); this.callPanel(); }
+    if (this.role === 'host') this.choice('A', c); else { this.send({ t: 'choice', c, id: MPLINK.cid(this.link || (this.link = {})) }); this.callPanel(); }
   },
   artSetup(p) { const s = this.mkSetupSafe(); s.play = p; s.los = 30; s.hashY = 0; return s; },
   offCards(two) {
@@ -986,7 +1099,7 @@ const CPUC = {
     if (need === 'coinPick') return { k: 'coinPick', pick: U.chance(0.7) ? 'defer' : 'recv' };
     if (need === 'ko') { const os = late && diff < 0 && diff >= -16 && G.clock <= 150; return { k: 'ko', onside: os ? 1 : 0, dir: os ? U.pick([-1, 1, 1, 0]) : 0 }; }
     if (need === 'ret') return { k: 'ret', ret: U.pick(RET_CALLS).id };
-    if (need === 'pat') return G.q >= 4 && [-2, -5, -10, -9, 1].includes(diff) ? { k: 'two' } : { k: 'xp' };
+    if (need === 'pat') return GAMEFLOW.cpuTry(G.flow || GAMEFLOW.create(G.level), { diff, q: G.q, clock: G.clock }) === 'two' ? { k: 'two' } : { k: 'xp' };   // v34 shared 2-point chart
     if (need === 'def') return this.def(MP);
     if (need === 'off' || need === 'off2') return this.off(MP, need === 'off2', diff, late, endHalf);
     return null;
@@ -1023,7 +1136,10 @@ const CPUC = {
     else if (G.toGo <= 3) { form = U.pick(['43', '34']); cats = ['man', 'blitz', 'blitz', 'zone']; }
     else if (G.toGo >= 10) { form = U.pick(['NICKEL', 'DIME']); cats = ['zone', 'zone', 'match', 'man', 'blitz']; }
     if (late) { form = 'PREV'; cats = ['prevent', 'zone']; }
-    for (let i = 0; i < 6; i++) { const cat = U.pick(cats), list = DEF_CALLS.filter((d) => d.cat === cat); if (list.length) return { k: 'def', id: U.pick(list).id, slot: 'LB2', pr: 'PRM', form: DEF_FORMS[form] ? form : 'NICKEL', adj: {} }; }
+    for (let i = 0; i < 6; i++) { const cat = U.pick(cats), list = DEF_CALLS.filter((d) => d.cat === cat); if (list.length) {
+      let id = U.pick(list).id, adj = {}, bracket = null;
+      if (!late && form !== 'GL') { const learn = 0.7, rd = CPUAI.TEND.read(MP.tend, G.down, G.toGo, G.ballOn, learn), d = CPUAI.defense(id, rd, learn, { long: G.down >= 3 && G.toGo >= 7 }); id = d.call; adj = d.adj; bracket = d.bracket; }   // v34 tendencies
+      return { k: 'def', id, slot: 'LB2', pr: 'PRM', form: DEF_FORMS[form] ? form : 'NICKEL', adj, bracket }; } }
     return { k: 'def', id: 'C3', slot: 'LB2', pr: 'PRM', form: 'NICKEL', adj: {} };
   },
 };

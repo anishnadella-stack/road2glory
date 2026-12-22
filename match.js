@@ -33,6 +33,7 @@ const MATCH = {
     M.weather = G.weather || WEATHER.pick(G.level, gi, G.home ? US.abbr : O.abbr);
     if (M.weather.type === 'snow' || M.weather.type === 'rain') { M.wind.x *= 1.3; M.wind.y *= 1.3; }
     M.to = { us: 3, them: 3 };
+    M.flow = GAMEFLOW.create(G.level, { post: !!G.po });   // v34 shared game flow
     return M;
   },
   pos() { return this.C.player.pos; },
@@ -47,7 +48,7 @@ const MATCH = {
   start(C, gi, resume, onDone) {
     this.C = C; this.onDone = onDone;
     this.M = resume && C.currentMatch ? C.currentMatch : this.newMatch(C, gi);
-    C.currentMatch = this.M;
+    C.currentMatch = this.M; GAMEFLOW.adopt(this.M, this.M.level);
     UI.show('match'); IN.active = true; this.paused = false;
     if (!RN.cv) RN.init(document.getElementById('field')); else RN.resize();
     if (!this.M.usAbbr) Object.assign(this.M, { usAbbr: 'CBC', usName: CBC.name, usMascot: 'Cadets', usCol: [CBC.c1, CBC.c2], level: 'hs', qlen: 720, kickFrom: 40, tb: 20, role: 'starter' });
@@ -66,7 +67,7 @@ const MATCH = {
   },
   simWhole(C, gi) {
     this.C = C; this.M = C.currentMatch && C.currentMatch.gi === gi ? C.currentMatch : this.newMatch(C, gi);
-    this.M.simGame = true; let guard = 0;
+    this.M.simGame = true; GAMEFLOW.adopt(this.M, this.M.level); let guard = 0;
     while (!this.M.over && guard++ < 5000) this.advance(true);
     return this.M;
   },
@@ -76,12 +77,9 @@ const MATCH = {
     const M = this.M; let guard = 0;
     while (guard++ < 600) {
       if (M.over) { if (!headless) this.finish(); return; }
-      if (M.clock <= 0 && !M.patPending) { this.endQuarter(); continue; }
-      if (M.patPending) {
-        const t = M.patPending;
-        if (t === 'us' && this.isK() && M.role === 'starter' && !M.simGame && !headless) { this.launchKick('pat'); return; }
-        this.simPAT(t); continue;
-      }
+      if (M.flow && M.flow.ot && this.otHook()) continue;   // v34: overtime possessions, sudden death, OT end
+      if (M.clock <= 0 && !M.patPending && !this.untimed()) { this.endQuarter(); continue; }
+      if (M.patPending) { if (this.tryStep(headless) === 'wait') return; continue; }   // v34: the try is a real decision (kick / two)
       if (M.kickoffPending) {
         if (M.kicking === 'us' && this.isK() && M.role === 'starter' && !M.simGame && !headless) { this.launchKick('kickoff'); return; }
         if (M.kicking === 'them' && !M.koAdj && !M.simGame && !headless && this.isReturner()) { this.returnCall('kickoff'); return; }
@@ -102,6 +100,99 @@ const MATCH = {
       this.showPresnap(); return;
     }
     if (!headless) this.showPresnap();
+  },
+  // ---------- v34: overtime and the try after a touchdown (rules from GAMEFLOW) ----------
+  untimed() { const M = this.M; return !!(M.flow && M.flow.ot && GAMEFLOW.rules(M.level).otType !== 'nfl'); },
+  otBegin(plan) {
+    const M = this.M, F = M.flow, R = GAMEFLOW.rules(M.level);
+    M.ot = true; M.q = 4 + plan.ot; M.to = { us: plan.timeouts, them: plan.timeouts }; M.patPending = null; M.clockRunning = false; M.simDrive = false; M.down = 1;
+    if (plan.mode === 'kickoff') {
+      const recv = plan.receive || (U.chance(0.5) ? 'us' : 'them'); if (!F.otFirst) F.otFirst = recv;
+      M.clock = plan.clock; M.kickoffPending = true; M.kicking = this.other(recv); M.otSide = recv;
+      this.log('— OVERTIME' + (plan.ot > 1 ? ' ' + plan.ot : '') + ' — ' + this.abbr(recv) + ' will receive · ' + Math.round(plan.clock / 60) + ':00 period');
+      GAMEFLOW.go(F, 'kickoff', 'OT kickoff'); return;
+    }
+    M.clock = 0; M.kickoffPending = false; M.otSide = plan.first;
+    if (plan.mode === 'shootout') { this.give(plan.first, plan.start); M.patPending = plan.first; this.log('— OVERTIME ' + plan.ot + ' — alternating 2-point plays · ' + this.abbr(plan.first) + ' first'); GAMEFLOW.go(F, 'try', 'shootout'); return; }
+    this.give(plan.first, plan.start); this.log('— OVERTIME' + (plan.ot > 1 ? ' ' + plan.ot : '') + ' — ' + this.abbr(plan.first) + ' ball at the ' + (100 - plan.start) + (R.otType === 'hs' ? ' (4 downs, goal to go)' : ''));
+    GAMEFLOW.go(F, 'scrimmage', 'OT possession');
+  },
+  otFinal(res) {
+    const M = this.M; M.over = true; M.patPending = null; M.kickoffPending = false;
+    this.log(res.tie ? 'FINAL · TIE after overtime' : 'FINAL / OT · ' + this.abbr(res.winner) + ' wins');
+  },
+  // called every step of the game loop during OT: ends possessions and the game by the level's OT rules
+  otHook() {
+    const M = this.M, F = M.flow, R = GAMEFLOW.rules(M.level), sides = ['us', 'them'];
+    if (M.over) return false;
+    if (R.otType === 'nfl') {
+      if (F.sudden && M.score.us !== M.score.them) { GAMEFLOW.go(F, 'final', 'sudden death'); this.otFinal({ winner: M.score.us > M.score.them ? 'us' : 'them' }); return true; }
+      if (M.clock <= 0 && !M.patPending) { const r = GAMEFLOW.otClockOut(F, M.score, sides); if (r.over) this.otFinal(r); else this.otBegin(r.plan); return true; }
+    }
+    const side = M.otSide; if (!side || M.patPending) return false;
+    const ended = M.kickoffPending ? M.kicking === side : M.poss !== side;   // it scored (and now kicks), or the other team has the ball
+    if (!ended) return false;
+    const r = GAMEFLOW.otPossEnd(F, M.score, sides, side);
+    if (r.over) { this.otFinal(r); return true; }
+    if (R.otType === 'nfl') { M.otSide = M.kickoffPending ? this.other(M.kicking) : M.poss; return true; }
+    if (r.plan) { this.otBegin(r.plan); return true; }
+    M.kickoffPending = false; M.otSide = r.next;
+    if (F.shootout) { this.give(r.next, r.start); M.patPending = r.next; GAMEFLOW.go(F, 'try', 'shootout'); }
+    else { this.give(r.next, r.start); GAMEFLOW.go(F, 'scrimmage', 'OT possession'); }
+    return true;
+  },
+  // the try after a touchdown: kick or two, decided by the user (his team scored) or the CPU chart; played live when the
+  // user's unit is on the field, otherwise run headlessly through the same engine (never a fixed success rate)
+  tryStep(headless) {
+    const M = this.M, F = M.flow, t = M.patPending, o = this.other(t);
+    const opt = GAMEFLOW.tryOptions(F, M.score, t, o, !F.ot && M.q >= 4 && M.clock <= 0);
+    if (!opt) { M.patPending = null; this.log('No try · the result is decided'); M.kickoffPending = true; M.kicking = t; GAMEFLOW.go(F, 'kickoff', 'try waived'); return 'next'; }
+    GAMEFLOW.go(F, 'try', 'touchdown');
+    let choice = M.tryChoice; M.tryChoice = null;
+    if (!choice) {
+      if (!opt.kick) choice = 'two';
+      else if (t === 'us' && !M.simGame && !headless) { this.askTry(opt); return 'wait'; }
+      else choice = GAMEFLOW.cpuTry(F, { diff: M.score[t] - M.score[o], q: M.q, clock: M.clock, kickPct: t === 'us' && this.isK() ? 0.8 + 0.18 * U.nr(this.C.player.ratings.KAC) : 0.94 });
+    }
+    if (choice === 'kick') {
+      if (t === 'us' && this.isK() && M.role === 'starter' && !M.simGame && !headless) { this.launchKick('pat'); return 'wait'; }
+      this.simPAT(t); return 'next';
+    }
+    const userUnit = ((t === 'us' && this.isOffUser()) || (t === 'them' && this.isDefUser())) && this.onField();
+    this.setupTry(t, opt.twoFrom);
+    if (userUnit && !M.simGame && !headless) { this.log(this.abbr(t) + ' going for two'); this.showPresnap(); return 'wait'; }
+    this.simTwo(t); return 'next';
+  },
+  // what each CPU sees after a snap (never before): the user's team's offence, or the user's defensive call
+  learnFrom(S) {
+    const M = this.M, pl = S.setup.play; if (!pl || S.result && S.result.type === 'penalty' && S.preFoul) return;
+    if (M.poss === 'us') { M.tend = M.tend || CPUAI.TEND.create(); CPUAI.TEND.see(M.tend, { down: M.down, toGo: M.toGo, ballOn: M.ballOn, type: pl.type, dir: pl.type === 'run' ? Math.sign(pl.hole || 0) : null, form: pl.form, target: S.pass && S.pass.target ? S.pass.target.slot : null, deep: !!(S.pass && S.pass.T > 1.45) }); }
+    else if (this.isDefUser()) { M.tendD = M.tendD || { n: 0, blitz: 0, man: 0, zone: 0 }; CPUAI.seeDef(M.tendD, S.setup.defCall); }
+  },
+  setupTry(t, from) { const M = this.M; M.two = { side: t, from }; M.poss = t; M.ballOn = from; M.down = 1; M.mark = 100; M.toGo = 100 - from; M.hashY = 0; M.clockRunning = false; },
+  // a 2-point try nobody controls: the two AI units play it out in the engine (about 60 ms), the result is the play's result
+  simTwo(t) {
+    const M = this.M, off = CALLER.offense(M), def = CALLER.defense(M);
+    const st = this.setupFor('scrimmage', off, def); st.userSlot = 'none'; st.userSide = 'none';
+    const S = createPlay(st); S.snapAt = 0.05; const NOIN = { d: () => false, p: () => false, r: () => false };
+    for (let i = 0; i < 120 * 25 && !S.over; i++) stepPlay(S, 1 / 120, NOIN);
+    this.resolveTry(t, 'two', S.result || { td: false });
+  },
+  resolveTry(t, kind, R) {
+    const M = this.M, F = M.flow, o = this.other(t), p = GAMEFLOW.tryPoints(F, kind, R);
+    M.score[t] += p.off; M.score[o] += p.def;
+    this.log(this.abbr(t) + (kind === 'two' ? ' 2-PT TRY ' + (p.off ? 'GOOD' : 'FAILED') : ' PAT ' + (p.off ? 'good' : 'NO GOOD')) + (p.def ? ' · ' + this.abbr(o) + ' returns it for 2' : ''));
+    if (kind === 'two' && t === 'us' && p.off && R.stats && (R.stats.passTD || R.stats.rushTD || R.stats.recTD)) this.addStats({ twoPt: 1 });
+    M.patPending = null; M.two = null; M.kickoffPending = true; M.kicking = t; GAMEFLOW.go(F, 'kickoff', 'try over');
+  },
+  askTry(opt) {
+    const M = this.M, rec = GAMEFLOW.cpuTry(M.flow, { diff: M.score.us - M.score.them, q: M.q, clock: M.clock });
+    const done = (k) => { document.removeEventListener('keydown', key); box.remove(); M.tryChoice = k; this.advance(); };
+    const key = (e) => { if (e.key === '1') done('kick'); else if (e.key === '2') done('two'); };
+    const box = document.createElement('div'); box.id = 'tryBox'; box.className = 'chal try';
+    box.innerHTML = `<b>THE TRY</b><span>${U.esc(M.usAbbr)} ${M.score.us} – ${M.score.them} ${U.esc(M.oppAbbr)} · coach: ${rec === 'two' ? 'go for two' : 'kick it'}</span><div><button data-k="kick">1 · KICK</button><button data-k="two">2 · GO FOR 2</button></div>`;
+    box.addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) done(b.dataset.k); });
+    document.addEventListener('keydown', key); (document.getElementById('match') || document.body).appendChild(box);
   },
   // ---------- game-long stamina: what you burn sprinting stays burned; only sideline time and breaks give some back ----------
   stam() { const M = this.M; if (M.stam == null) M.stam = this.userBlock().stamina; return M.stam; },
@@ -132,6 +223,7 @@ const MATCH = {
   bumpMomentum(teamScored) { const M = this.M, home = M.home ? 'us' : 'them'; M.mom = U.clamp((M.mom || 0) + (teamScored === home ? 14 : -10), -20, 25); },
   isMoment() {
     const M = this.M;
+    if (M.two || (M.flow && M.flow.ot)) return true;   // every overtime snap and every 2-point try is played
     const crit = M.down >= 3 || M.ballOn >= 80 || (M.q >= 4 && Math.abs(M.score.us - M.score.them) <= 8);
     let p = crit ? 0.62 : 0.3; if (M.moments >= 12) p = 0.06; if (M.moments < 3 && M.q >= 2) p += 0.2;
     return U.chance(p);
@@ -149,7 +241,8 @@ const MATCH = {
   huddleBurn() {
     const M = this.M, late = M.q >= 4 && M.clock <= 300, lead = M.score[M.poss] - M.score[this.other(M.poss)];
     if (M.poss === 'us' && this.isOffUser()) return M.hurry ? 7 : M.chew ? 28 : 14;
-    return late && lead < 0 ? 7 : late && lead > 0 ? 28 : 14;
+    const t = CPUAI.tempo({ q: M.q, clock: M.clock, diff: lead, ballOn: M.ballOn });   // v34 shared CPU clock management
+    return t === 'hurry' ? 7 : t === 'chew' ? 28 : 14;
   },
   spike() {
     const M = this.M; if (M.clockRunning) this.tick(2);
@@ -159,13 +252,11 @@ const MATCH = {
   endQuarter() {
     const M = this.M; M.q++;
     if (M.q === 3) { M.clock = M.qlen; M.kickoffPending = true; M.kicking = M.openRecv; this.log('— HALFTIME —'); M.down = 1; M.stam = U.clamp(this.stam() + 0.3, 0, 1); M.to = { us: 3, them: 3 }; M.clockRunning = false; return; }
-    if (M.q === 5) {
-      if (M.score.us === M.score.them) { // Kansas-plan OT, simulated
-        const pUs = U.sig((M.ourR - M.oppR) / 6 + (this.gameGradeSoFar() - 60) / 30);
-        if (U.chance(pUs)) M.score.us += U.chance(0.7) ? 7 : 3; else M.score.them += U.chance(0.7) ? 7 : 3;
-        M.ot = true; this.log('OVERTIME (simulated, Kansas plan)');
-      }
-      M.over = true; return;
+    if (M.q === 5) {   // v34: end of regulation → final, or a real overtime played snap by snap (GAMEFLOW rules per level)
+      GAMEFLOW.adopt(M, M.level);
+      const plan = GAMEFLOW.endOfRegulation(M.flow, M.score, ['us', 'them'], U.chance(0.5) ? 'us' : 'them');
+      if (plan.final) { M.over = true; return; }
+      this.otBegin(plan); return;
     }
     M.clock = M.qlen; M.stam = U.clamp(this.stam() + 0.05, 0, 1); this.log('— END OF ' + U.ord(M.q - 1).toUpperCase() + ' QUARTER —');
   },
@@ -176,21 +267,18 @@ const MATCH = {
     const M = this.M; M.driveRuns = 0; M.poss = team; M.ballOn = U.clamp(Math.round(ballOn), 1, 99); M.down = 1; M.toGo = Math.min(10, 100 - M.ballOn); M.mark = M.ballOn + M.toGo; M.simDrive = false; M.hashY = 0;
   },
   scoreTD(team) { const M = this.M; M.score[team] += 6; M.patPending = team; this.log(this.abbr(team) + ' TOUCHDOWN'); M.simDrive = false; },
-  fourthDown() {
-    const M = this.M, fgDist = 100 - M.ballOn + 17;
-    const kR = M.poss === 'us' ? (this.isK() ? 28 + 26 * U.nr(this.C.player.ratings.KPW) : 40) : 38;
-    const late = M.q === 4 && M.clock < 300 && ((M.poss === 'us' ? M.score.them - M.score.us : M.score.us - M.score.them) > 3);
-    if (late && M.toGo <= 6) return 'go';
-    if (fgDist <= kR && !(M.toGo <= 1 && M.ballOn >= 90)) return 'fg';
-    if (M.toGo <= 2 && M.ballOn >= 42) return 'go';
-    return 'punt';
+  fourthDown() {   // v34: situational (CPUAI) — field position, distance, score, clock, kicker range, OT format
+    const M = this.M, lvlRange = { nfl: 54, college: 47, hs: 38 }[M.level] || 44;
+    const kR = M.poss === 'us' && this.isK() ? 28 + 26 * U.nr(this.C.player.ratings.KPW) : lvlRange;
+    const aggr = M.poss === 'them' ? 0.35 + 0.15 * (['Freshman', 'Varsity', 'All-American', 'Heisman'].indexOf(this.C.settings.difficulty) + 1) : 0.5;
+    return CPUAI.fourthDown({ level: M.level, ballOn: M.ballOn, toGo: M.toGo, q: M.q, clock: M.clock, diff: M.score[M.poss] - M.score[this.other(M.poss)], kickRange: kR, flow: M.flow, aggr });
   },
   simPAT(team) {
     const M = this.M; const p = team === 'us' && this.isK() ? 0.8 + 0.18 * U.nr(this.C.player.ratings.KAC) : 0.92;
     const good = U.chance(p); if (good) M.score[team] += 1;
     if (team === 'us' && this.isK()) this.addStats({ xpAtt: 1, xpMade: good ? 1 : 0 });
     this.log(this.abbr(team) + ' PAT ' + (good ? 'good' : 'NO GOOD'));
-    M.patPending = null; M.kickoffPending = true; M.kicking = team;
+    M.patPending = null; M.kickoffPending = true; M.kicking = team; if (M.flow) GAMEFLOW.go(M.flow, 'kickoff', 'PAT');
   },
   simKickoff(kick) {
     const M = this.M; const recv = this.other(kick), adj = M.koAdj && M.koAdj.team === kick ? M.koAdj.yds : 0; M.koAdj = null;
@@ -227,6 +315,11 @@ const MATCH = {
   // ---------- statistical snap (sim) ----------
   simSnap(userUnit) {
     const M = this.M, us = M.poss === 'us';
+    // v34 end of game: a team that can kneel out the clock does (victory formation), using the shared kneel math
+    if (M.q >= 4 && !M.flow.ot && M.score[M.poss] > M.score[this.other(M.poss)] && !this.untimed()) {
+      const k = GAMEFLOW.kneelOut(M.level, M.clock, M.down, (M.to || {})[this.other(M.poss)] || 0, M.clockRunning);
+      if (k.ok) { const pc = GAMEFLOW.rules(M.level).playClock; const t = (M.clockRunning ? pc - 1 : 0) + 2; return { type: 'tackle', yards: -1, endX: M.ballOn - 1, time: t, sim: true, stats: {}, desc: 'QB kneels · victory formation', kneel: true }; }
+    }
     const off = us ? M.ourR : M.oppR, def = us ? M.oppR : M.ourR, edge = (off - def) / 10;
     const pos = this.pos(), R = this.C.player.ratings, nrr = U.nr;
     let pass = U.chance(0.5);
@@ -365,15 +458,16 @@ const MATCH = {
   // ---------- apply any result (engine or sim) ----------
   applyResult(R) {
     const M = this.M, team = M.poss, opp = this.other(team);
+    if (M.flow) { if (R.id != null && !GAMEFLOW.applyOnce(M.flow, R.id)) return; GAMEFLOW.deadBall(M.flow); }   // v34: a result applies once; a new dead ball
     if (M.poss && (R.kind === 'scrimmage' || R.kind === 'fg')) M.gmom = MOMENTUM.update(M.gmom, R, { toGo: M.toGo, down: M.down, redZone: M.ballOn >= 80, late: M.q >= 4 && Math.abs(M.score.us - M.score.them) <= 8 }, team === 'us');   // hidden gameplay momentum (v33)
     M.mom = (M.mom || 0) * 0.85;
     if (R.td || R.turnover) this.bumpMomentum(R.td ? team : opp); if (R.defTD) this.bumpMomentum(opp);
     if (R.stats) this.addStats(R.stats);
     if (R.box) (M.box = M.box || []).push(Object.assign({ o: M.poss === 'us', u: R.stats ? Object.assign({}, R.stats) : {} }, R.box));
-    if (R.sim) M.clockRunning = !(R.type === 'inc' || R.turnover || R.td || R.safety);
+    if (R.sim) M.clockRunning = !this.untimed() && !(R.type === 'inc' || R.turnover || R.td || R.safety);
     if (R.grade != null && !R.sim) M.grades.push(R.grade);
     const before = M.ballOn;
-    this.tick(R.time ?? 30);
+    if (!this.untimed()) this.tick(R.time ?? 30);
     if (R.type === 'penalty' && R.enf) { M.penalties = (M.penalties || 0) + 1; this.log(R.desc || 'Penalty'); this.penTally(R); this.applyEnf(R.enf, opp); return; }
     if (R.penalty && !R.enf && R.type === 'penalty') {
       let py = R.penYds == null ? 5 : R.penYds;
@@ -385,6 +479,11 @@ const MATCH = {
       this.log(R.desc || 'Penalty'); M.penalties = (M.penalties || 0) + 1; return;
     }
     if (R.pen) this.penTally(R);
+    if (M.flow && M.flow.ot && GAMEFLOW.rules(M.level).otType !== 'nfl' && (R.defTD || R.safety)) {
+      if (GAMEFLOW.otDefScore(M.flow, R.defTD ? 'defTD' : 'safety')) { M.score[opp] += R.defTD ? 6 : 2; this.log((R.defTD ? 'DEFENSIVE TOUCHDOWN' : 'SAFETY') + ' · ' + this.abbr(opp) + ' wins it in overtime'); GAMEFLOW.go(M.flow, 'final', 'OT defensive score'); this.otFinal({ winner: opp }); return; }
+      R = Object.assign({}, R, { defTD: false, turnover: true, endX: 50 });   // HS: the ball is dead on the change of possession
+    }
+    if (M.flow && M.flow.ot && GAMEFLOW.rules(M.level).otType === 'nfl' && R.safety) { M.score[opp] += 2; this.log('SAFETY · ' + this.abbr(opp) + ' +2'); const r = GAMEFLOW.otScore(M.flow, M.score, ['us', 'them'], opp, 'safety', !Object.keys(M.flow.otHad).length); if (r.over) { this.otFinal(r); return; } M.kickoffPending = true; M.kicking = team; M.down = 1; return; }
     if (R.td) { M.ballOn = 100; if (R.kickPen) this.koPen(team, R.kickPen); this.scoreTD(team); return; }
     if (R.defTD) { if (R.kickPen) this.koPen(opp, R.kickPen); this.scoreTD(opp); return; }
     if (R.safety) { M.score[opp] += 2; this.log('SAFETY · ' + this.abbr(opp) + ' +2'); M.kickoffPending = true; M.kicking = team; M.down = 1; return; }
@@ -411,12 +510,12 @@ const MATCH = {
     const pos = this.pos(), M = this.M;
     if (pos === 'HB') return CALLER.offense(M, (p) => (p.type === 'run' && p.carrier === 'RB') || (p.type === 'pass' && p.routes.RB && p.routes.RB !== 'block') || U.chance(0.15));
     if (pos === 'WR') return CALLER.offense(M, (p) => (p.type === 'pass' && p.routes.X && p.routes.X !== 'block') || U.chance(0.3));
-    return CALLER.offense(M); // AI offense (user on defense)
+    return CALLER.offense(M, null, CPUAI.offBias(M.tendD, CPUAI.learnOf(this.C.settings.difficulty))); // AI offense (user on defense) — v34: reads the user's defensive habits
   },
   situation() {
     const M = this.M;
     const spot = M.ballOn === 50 ? '50' : M.ballOn < 50 ? this.abbr(M.poss) + ' ' + M.ballOn : this.abbr(this.other(M.poss)) + ' ' + (100 - M.ballOn);
-    const dd = U.ord(M.down).toUpperCase() + ' & ' + (M.mark >= 100 ? 'GOAL' : M.toGo);
+    const dd = M.two ? '2-POINT TRY' : U.ord(M.down).toUpperCase() + ' & ' + (M.mark >= 100 ? 'GOAL' : M.toGo);
     return { dd, spot };
   },
   showPresnap() {
@@ -471,7 +570,7 @@ const MATCH = {
       else if (b.dataset.def) { this._press = false; this.launchScrimmage(this._aiPlay || this.coachCall(), b.dataset.def); }
       else if (this._dst && DEFART.click(this._dst, b)) { const g = document.getElementById('psGrid'); if (g) g.innerHTML = this.defCardsHTML(); el.querySelectorAll('[data-dform],[data-dcat],[data-adj]').forEach((x) => { const k = x.dataset.dform ? this._dst.form === x.dataset.dform : x.dataset.dcat ? this._dst.cat === x.dataset.dcat : (() => { const [a, v] = x.dataset.adj.split(':'); return ((this._dst.adj || {})[a] || DEF_ADJ[a][0][0]) === v; })(); x.classList.toggle('on', k); }); }
       else if (b.dataset.act === 'replay') { this.stopJumble(); el.classList.add('hidden'); REPLAY.play(this, this.lastRec, () => this.showPresnap()); }
-      else if (b.dataset.act === 'to') { M.to = M.to || { us: 3, them: 3 }; M.to.us--; M.clockRunning = false; this.log(M.usAbbr + ' timeout'); this.stopJumble(); this.showPresnap(); }
+      else if (b.dataset.act === 'to') { M.to = M.to || { us: 3, them: 3 }; if (!GAMEFLOW.useTimeout(M.flow, M.to, 'us')) return; M.clockRunning = false; this.log(M.usAbbr + ' timeout'); this.stopJumble(); this.showPresnap(); }
       else if (b.dataset.act === 'spike') { el.classList.add('hidden'); this.stopJumble(); this.spike(); }
       else if (b.dataset.act === 'chew') { M.chew = !M.chew; if (M.chew) M.hurry = false; this.stopJumble(); this.showPresnap(); }
       else if (b.dataset.act === 'hurry') { M.hurry = !M.hurry; if (M.hurry) M.chew = false; this.stopJumble(); this.showPresnap(); }
@@ -629,10 +728,18 @@ const MATCH = {
     // and the coaches don't scheme for you
     if (M.role && M.role !== 'starter' && mine) { s.diff = Object.assign({}, s.diff, { user: (s.diff.user || 0) - 3, ai: (s.diff.ai || 0) + 2, pd: (s.diff.pd || 1) * 1.08 }); s.targetBias = (s.targetBias || 0) * 0.5; }
     // defensive front + adjustments: yours when you're on defense, otherwise the AI subs by the offense's personnel
+    // v34 the CPU defence adapts to what the user's offence has shown this game (gradual, difficulty-scaled, never sees the call)
+    if (kind === 'scrimmage' && play && us && !this.isDefUser() && !M.two) {
+      const learn = CPUAI.learnOf(this.C.settings.difficulty), read = CPUAI.TEND.read(M.tend, M.down, M.toGo, M.ballOn, learn);
+      const d = CPUAI.defense(s.defCall, read, learn, { long: M.down >= 3 && M.toGo >= 7, forced: s.defCall === 'PREV' });
+      s.defCall = d.call; s.adj = Object.assign({}, s.adj || {}, d.adj); if (d.bracket) s.bracket = d.bracket; s.tendLean = d.lean;
+    }
     if (kind === 'scrimmage' && play) { if (this.isDefUser() && this._dst) { s.defForm = this._dst.form; s.adj = Object.assign({}, this._dst.adj); } else s.defForm = CALLER.defForm(M, s.defCall, play); }
     if (kind !== 'scrimmage') { s.offR = M.ourR; s.defR = M.oppR; s.offCol = cbc; s.defCol = opp; s.userSide = 'O'; s.hashY = 0; s.offUni = this.uniFor(M.usCol, M.home); s.defUni = this.uniFor(M.oppCol, !M.home); }
     if (kind !== 'scrimmage') s.rosters = this.rostersFor(true);
-    if (kind === 'pat') s.los = 97;
+    if (kind === 'pat') s.los = M.flow ? GAMEFLOW.rules(M.level).kickFrom : 97;
+    if (kind === 'scrimmage' && M.two) { s.clockOut = false; s.desperate = false; s.isTry = true; }
+    if (kind === 'scrimmage' && M.flow && GAMEFLOW.rules(M.level).deadOnChangeTry && (M.two || M.flow.ot)) s.deadOnChange = true;   // HS: no returns on a try or in OT
     if (kind === 'punt') s.userSlot = 'P';
     if (kind === 'kickoff') s.los = M.kickFrom + (M.koAdj && M.koAdj.team === M.kicking ? M.koAdj.yds : 0);
     return s;
@@ -766,13 +873,13 @@ const MATCH = {
   // live game clock: runs during plays (and pre-snap when the clock is running), plus a 25-second play clock
   clockTick(dt) {
     const S = this.S, M = this.M;
-    const runs = S.kind !== 'pat' && (S.phase === 'live' || (S.phase === 'pre' && S.kind === 'scrimmage' && M.clockRunning));
+    const runs = S.kind !== 'pat' && !M.two && !this.untimed() && (S.phase === 'live' || (S.phase === 'pre' && S.kind === 'scrimmage' && M.clockRunning));
     if (runs && M.clock > 0) M.clock = Math.max(0, M.clock - dt);
     const pcEl = document.getElementById('playclock');
     if (S.kind === 'scrimmage' && S.phase === 'pre') {
       this.playClock -= dt; pcEl.classList.remove('hidden'); pcEl.textContent = Math.max(0, Math.ceil(this.playClock)); pcEl.classList.toggle('low', this.playClock < 5);
       if (this.playClock <= 0 && S.userSlot === 'QB' && S.user && S.user.team === 'O') { S.preFoul = flag(S, 'dog', S_get(S, 'QB', 'O') || S.user); S.falseStart = !S.preFoul; S.phase = 'live'; endPlay(S, 'penalty', S.los); if (!S.preFoul) S.result.desc = 'DELAY OF GAME · 5 YARDS'; }
-      if (M.clock <= 0 && M.clockRunning && S.phase === 'pre') { S.cancelled = true; cancelAnimationFrame(this.raf); pcEl.classList.add('hidden'); this.afterPlay(); return; }
+      if (M.clock <= 0 && M.clockRunning && S.phase === 'pre' && !this.untimed() && !M.two) { S.cancelled = true; cancelAnimationFrame(this.raf); pcEl.classList.add('hidden'); this.afterPlay(); return; }
     } else pcEl.classList.add('hidden');
     if ((this._ct = (this._ct || 0) + dt) > 0.1) { this._ct = 0; const ce = document.getElementById('sbClock'); if (ce) { ce.textContent = U.clock(Math.ceil(M.clock)); ce.classList.toggle('run', runs); } }
   },
@@ -810,7 +917,8 @@ const MATCH = {
   aiTimeout() {
     const M = this.M; M.to = M.to || { us: 3, them: 3 };
     const late = (M.q === 2 || M.q >= 4) && M.clock < 120 && M.clockRunning;
-    if (late && M.to.them > 0 && (M.q === 2 ? M.poss === 'them' : M.score.them < M.score.us && M.score.us - M.score.them <= 16)) { M.to.them--; M.clockRunning = false; this.log(M.oppAbbr + ' timeout'); this.flash(M.oppAbbr + ' TIMEOUT'); }
+    const want = late && (M.q === 2 ? M.poss === 'them' : M.score.them < M.score.us && M.score.us - M.score.them <= 16) || (M.poss === 'us' && CPUAI.defTimeout({ to: M.to.them, running: M.clockRunning, q: M.q, clock: M.clock, diff: M.score.them - M.score.us, offBallOn: M.ballOn, down: M.down }));
+    if (want && GAMEFLOW.useTimeout(M.flow, M.to, 'them')) { M.clockRunning = false; this.log(M.oppAbbr + ' timeout'); this.flash(M.oppAbbr + ' TIMEOUT'); }
   },
   showMsgs() {
     const S = this.S; while (this.msgShown < S.msgs.length) { const m = S.msgs[this.msgShown++]; if (m) this.flash(m); }
@@ -827,13 +935,15 @@ const MATCH = {
     document.getElementById('playclock').classList.add('hidden');
     R.time = 0; // the clock already ran live during the play
     if (S.carrier) R.endY = S.carrier.y;
+    if (S.kind === 'scrimmage' && M.two) { this.resolveTry(M.two.side, 'two', R); this.afterPlay(); return; }   // v34 live 2-point try
+    if (S.kind === 'scrimmage') this.learnFrom(S);
     if (S.kind === 'scrimmage') {
       const before = M.mark; this.applyResult(R);
       const fd = !R.penalty && M.down === 1 && M.mark !== before;
-      M.clockRunning = !this.clockStops(R, fd); if (M.clockRunning) this.tick(this.huddleBurn()); // huddle / walk-up (tempo)
+      M.clockRunning = !this.untimed() && !this.clockStops(R, fd); if (M.clockRunning) this.tick(this.huddleBurn()); // huddle / walk-up (tempo); college / HS OT is untimed
       this.aiTimeout();
     }
-    else if (S.kind === 'pat') { this.addStats(R.stats); M.grades.push(R.grade); if (R.good) M.score.us += 1; this.log(M.usAbbr + ' PAT ' + (R.good ? 'good' : 'NO GOOD')); M.patPending = null; M.kickoffPending = true; M.kicking = 'us'; }
+    else if (S.kind === 'pat') { this.addStats(R.stats); M.grades.push(R.grade); this.resolveTry('us', 'kick', R); }
     else if (S.kind === 'fg' && R.kickAccepted) { M.grades.push(R.grade); M.clockRunning = false; this.log(M.usAbbr + ' ' + R.desc.toLowerCase()); this.applyEnf(R.kickAccepted, 'them'); }
     else if (S.kind === 'fg') { this.addStats(R.stats); M.grades.push(R.grade); M.clockRunning = false; if (R.good) { M.score.us += 3; this.log(M.usAbbr + ' ' + R.dist + '-yd FG GOOD'); M.kickoffPending = true; M.kicking = 'us'; M.down = 1; } else { this.log(M.usAbbr + ' ' + R.dist + '-yd FG ' + (R.blocked ? 'BLOCKED' : 'no good')); this.give('them', Math.max(20, 107 - M.ballOn)); } }
     else if (S.setup.userSide === 'D' && (S.kind === 'kickoff' || S.kind === 'punt')) {   // the user returned it
@@ -872,12 +982,12 @@ const MATCH = {
   },
   renderBug() {
     const M = this.M; if (!M) return; let { dd, spot } = this.situation();
-    if (M.patPending) { dd = 'PAT'; spot = 'TRY'; } else if (M.kickoffPending) { dd = 'KICKOFF'; spot = this.abbr(M.kicking) + ' ' + M.kickFrom; }
+    if (M.patPending && !M.two) { dd = 'TRY'; spot = 'KICK OR TWO'; } else if (M.kickoffPending) { dd = 'KICKOFF'; spot = this.abbr(M.kicking) + ' ' + M.kickFrom; }
     const bug = document.getElementById('scorebug');
     const team = (t) => { const us = t === 'us'; const c = us ? M.usCol[0] : M.oppCol[0], rk = us ? M.usRank : M.oppRank; const to = (M.to || { us: 3, them: 3 })[t]; return `<div class="sb-team${M.poss === t ? ' has' : ''}" style="--tc:${c}"><span class="sb-abbr">${rk ? `<small class="sb-rk">${rk}</small>` : ''}${us ? M.usAbbr : M.oppAbbr}</span><span class="sb-score">${M.score[t]}</span>${M.poss === t ? '<i class="sb-poss"></i>' : ''}<i class="sb-to">${'<u></u>'.repeat(Math.max(0, to))}${'<u class="x"></u>'.repeat(Math.max(0, 3 - to))}</i></div>`; };
     const away = M.home ? 'them' : 'us', home = M.home ? 'us' : 'them';
     const pv = this.pulse();
-    bug.innerHTML = `${team(away)}${team(home)}<div class="sb-pulse" title="Stadium Pulse"><small>PULSE</small><div class="pbar v"><div style="height:${pv}%;background:${pv >= 80 ? '#ff4d6d' : pv >= 60 ? '#ff9f1c' : '#ffd23f'}"></div></div></div><div class="sb-q">${U.ord(Math.min(M.q, 4)).toUpperCase()}<b id="sbClock">${U.clock(Math.ceil(M.clock))}</b></div><div class="sb-pulse"><small>GAS</small><div class="pbar v"><div style="height:${Math.round(this.stam() * 100)}%;background:${this.stam() < 0.35 ? '#ff4d6d' : '#3ddc84'}"></div></div></div><div class="sb-dd">${dd}<small>${spot}</small></div>`;
+    bug.innerHTML = `${team(away)}${team(home)}<div class="sb-pulse" title="Stadium Pulse"><small>PULSE</small><div class="pbar v"><div style="height:${pv}%;background:${pv >= 80 ? '#ff4d6d' : pv >= 60 ? '#ff9f1c' : '#ffd23f'}"></div></div></div><div class="sb-q">${M.flow && M.flow.ot ? (M.flow.ot > 1 ? M.flow.ot : '') + 'OT' : U.ord(Math.min(M.q, 4)).toUpperCase()}<b id="sbClock">${this.untimed() ? '—' : U.clock(Math.ceil(M.clock))}</b></div><div class="sb-pulse"><small>GAS</small><div class="pbar v"><div style="height:${Math.round(this.stam() * 100)}%;background:${this.stam() < 0.35 ? '#ff4d6d' : '#3ddc84'}"></div></div></div><div class="sb-dd">${dd}<small>${spot}</small></div>`;
   },
   pause() {
     this.paused = true; const el = document.getElementById('pause');

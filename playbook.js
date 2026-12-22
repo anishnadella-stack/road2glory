@@ -162,7 +162,7 @@ const CALLER = {
     return { down: M.down, togo: M.toGo, ballOn: M.ballOn, q: M.q, clock: M.clock, lead, late: M.q >= 4 && M.clock < 300, rz: M.ballOn >= 80, gl: M.ballOn >= 95 };
   },
   // weight every play by situation; returns a weighted-random call (no immediate repeats)
-  offense(M, filter) {
+  offense(M, filter, bias) {
     const s = this.sit(M), recent = M.recentPlays || [];
     let passW = 0.5;
     if (s.down === 1) passW = 0.45; if (s.down >= 2 && s.togo >= 7) passW = 0.72; if (s.togo <= 2) passW = 0.3; if (s.down === 3 && s.togo >= 4) passW = 0.85;
@@ -181,6 +181,7 @@ const CALLER = {
       if (p.form === 'I_FORM' && s.togo <= 3) w *= 1.4;
       if (p.carrier === 'QB' && !p.option) w *= 0.45;
       if (recent.includes(p.id)) w *= 0.25;
+      if (bias) { if (quick) w *= 1 + 1.6 * bias.quick; if (deep) w *= 1 + bias.deep; if (p.type === 'run') w *= Math.max(0.4, 1 + bias.run); }   // v34: what the CPU has learned about the other defence
       return { p, w: Math.max(0.001, w) };
     });
     let tot = scored.reduce((a, b) => a + b.w, 0), r = Math.random() * tot;

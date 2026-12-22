@@ -1,0 +1,47 @@
+# Road to Glory regression tests
+
+Run from the repo root (works in the source layout and in the flat GitHub Pages checkout):
+
+```
+python3 tests/run.py              # core: fast headless Node tests (a few minutes)
+python3 tests/run.py --full       # core + long simulations (10-20 minutes)
+python3 tests/run.py --browser    # Playwright tests against a local server.py on a free port
+python3 tests/run.py --all        # everything
+python3 tests/run.py -k gameflow  # tests whose name contains "gameflow"
+python3 tests/run.py --list
+```
+
+Requirements: Node 18+. Browser tests also need `pip install playwright` and `python3 -m playwright install chromium`.
+Logs and screenshots go to `tests/.out/` (git-ignored). GitHub Pages does not publish `tests/` (`_config.yml`), and the game never
+downloads anything from it.
+
+## Layout
+
+| Folder | What |
+|---|---|
+| `lib/` | `paths.js` (finds the game scripts, loads them into a Node `vm` like the browser does), franchise/engine harnesses, Firebase / WebRTC / RTDB stubs for the browser tests |
+| `fixtures/` | real saves and in-progress games from earlier versions (save-compatibility tests) |
+| `node/physics/` | movement, collisions, ball physics, invariant fuzz (no NaN, teleports, stuck plays) |
+| `node/catching/` | catch process: control, survive the ground, contact, bobbles, drops, INT |
+| `node/tackling/` | gang tackles, pile force, breakaways |
+| `node/boundaries/` | in-bounds catches, sideline / end-line awareness scenarios |
+| `node/penalties/` | the foul catalog and enforcement |
+| `node/special/` | onside kicks |
+| `node/animation/` | celebration state machine |
+| `node/gameflow/` | shared game flow: periods, clock, PAT / 2-point, overtime, timeouts, kneels, state guards |
+| `node/reviews/` | officiating, challenges, booth reviews |
+| `node/momentum/` | hidden momentum model |
+| `node/cpu/` | CPU tendency tracking / adaptation, situational decisions |
+| `node/mp/` | multiplayer protocol: version handshake, connection states, resync, duplicate / stale packets |
+| `node/saves/` | save migration never drops data |
+| `node/input/` | controller (Gamepad API) mapping |
+| `node/franchise/` | league sim, schedules, franchise seasons |
+| `browser/` | rendering, identity / nameplates, CBC roster, franchise UI, 1v1 sync, cameras, career challenge, MP challenge, benchmarks |
+
+## Writing a test
+
+Node tests load game files with `require('../../lib/paths').load([...files])` and print `PASS`/`FAIL` lines plus a final
+`N passed, M failed`; exit non-zero on failure. Register the test in `TESTS` in `run.py` with a tier (`core` runs every time, keep it under a
+minute; long statistical runs go in `full`). Use fixed seeds (`load(files, { seed: 7 })` gives the game a seeded `Math.random`; `ctx.reseed(n)` restarts it) or statistical thresholds that hold run to run.
+
+Benchmarks (`browser/bench31.py PORT TAG 3d`, `browser/camlab33.py`) are measurements, not pass/fail; run them by hand when changing rendering.

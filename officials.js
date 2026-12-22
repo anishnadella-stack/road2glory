@@ -37,6 +37,13 @@ const OFFICIALS = {
       const settled = S.carrier === sc.p && (S.deadAt || S.t) - sc.t < 1.1 && Math.hypot(sc.p.x - sc.x, sc.p.y - sc.y) < 2.2 && !R.td;
       return { kind: 'catch', who: sc.p, team: sc.p.team, truth: true, m, x: sc.x, y: sc.y, end: sc.x > 100.5, int: !!sc.int, feet: sc.feet, flip: settled, spot: [sc.x, sc.y] };
     }
+    // v34 catch process: did he keep control through the hit / the ground? The recorded margin is how close it was
+    const P = S.proc;
+    if (P && P.m != null && Math.abs(P.m) < 0.12) {
+      const lost = !!P.lost, who = P.p, x = lost && S.procEv ? S.procEv.x : who.x, y = lost && S.procEv ? S.procEv.y : who.y;
+      const settled = lost || ((S.deadAt || S.t) - P.t < 1.1 && !R.td && !R.turnover);
+      if (settled) return { kind: 'control', who, team: who.team, truth: !lost, m: lost ? Math.min(-0.005, P.m * 0.8) : Math.max(0.005, P.m * 0.8), x, y, end: false, int: !!P.int, flip: true, spot: [x, y], cause: (S.procEv && S.procEv.cause) || 'hit' };
+    }
     if (c && c.team === 'O' && !R.turnover && ['tackle', 'oob', 'slide', 'td'].includes(R.type) && c.x > 98.4 && c.x < 100.9 && Math.abs(c.y) < H) {
       const contact = S.P.some((o) => o.team === 'D' && !o.down && Math.hypot(o.x - c.x, o.y - c.y) < 1.4) || S.P.some((o) => o.team === 'D' && Math.hypot(o.x - c.x, o.y - c.y) < 1.0);
       if (R.td && !contact) return null;   // walked in: nothing to review
@@ -71,7 +78,7 @@ const OFFICIALS = {
     const truthR = S.result; let fieldR = truthR;
     if (fieldCall !== E.truth) { const alt = this.alt(S, E, fieldCall); if (alt) fieldR = alt; else return; }
     S.result = fieldR;
-    S.review = { kind: E.kind, m: E.m, truth: E.truth, field: fieldR === truthR ? E.truth : fieldCall, truthR, fieldR, spot: E.spot, end: E.end, int: E.int, feet: E.feet, team: E.team, sigma: V.sigma, occl: V.occl, flip: E.flip, level: level || S.setup.level, replay: RL.replay };
+    S.review = { kind: E.kind, cause: E.cause, m: E.m, truth: E.truth, field: fieldR === truthR ? E.truth : fieldCall, truthR, fieldR, spot: E.spot, end: E.end, int: E.int, feet: E.feet, team: E.team, sigma: V.sigma, occl: V.occl, flip: E.flip, level: level || S.setup.level, replay: RL.replay };
   },
   // the result the engine would have produced for the other ruling (endPlay on a copy of the final state)
   alt(S, E, call) {
@@ -79,6 +86,8 @@ const OFFICIALS = {
       const C = Object.assign({}, S); C.phase = 'live'; C.over = false; C.result = null; C.msgs = []; C.sfx = []; C.ball = Object.assign({}, S.ball); C.ev = Object.assign({}, S.ev, { assists: (S.ev.assists || []).slice() }); C.flagObjs = (S.flagObjs || []).slice();
       if (E.kind === 'catch' && !call) { C.caught = null; C.carrier = null; C.intBy = null; C.ball.st = 'air'; C.ball.holder = null; C.oobInc = { p: E.who, why: E.end ? 'end' : 'side' }; endPlay(C, 'inc', S.los); }
       else if (E.kind === 'catch' && call) { const w = E.who; C.oobInc = null; C.carrier = w; if (E.int) C.intBy = w; else C.caught = w; C.ball.st = 'held'; C.ball.holder = w; endPlay(C, 'oob', E.x); }
+      else if (E.kind === 'control' && !call) { C.caught = null; C.carrier = null; C.intBy = null; C.ball.st = 'air'; C.ball.holder = null; endPlay(C, 'inc', S.los); }
+      else if (E.kind === 'control' && call) { const w = E.who; C.carrier = w; if (E.int) C.intBy = w; else C.caught = w; C.ball.st = 'held'; C.ball.holder = w; endPlay(C, 'tackle', E.x); }
       else if (E.kind === 'goal' && !call) endPlay(C, 'tackle', 99.7);
       else if (E.kind === 'goal' && call) endPlay(C, 'td', 100);
       else return null;
@@ -93,6 +102,7 @@ const OFFICIALS = {
     if (v === 'inconclusive') return 'Too close to overturn';
     if (rv.kind === 'goal') return after ? 'Broke the plane before he was down' : 'Down short of the goal line';
     if (rv.kind === 'fumble') return 'Ball out before his knee hit';
+    if (rv.kind === 'control') return after ? 'Control maintained through the ' + (rv.cause === 'ground' ? 'ground' : 'contact') + ' — ' + I : rv.cause === 'ground' ? 'Ball moved when it hit the ground — no ' + I : 'Ball came out before the ' + I + ' was complete';
     if (rv.end) return after ? 'Feet down in front of the end line' : 'Foot on the end line';
     if (rv.feet === 2) return after ? 'Both feet down in bounds' : 'Second foot came down out of bounds';
     return after ? 'Foot down in bounds — ' + I : 'Foot on the sideline at the ' + I;
@@ -101,6 +111,7 @@ const OFFICIALS = {
   focus(rv) {
     if (rv.kind === 'goal') return { k: 'whistle', x: rv.spot[0], y: rv.spot[1], angle: 'PYLON', angle2: 'SIDELINE', label: 'GOAL LINE' };
     if (rv.kind === 'fumble') return { k: 'fumble', x: rv.spot[0], y: rv.spot[1], angle: 'TIGHT', angle2: 'SIDELINE', label: 'BALL OUT' };
+    if (rv.kind === 'control') return { k: 'catch', x: rv.spot[0], y: rv.spot[1], angle: 'TIGHT', angle2: 'SIDELINE', label: 'CATCH POINT' };
     return { k: rv.field === false && rv.truth === false ? 'oobCatch' : 'catch', x: rv.spot[0], y: rv.spot[1], angle: rv.end ? 'END ZONE' : 'SIDELINE', angle2: 'TIGHT', label: rv.end ? 'END LINE' : 'SIDELINE' };
   },
   // booth territory (no coach's challenge): scores, turnovers, inside 2:00 of a half, overtime

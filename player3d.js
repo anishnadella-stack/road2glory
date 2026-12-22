@@ -66,6 +66,7 @@ const P3D = {
   shadows(h, c) {
     const m = this.mode(), on = m === 'high' || (m === 'auto' && this.gov.q <= 1), sun = h.sun;
     if (sun.castShadow !== on) { sun.castShadow = on; h.catcher.visible = on; }
+    if (!h.proxyLayer) { h.proxyLayer = 1; sun.shadow.camera.layers.enable(PM.SHADOW_LAYER); }   // v34: shadow proxies of the full-detail men
     if (!on) return;
     const ms = m === 'high' || this.gov.q === 0 ? 2048 : 1024;   // v33: adaptive shadow-map resolution
     if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
@@ -247,7 +248,7 @@ const P3D = {
   render(S, M) {
     if (!RN.cv || !RN.cv.isConnected || !RN.cv.parentNode) return null;   // a canvas that has left the page (title play's last tick) has nothing to draw into
     const t0 = performance.now(), h = this.host(RN.cv); this.cur = h; this.attach(h); h.dt = h.lastT ? U.clamp((t0 - h.lastT) / 1000, 0.001, 0.1) : 0.016; h.lastT = t0; this.show(h, true); h.off = 0; this.fit(h); this.camera(h);
-    const c = RN.cam, seen = new Set(); let tris = 0, n = 0;
+    const c = RN.cam, seen = new Set(); let tris = 0, n = 0, nd = 0;
     // triangle budget: full detail only for the NEAR closest players (inside 34 yd); everyone else uses the lighter mesh
     this.govern(t0); const NEAR = this.nearCount(), dist = new Map();
     for (const p of S.P) dist.set(p, RN.dep(p.x, p.y));
@@ -278,14 +279,15 @@ const P3D = {
       if (ch.rig !== use) { if (ch.rig) h.world.remove(ch.rig.root); ch.rig = use; h.world.add(use.root); }
       F.s.center.set(p.x, Math.max(0, p.z || 0) + 1.0, p.y); F.s.radius = 1.7;   // game (x, y, z) -> three (x, z, y)
       const vis = F.f.intersectsSphere(F.s); use.root.visible = vis; if (!vis) { ch.sm = null; continue; }
+      if (use.lod === 0) nd++;
       try { this.place(ch, p, S, h); n++; } catch (e) { ch.err = e; use.root.visible = false; console.error('3D player pose failed', p.name, p.num, e); }
     }
     for (const [k, ch] of h.chars) if (!seen.has(k)) { if (ch.rig) { h.world.remove(ch.rig.root); ch.rig = null; } if (!S.P.includes(ch.p)) { this.drop(ch, h, true); h.chars.delete(k); } }
     this.ball(S, h);
     this.flags(S, h);
     this.light(h, M); this.shadows(h, c);
-    h.R.render(h.scene, h.cam); this.frameOK();
-    this.stats = { chars: n, tris, calls: h.R.info.render.calls, ms: performance.now() - t0, tri: h.R.info.render.triangles };
+    const tR = performance.now(); h.R.render(h.scene, h.cam); this.frameOK();
+    this.stats = { chars: n, near: nd, tris, calls: h.R.info.render.calls, ms: performance.now() - t0, renderMs: performance.now() - tR, tri: h.R.info.render.triangles, shadows: h.sun.castShadow, shadowMap: h.sun.shadow.mapSize.x, q: this.gov.q, mode: this.mode() };
     return h;
   },
   LOD_PX: 110,

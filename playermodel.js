@@ -436,9 +436,38 @@ float tatInk(vec3 q) {
     if ((A.hair === 3 || A.hair === 4) && this.parts.locs) add('locs', this.plain('hair', A.hairC || '#1b1410', 0.8, 0, { sheen: 0.4, sheenRoughness: 0.6 }));
     else if (A.hair === 7 && this.parts.flow) add('flow', this.plain('hair', A.hairC || '#1b1410', 0.7, 0, { sheen: 0.5, sheenRoughness: 0.5 }));
     if (A.visor) add('visor', this.mat('visor|' + A.visorC, () => new THREE.MeshPhysicalMaterial({ color: this.col(/255,170/.test(A.visorC) ? '#ff9a28' : /120,200/.test(A.visorC) ? '#7cc4ff' : '#1a1a1a'), transparent: true, opacity: 0.55, roughness: 0.05, metalness: 0.4, clearcoat: 1, side: THREE.DoubleSide, depthWrite: false })));
+    const proxies = this.shadowProxies(parts, skel, w);
     const drv = { t: {}, keys: [], cloth: parts.jersey && parts.jersey.material.userData.cloth, flut: parts.jersey && parts.jersey.material.userData.flut };
     for (const n in parts) { const m = parts[n], d = this.parts[n] && this.parts[n].dict; if (!d || !m.morphTargetInfluences) continue; for (const key of ['liftL', 'liftR', 'openL', 'openR', 'fistL', 'fistR']) if (d[key] != null) drv.keys.push([m, key, d[key]]); }
-    return { root, bones, skel, J, parts, w, lod: 0, drv, detail: ['eyes', 'straps', 'chincup', 'belt', 'visor', 'locs', 'flow'].map((k) => parts[k]).filter(Boolean) };
+    return { root, bones, skel, J, parts, w, lod: 0, drv, proxies, detail: ['eyes', 'straps', 'chincup', 'belt', 'visor', 'locs', 'flow'].map((k) => parts[k]).filter(Boolean) };
+  },
+  // v34 shadow proxies: a full-detail man casts his shadow from the decimated mesh (~15k instead of ~55k triangles in the
+  // shadow pass; at the shadow map's resolution and PCF blur the silhouettes are the same). The proxies are bound to the
+  // near rig's own skeleton (so they pose with it for free) and live on layer 1, which only the sun's shadow camera sees.
+  SHADOW_LAYER: 1,
+  proxyGeo(name) {
+    const P = this.parts1[name]; if (!P) return null; this._pg = this._pg || {};
+    if (this._pg[name] !== undefined) return this._pg[name];
+    let g = P.geo;
+    if (P.order.join() !== this.order.join()) {   // far export has its own bone order: remap the skin indices once
+      const map = P.order.map((n) => this.order.indexOf(n)); if (map.some((i) => i < 0)) return (this._pg[name] = null);
+      const si = P.geo.attributes.skinIndex, a = new si.array.constructor(si.array.length); for (let i = 0; i < a.length; i++) a[i] = map[si.array[i]];
+      g = new THREE.BufferGeometry(); for (const k in P.geo.attributes) g.setAttribute(k, P.geo.attributes[k]); g.setAttribute('skinIndex', new THREE.BufferAttribute(a, si.itemSize));
+      g.setIndex(P.geo.index); g.morphAttributes = P.geo.morphAttributes; g.morphTargetsRelative = P.geo.morphTargetsRelative;
+    }
+    return (this._pg[name] = g);
+  },
+  shadowProxies(parts, skel, w) {
+    if (this.noProxy || !Object.keys(this.parts1).length) return null;
+    const mat = this._shm || (this._shm = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })), out = [];
+    for (const name in this.parts1) {
+      const near = parts[name] || (name === 'mask' ? Object.keys(parts).filter((k) => /^mask/.test(k)).map((k) => parts[k])[0] : null); if (!near) continue;
+      const g = this.proxyGeo(name); if (!g) continue;
+      const m = new THREE.SkinnedMesh(g, mat); m.frustumCulled = false; m.castShadow = true; m.layers.set(this.SHADOW_LAYER); m.name = name + '_shadow';
+      const P = this.parts1[name]; if (g.morphAttributes.position) { m.morphTargetInfluences = new Array(g.morphAttributes.position.length).fill(0); for (const k in P.dict) m.morphTargetInfluences[P.dict[k]] = w[k] || 0; }
+      near.parent.add(m); m.bind(skel); near.castShadow = false; out.push(m);
+    }
+    return out;
   },
   // far players: decimated set (same skeleton, same build/face morphs, plain skin)
   instanceFar(ch) {

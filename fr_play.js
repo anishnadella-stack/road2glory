@@ -154,7 +154,14 @@ const FRPLAY = {
     const setup = { kind: 'scrimmage', los: G.ballOn, hashY: U.rand(-3, 3), play, defCall: defCall || U.pick(['C1', 'C2', 'C3', 'C3', 'C2']), user, userSlot: offense ? 'QB' : (this.defSlot || 'LB2'),
       offR: Math.round(off.u.off), defR: Math.round(def.u.def), offCol: [off.t.c1, off.t.c2], defCol: [def.t.c1, def.t.c2], offAbbr: off.t.abbr, defAbbr: def.t.abbr, offUni: uniO, defUni: uniD, userSide: offense ? 'O' : 'D',
       firstDownX: G.ballOn + G.toGo, down: G.down, disc: { O: PEN.teamDisc(off.t.abbr), D: PEN.teamDisc(def.t.abbr) }, wind: { x: 0, y: 0 }, diff, level: G.nfl ? 'nfl' : 'college', targetBias: 0, weather: null, pulse: { v: 0.3, vsUser: false }, rosters: { O: ro.O, D: rd.O }, keyed: 0 };
-    this.cur = { offense, off, def, ro, rd, play };
+    // v34: hidden momentum in franchise live games too (same model as career / 1v1; never a visible meter)
+    setup.mom = MOMENTUM.forOffense(G.gmom || 0, off === G.H);
+    if (offense && !defCall) {   // v34: the CPU defence adapts to what the user's offence has shown this game
+      const learn = CPUAI.learnOf(FR.U.settings.diff), d = CPUAI.defense(setup.defCall, CPUAI.TEND.read(G.tend, G.down, G.toGo, G.ballOn, learn), learn, { long: G.down >= 3 && G.toGo >= 7 });
+      setup.defCall = d.call; setup.adj = Object.assign({}, setup.adj || {}, d.adj); if (d.bracket) setup.bracket = d.bracket;
+    }
+    if (G.ot && GAMEFLOW.rules(setup.level).deadOnChangeOT) setup.deadOnChange = true;
+    this.cur = { offense, off, def, ro, rd, play, down: G.down, toGo: G.toGo, ballOn: G.ballOn };
     const S = this.S = createPlay(setup); RN.follow(S, 0, true); IN.flush();
     let last = performance.now(), acc = 0; const t0 = G.clock;
     const loop = (now) => {
@@ -194,6 +201,8 @@ const FRPLAY = {
     else { const car = P(S.ev.fumbleBy) || P(S.carrier) || P(S.P.find((x) => x.slot === 'RB')); ev = { type: 'run', rusher: car, yds: R.yards, td: R.td, tkl: tk, ast }; }
     if (S.ev.fumbleBy) { ev.fum = true; ev.fumBy = P(S.ev.fumbleBy); ev.ffBy = P(S.ev.forcedBy); ev.lost = !!(S.recovered && S.recovered.team === 'D'); ev.frBy = ev.lost ? P(S.recovered) : null; }
     FRSIM.credit(G, off, def, ev);
+    if (C.offense && S.setup.play) { G.tend = G.tend || CPUAI.TEND.create(); const pl = S.setup.play; CPUAI.TEND.see(G.tend, { down: C.down, toGo: C.toGo, ballOn: C.ballOn, type: pl.type, dir: pl.type === 'run' ? Math.sign(pl.hole || 0) : null, form: pl.form, target: S.pass && S.pass.target ? S.pass.target.slot : null, deep: !!(S.pass && S.pass.T > 1.45) }); }
+    G.gmom = MOMENTUM.update(G.gmom || 0, R, { toGo: C.toGo, down: C.down, redZone: C.ballOn >= 80, late: G.q >= 4 && Math.abs(G.H.sc - G.A.sc) <= 8 }, off === G.H);
     FRSIM.say(G, `${R.desc}${ev.qb && ev.type === 'pass' && ev.cmp ? ' · ' + FR.short(ev.qb) + ' to ' + FR.short(ev.tgt) : ev.type === 'run' && ev.rusher ? ' · ' + FR.short(ev.rusher) : ''}`, R.td || R.turnover);
     const runoff = R.type === 'inc' || R.type === 'oob' || R.td || R.turnover ? 0 : (G.nfl ? 22 : 16);
     G.clock = Math.max(0, G.clock - runoff - 4);

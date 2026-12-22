@@ -598,3 +598,19 @@ body:has(#app:not(.hidden) .title-screen) #gameVer{display:block}
 .review b{display:block;letter-spacing:.2em;color:#ffd23f;font-size:18px}
 .review span{display:block;color:#fff;letter-spacing:.08em;font-size:12px;margin-top:3px}
 @media (max-width:760px){#scorebug .sb-team{min-width:88px;padding:0 8px 0 12px}#scorebug .sb-abbr{font-size:14px}#scorebug .sb-score{font-size:20px}#scorebug .sb-pulse{display:none}#scorebug .sb-dd{min-width:0;font-size:13px}.chal{right:8px;width:210px}}
+
+/* v34 developer performance overlay (?perf=1 or `) */
+#perfHud{position:fixed;left:8px;top:8px;z-index:99999;background:rgba(6,9,16,.82);color:#cfe3ff;font:11px/1.35 ui-monospace,Menlo,Consolas,monospace;padding:6px 8px;border-radius:6px;max-width:min(560px,96vw);pointer-events:auto}
+#perfHud pre{margin:0;white-space:pre-wrap}
+#perfHud button{font:11px ui-monospace,monospace;margin:4px 4px 0 0;padding:2px 6px;background:#1c2740;color:#cfe3ff;border:1px solid #33456b;border-radius:4px;cursor:pointer}
+
+/* v34 the try after a touchdown (career) */
+.chal.try{border-left-color:var(--gold)}
+.chal.try b{color:var(--gold)}
+.chal.try button{background:var(--gold);color:#111}
+.chal.try button[data-k="two"]{background:rgba(255,255,255,.14);color:#fff}
+
+/* v34 1v1 connection status */
+.net-box{position:absolute;left:50%;top:64px;transform:translateX(-50%);z-index:9;background:rgba(8,12,24,.9);color:#ffd23f;border-left:3px solid #ffd23f;padding:6px 12px;font:12px var(--disp);letter-spacing:.08em}
+.net-box.bad{color:#ff6b6b;border-left-color:#e63946}
+.net-box.hidden{display:none}

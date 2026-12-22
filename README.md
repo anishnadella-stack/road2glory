@@ -1,7 +1,8 @@
-# Road to Glory: Gridiron — v33
+# Road to Glory: Gridiron — v34
 
 A College Football 26–style Road to Glory career game that runs locally in your browser.
 Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → recruiting → Early Signing Day → graduation → freshman move-in.
+**v34:** overtime and 2-point tries are played live in career (NFL, college and high-school rules), one shared game-flow engine for career, franchise and 1v1, catches must survive the hit and the ground, gang tackles, a CPU that learns your tendencies and makes smarter 4th-down / clock calls, 1v1 version check plus pause-and-resync on dropped connections, controller support, a developer performance overlay (`?perf=1`) and a regression suite in `tests/`.
 **v33:** camera system rebuilt (Broadcast, End Zone, All-22, Wide, Zoom and position cameras; O to switch), directed instant replays with slow motion and a scrub bar, replay review and coach's challenges that can overturn calls, subtle hidden momentum, smoother position-specific animation, game-aware lighting and a cleaner scorebug.
 **v32:** real sidelines — no catches out of bounds or past the end line (two feet in the NFL, one in college/HS), players stay in bounds on routes and coverage, ball carriers get out to stop the clock late.
 **v31:** performance and reliability pass — faster model download (compressed, parallel, no failed requests), smoother 3D on smaller windows, smoother online play for the joining player, and bug fixes (draw-play handoff, drill key handlers).
@@ -113,6 +114,7 @@ You can also just open `index.html`, but then saves live only in that browser.
 | Defense | ↑ · ↓ · ← / → · Space · R · Tab (1v1) | Hit stick · play the ball · rush moves · dive · strip · switch player |
 | Kicker | A/D · Space ×3 | Aim · power → accuracy |
 | Anywhere | M | Mute |
+| Controller | Left stick · RT · A · B · X · Y · RB · LT · LB + A/B/X/Y/RB · Back · Start | Move · sprint · Space · R · F · B · Z (lateral) · X (protect) · receivers 1–5 · camera · pause |
 
 ## v9: difficulty, play calling, 1v1
 - **Harder pass defense** scaled by difficulty (Heisman hardest): defenders break on the ball faster, contest at the catch point, and deep throws are less accurate. Receivers no longer block downfield while the ball is in the air (that was letting deep balls go uncovered).
@@ -171,8 +173,9 @@ Home crowds get louder in rivalry games, the playoffs, on 3rd/4th down, after ho
 Use the `RoadToGlory_v7_github` folder. Everything is at the top level (no subfolders), so drag every file into your repo, replace the old ones, and commit.
 
 ## Known limitations (honest)
-- No control remapping or gamepad yet. Career overtime and career 2-point tries are simulated (1v1 plays both live).
+- No control remapping. Menus are mouse / keyboard (a controller drives gameplay).
 - Franchise live games have no replay review or challenges yet.
+- 1v1 has no host migration: if the host's game closes, the match ends.
 - Trades happen through free agency or a trade request, not mid-season.
 - RPO is an approximation (pre-set give/keep read), no protection slides or pre-snap motion.
 - Venue names/capacities aren't modeled — stadiums are generic by level.

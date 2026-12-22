@@ -240,6 +240,11 @@ function assignDefense(S, call) {
     if (['DL', 'DE'].includes(p.role) && !['DE1', 'DT1', 'DT2', 'DE2'].includes(p.slot)) p.assign = R;   // an extra lineman (goal line) rushes
   }
   const sd = S.setup.adj && S.setup.adj.safety; if (sd && sd !== 'normal') for (const p of S.P) if (p.team === 'D' && p.role === 'S' && p.assign.type === 'zone' && p.assign.deep) p.assign.x += sd === 'deep' ? 3 : -4;
+  // v34 tendency adjustments (CPUAI): shade the box toward the side the offence keeps running, and roll the nearest deep
+  // safety toward the receiver it keeps targeting. Alignment only — the players still have to make the play.
+  const sl = S.setup.adj && S.setup.adj.slide; if (sl) for (const p of S.P) if (p.team === 'D' && (p.role === 'LB' || (p.role === 'S' && !(p.assign && p.assign.deep)))) { p.y = U.clamp(p.y + sl * 1.3, -PHY.HALFW + 1.2, PHY.HALFW - 1.2); if (p.assign && p.assign.type === 'zone') p.assign.y = U.clamp(p.assign.y + sl * 1.3, -24, 24); }
+  const bk = S.setup.bracket && S_get(S, S.setup.bracket, 'O');
+  if (bk) { const sf = S.P.filter((p) => p.team === 'D' && p.role === 'S' && p.assign && p.assign.type === 'zone' && p.assign.deep).sort((a, c) => Math.abs(a.y - bk.y) - Math.abs(c.y - bk.y))[0]; if (sf) sf.assign.y = U.clamp(U.lerp(sf.assign.y, bk.y, 0.4), -24, 24); }
 }
 
 function buildFG(S) {
@@ -470,6 +475,9 @@ function stepPlay(S, dt, inp) {
   catchMeter(S);
   if (S.carrier && S.phase === 'live' && !(S.setup.practice && S.setup.userSide === 'O')) tackles(S, dt);
   if (S.phase === 'live') checkEnd(S);
+  // v34: high-school tries and overtime: the ball is dead the moment the defence has it (no return); an interception waits for its in-bounds check
+  if (S.phase === 'live' && S.setup.deadOnChange && S.carrier && S.carrier.team === 'D' && !(S.secure && S.t - S.secure.t <= 0.18) && S.kind === 'scrimmage') endPlay(S, 'tackle', S.carrier.x);
+  if (S.phase === 'live' && S.proc && !S.proc.done) procStep(S);   // v34 catch process (control through contact / the ground)
   if (S.t > 30 && S.phase === 'live') endPlay(S, 'tackle', S.carrier ? S.carrier.x : S.los);
 }
 
@@ -1334,6 +1342,7 @@ function pw(q) { return q.mass * (0.55 + 0.9 * nr(q.R.STR)); }
 function tackles(S, dt) {
   const c = S.carrier; if (!c || c.down) return;
   if (S.tush && !S.tush.done && c.slot === 'QB') return;
+  if (S.wrap) { wrapStep(S, dt); return; }   // v34: a pile is being resolved
   // bobble: a ball jarred loose in the carrier's hands — secured after ~0.6 s unless someone gets to it first
   if (c.bob != null) { if (S.t - c.bob > 0.6) { c.bob = null; if (c.isUser) S.msgs.push('SECURED IT'); } else { c.vx *= 0.985; c.vy *= 0.985; } }
   const touching = [];
@@ -1352,6 +1361,7 @@ function tackles(S, dt) {
     const [nx, ny] = U.unit(c.x - d.x, c.y - d.y);
     const closing = Math.max(0, (d.vx - c.vx) * nx + (d.vy - c.vy) * ny);
     const front = (c.vx * -nx + c.vy * -ny) / (Math.hypot(c.vx, c.vy) + 0.01); // >0: defender in front of the carrier, <0: from behind
+    if (S.proc && !S.proc.done && S.proc.p === c && procContact(S, c, d, closing)) return;   // v34: the ball came out before the catch was complete
     // AI tacklers pick a technique too: a big hitter squares up and fires, the second man in goes for the ball
     if (!d.isUser && !d.move && !d.eng) {
       if (closing > 3.5 && front > 0 && U.chance(0.35 * nr(d.R.HPW))) { d.move = 'hit'; d.moveT = 0.3; }
@@ -1396,6 +1406,10 @@ function tackles(S, dt) {
       // what kind of tackle it was: drives the tackler's animation and how the carrier goes down
       const kind = d.move === 'dive' ? 'dive' : d.move === 'hit' ? (closing > 4.5 && sizeR < 1.15 ? 'shoulder' : 'hit') : front < -0.35 ? 'drag' : closing > 6.5 && n === 1 && Math.hypot(c.vx, c.vy) > 5 && !S.P.some((q) => q !== d && q.team === d.team && !q.down && U.dist(q, c) < 4) ? 'open' : d.mass < c.mass * 0.85 && closing < 3.5 ? 'low' : n > 1 ? 'gang' : 'wrap';
       d.tkKind = kind;
+      if (S.proc && !S.proc.done && S.proc.p === c && procGround(S, c, d, closing)) return;   // went to the ground in the act of catching and lost it
+      // v34 gang tackles: an arm / ankle / drag tackle on a carrier with momentum becomes a pile resolved by force
+      // (more tacklers join, the carrier drives, forward progress decides the spot); big hits and dives stop him at once
+      if (S.kind === 'scrimmage' && !c.inAir && ['drag', 'low', 'gang', 'arm', 'wrap'].includes(kind) && Math.hypot(c.vx, c.vy) > 2.2 && !(c.slot === 'QB' && !S.thrown && c.x < S.los) && wrapStart(S, c, touching, d, mc, md)) return;
       S.ev.tackler = d; S.ev.assists = touching.filter((x) => x !== d);
       S.tk = { d, x: c.x, behind: front < -0.35, speed: Math.hypot(c.vx, c.vy), closing, hit: d.move === 'hit', kind, defenseless: !!(S.yac && c === S.caught && S.t - S.yac.t < 0.35) };
       if (U.chance(fum)) { fumble(S, c, d); return; }
@@ -1426,6 +1440,115 @@ function tackles(S, dt) {
       if (d.isUser) S.ev.missed = (S.ev.missed || 0) + 1;
     }
   }
+}
+
+// ---------------------------------------------------------------- v34 catch process
+// A catch is complete when the receiver has the ball, his feet (in-bounds rule) and has held it long enough to be a
+// runner. Until then a hit can knock it out (incomplete, not a fumble) and going to the ground can jar it loose.
+// Ratings decide the odds (CTH, CIT, SPC, STR vs the hitter's HPW and how hard he arrived); every roll is recorded as a
+// margin (how close it was) for replay review.
+function procStart(S, p, act, contest) {
+  S.proc = { p, t: S.t, dur: 0.52 - 0.12 * nr(p.R.CTH), act, contest: contest || 0, dive: p.move === 'dive' || p.inAir || S.ball.z > 2.2, int: act === 'int', done: false, hitBy: [], m: null };
+}
+function procStep(S) {
+  const P = S.proc, c = P.p;
+  if (S.carrier !== c) { P.done = true; return; }
+  if (c.down && !P.ground) { if (procGround(S, c, null, 0)) return; }   // landed from a dive / was brought down
+  if (S.t - P.t > P.dur) P.done = true;   // a runner now: anything after this is a fumble
+}
+function procLoose(S, c, cause, m) {
+  const P = S.proc, b = S.ball; P.done = true; P.lost = true;
+  S.procEv = { cause, m, t: S.t, x: c.x, y: c.y, p: c, team: c.team, int: P.int };
+  b.st = 'air'; b.holder = null; b.x = c.x; b.y = c.y; b.z = Math.max(0.4, c.z + 0.6); b.vx = c.vx * 0.4 + U.rand(-1.5, 1.5); b.vy = c.vy * 0.4 + U.rand(-1.5, 1.5); b.vz = cause === 'ground' ? 0.8 : 2.2;
+  S.carrier = null; S.caught = null; S.yac = null; if (P.int) S.intBy = null;
+  sfx(S, 'catch', { v: 1 }); S.msgs.push(P.int ? 'NO INTERCEPTION · BALL CAME OUT' : cause === 'ground' ? 'BALL HIT THE GROUND · INCOMPLETE' : 'JARRED LOOSE · INCOMPLETE');
+  endPlay(S, 'inc', S.los); return true;
+}
+function procContact(S, c, d, closing) {
+  const P = S.proc; if (P.hitBy.includes(d)) return false; P.hitBy.push(d);
+  const hard = d.move === 'hit' ? 1 : closing > 4.5 ? 0.7 : closing > 2.5 ? 0.4 : 0.15, el = U.clamp((S.t - P.t) / P.dur, 0, 1);
+  let pl = 0.015 + 0.17 * hard * (1 - 0.6 * el) + (d.move === 'strip' ? 0.06 : 0) + 0.04 * P.contest + (P.act === 'rac' ? 0.03 : P.act === 'poss' ? -0.025 : 0) + (P.dive ? 0.025 : 0);
+  pl *= (1.35 - 0.55 * nr(P.int ? c.R.CTH : c.R.CIT) - 0.25 * nr(c.R.STR)) * (0.75 + 0.5 * nr(d.R.HPW)) * (S.setup.weather && S.setup.weather.fum ? S.setup.weather.fum : 1);
+  pl = U.clamp(pl, 0.01, 0.6); const r = Math.random(), m = r - pl;
+  P.m = P.m == null ? m : Math.min(P.m, m); P.hard = Math.max(P.hard || 0, hard);
+  if (r < pl) return procLoose(S, c, 'hit', m);
+  if (hard >= 0.7 && c.isUser) S.msgs.push('HELD ON!');
+  return false;
+}
+function procGround(S, c, d, closing) {
+  const P = S.proc; if (P.ground) return false; P.ground = true;
+  const hard = d ? (d.move === 'hit' ? 1 : closing > 4 ? 0.6 : 0.3) : 0;
+  let pg = 0.02 + (P.dive ? 0.06 : 0.01) + 0.05 * hard - 0.035 * nr(c.R.SPC) - 0.03 * nr(c.R.CTH) + 0.03 * P.contest;
+  pg = U.clamp(pg * (S.setup.weather && S.setup.weather.catchPen ? 1 + S.setup.weather.catchPen * 4 : 1), 0.005, 0.35);
+  const r = Math.random(), m = r - pg; P.m = P.m == null ? m : Math.min(P.m, m);
+  if (r < pg) return procLoose(S, c, 'ground', m);
+  return false;
+}
+// ---------------------------------------------------------------- v34 gang tackles: the pile
+// The first wrap doesn't end the run by itself: carrier and tacklers push along the carrier's line, more defenders
+// join (each takes his own spot around the man — no stacking), and the balance of force decides: stopped, slowed, driven
+// back, dragged down, or (one-on-one, a strong back) broken free. Forward progress sets the spot. Forces use the same
+// mass × strength measure as every other contact (pw) and the tush-push pile.
+function wrapStart(S, c, touching, d, mc, md) {
+  const sp = Math.hypot(c.vx, c.vy), dir = [c.vx / sp, c.vy / sp];
+  // a lighter, slower carrier into a sound tackle just goes down; momentum and power make a pile
+  const drive = (mc / (md + 0.3)) * (0.6 + 0.6 * nr(c.R.BTK)) * (0.7 + 0.5 * nr(c.R.STR));
+  if (drive < 0.75 && touching.length <= 1) return false;
+  const W = S.wrap = { c, ds: [], t0: S.t, dir, v: sp * 0.55, mom: Math.min(1.5, sp / 6), stall: 0, best: c.x * dir[0] + c.y * dir[1], bestX: c.x, broke: false };
+  for (const q of touching) { wrapJoin(S, q); if (!S.wrap) return true; }   // a strip on the way in ends it as a fumble
+  S.ev.tackler = d; S.msgs.push(touching.length > 1 ? 'GANG TACKLE' : 'WRAPPED UP');
+  return true;
+}
+function wrapJoin(S, d) {
+  const W = S.wrap; if (!W) return; const c = W.c; if (W.ds.includes(d) || W.ds.length >= 5) return;
+  const ang = Math.atan2(d.y - c.y, d.x - c.x), gap = (x, y) => Math.abs(((x - y + 3 * Math.PI) % (2 * Math.PI)) - Math.PI); let a = ang;
+  for (const off of [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, 3.1]) { a = ang + off; if (!W.ds.some((o) => gap(o.wrapA, a) < 0.75)) break; }   // his own spot on the pile, nearest the side he came from
+  d.wrapA = a; d.tackleCD = 9; W.ds.push(d);
+  if (W.ds.length > 1 && !W.strip && !d.stripTried && !d.isUser && U.chance(0.2 + 0.25 * nr(d.R.HPW))) {   // the second man in goes for the ball (one try per pile)
+    W.strip = true; d.stripTried = true; d.punchT = S.t; const pk = (0.012 + 0.05 * nr(d.R.HPW)) * (1.3 - nr(c.R.CAR)) * (c.protect ? 0.2 : 1) * (S.setup.weather ? S.setup.weather.fum || 1 : 1);
+    if (U.chance(pk)) { wrapEnd(S, true); fumble(S, c, d, 'PUNCHED OUT!'); }
+  }
+}
+function wrapStep(S, dt) {
+  const W = S.wrap, c = W.c; if (!W || S.carrier !== c || c.down) { S.wrap = null; return; }
+  for (const d of S.P) if (d.team !== c.team && !d.down && !d.eng && !W.ds.includes(d) && U.dist(c, d) < c.rad + d.rad + 0.55) { wrapJoin(S, d); if (!S.wrap) return; }
+  const f = (q, k) => pw(q) * (0.55 + 0.45 * nr(k));
+  const helpers = S.P.filter((q) => q.team === c.team && q !== c && !q.down && U.dist(q, c) < 1.3 && ((q.x - c.x) * W.dir[0] + (q.y - c.y) * W.dir[1]) < -0.1);
+  let cF = f(c, c.R.BTK != null ? c.R.BTK : c.R.STR) * (1 + 0.35 * W.mom) + helpers.reduce((s2, q) => s2 + 0.6 * f(q, q.R.STR), 0);
+  let dF = 0; for (const d of W.ds) { const into = -(((d.x - c.x) * W.dir[0] + (d.y - c.y) * W.dir[1]) / (U.dist(c, d) || 1)); dF += f(d, d.R.TAK) * (into < -0.3 ? 1 : into < 0.3 ? 0.8 : 0.6); }   // in front stops, from behind drags
+  W.mom = Math.max(0, W.mom - dt * 2.4);
+  const ratio = (cF - dF) / Math.max(0.1, cF + dF);
+  W.v = U.lerp(W.v, U.clamp(ratio * 4 + W.mom * 1.4, -1.6, 3), 0.12);
+  const dx = W.dir[0] * W.v * dt, dy = W.dir[1] * W.v * dt;
+  c.x += dx; c.y += dy; c.vx = W.dir[0] * W.v; c.vy = W.dir[1] * W.v; c.tushT = S.t;
+  for (const d of W.ds) {   // slide round the man to his spot (never through him), at body contact distance
+    const r = c.rad + d.rad + 0.05, cur = Math.atan2(d.y - c.y, d.x - c.x), dd = ((d.wrapA - cur + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
+    const a = cur + U.clamp(dd, -0.18, 0.18), rr = U.lerp(Math.max(r * 0.9, Math.hypot(d.x - c.x, d.y - c.y)), r, 0.4);
+    d.x = c.x + Math.cos(a) * rr; d.y = c.y + Math.sin(a) * rr; d.vx = c.vx; d.vy = c.vy; d.pushT = S.t;
+  }
+  const prog = c.x * W.dir[0] + c.y * W.dir[1]; if (prog > W.best) { W.best = prog; W.bestX = c.x; }
+  const el = S.t - W.t0;
+  if (W.ds.length === 1 && !W.broke && el > 0.22 && ratio > 0.3) {   // one man hanging on: a strong back can shed him once
+    W.broke = true; const d = W.ds[0];
+    if (U.chance(0.45 * nr(c.R.BTK != null ? c.R.BTK : c.R.STR) * ratio * Math.pow(0.72, c.load || 0))) {
+      S.wrap = null; d.tackleCD = 0.9; d.stun = 0.5; fall(d, 'stomach', 0.9); c.load = (c.load || 0) + 1; S.ev.broken++; c.brokeT = S.t; c.vx = W.dir[0] * Math.max(3, W.v * 1.4); c.vy = W.dir[1] * Math.max(3, W.v * 1.4);
+      S.ev.tackler = null; S.msgs.push(c.isUser ? 'BROKE FREE!' : 'Broke the tackle'); sfx(S, 'tackle', { x: c.x, v: 0.5 }); return;
+    }
+  }
+  if (W.v < 0.25) W.stall += dt; else W.stall = Math.max(0, W.stall - dt);
+  if (W.stall > 0.3 || el > 1.5 - 0.15 * W.ds.length || (W.v < -0.6 && el > 0.45)) wrapEnd(S, false);
+}
+function wrapEnd(S, loose) {
+  const W = S.wrap; if (!W) return; S.wrap = null; const c = W.c;
+  for (const d of W.ds) { d.tackleCD = 0.6; fall(d, U.chance(0.5) ? 'knee' : 'stomach', 1.2); }
+  if (loose) return;
+  S.ev.tackler = W.ds[0] || S.ev.tackler; S.ev.assists = W.ds.slice(1);
+  S.tk = { d: W.ds[0], x: c.x, behind: false, speed: Math.abs(W.v), closing: 2, hit: false, kind: 'gang', pile: W.ds.length };
+  fall(c, W.v < -0.3 ? 'back' : 'stomach', 9, 'tackled'); c.vx *= 0.2; c.vy *= 0.2;
+  const isSack = c.slot === 'QB' && !S.thrown && c.x < S.los && S.kind === 'scrimmage';
+  sfx(S, isSack ? 'sack' : 'tackle', { x: c.x, v: 0.8, us: c.isUser });
+  if (W.ds.length > 1) S.msgs.push(W.v < -0.3 ? 'DRIVEN BACK' : 'GANG TACKLE');
+  endPlay(S, 'tackle', W.bestX);   // forward progress
 }
 
 function fumble(S, c, d, msg) {
@@ -1840,7 +1963,7 @@ function catchCheck(S) {
       let pSwat = (0.3 + 0.45 * nr(c.p.assign && c.p.assign.type === 'zone' ? c.p.R.ZCV : c.p.R.MCV)) * close * (c.act === 'swat' ? 1.35 : auto ? 0.75 : 0.6) * (vsU ? Math.sqrt(pd) : 1);
       if (c.p.isUser && auto) { pInt *= 0.6; pSwat *= 0.8; }
       const r = Math.random();
-      if (r < pInt) { c.p.pbu = { t: S.t, kind: 'pick', x: b.x, y: b.y, z: b.z }; b.st = 'held'; b.holder = c.p; S.carrier = c.p; S.intBy = c.p; S.secure = { p: c.p, t: S.t, feet: S.setup.level === 'nfl' ? 2 : 1, int: true, m1: bmargin(c.p), mMin: bmargin(c.p), x: c.p.x, y: c.p.y }; S.msgs.push('INTERCEPTED!'); c.p.vx *= 0.6; c.p.vy *= 0.6; return; }
+      if (r < pInt) { procStart(S, c.p, 'int', 0); c.p.pbu = { t: S.t, kind: 'pick', x: b.x, y: b.y, z: b.z }; b.st = 'held'; b.holder = c.p; S.carrier = c.p; S.intBy = c.p; S.secure = { p: c.p, t: S.t, feet: S.setup.level === 'nfl' ? 2 : 1, int: true, m1: bmargin(c.p), mMin: bmargin(c.p), x: c.p.x, y: c.p.y }; S.msgs.push('INTERCEPTED!'); c.p.vx *= 0.6; c.p.vy *= 0.6; return; }
       if (r < pInt + pSwat) {
         c.p.pbu = { t: S.t, kind: b.z > 1.9 ? 'high' : c.dh < 0.45 ? 'punch' : 'swat', x: b.x, y: b.y, z: b.z }; if (b.z > 1.6) { c.p.vz = 2.2 + 1.2 * nr(c.p.R.JMP); c.p.inAir = true; }
         sfx(S, 'catch', { v: 0.9 }); S.pd = c.p; S.msgs.push(c.p.isUser ? 'PASS BROKEN UP' : 'Broken up');
@@ -1863,7 +1986,7 @@ function catchCheck(S) {
         const od = S.P.filter((o) => o.team === 'D' && !o.down && !P.tried.has(o)).sort((a, b2) => U.dist(a, c.p) - U.dist(b2, c.p))[0];
         if (od && (!od.isUser || (od.uCatch && S.t - od.uCatch.t < 1.0))) {
           const inPhase = 1 - U.dist(od, c.p) / 1.6, bh = od.uCatch && od.isUser ? 1.3 : 1;
-          const pDef = (0.12 + 0.28 * nr(od.assign && od.assign.type === 'zone' ? od.R.ZCV : od.R.MCV) + 0.12 * nr(od.R.AWR)) * inPhase * pdU * deepC * bh * (c.act === 'aggr' ? 0.8 : 1);
+          const pDef = (0.12 + 0.28 * nr(od.assign && od.assign.type === 'zone' ? od.R.ZCV : od.R.MCV) + 0.12 * nr(od.R.AWR)) * inPhase * pdU * deepC * bh * (c.act === 'aggr' ? 0.8 : 1) * (S.setup.bracket === c.p.slot ? 1.15 : 1);   // a receiver the defence has keyed gets extra attention
           if (U.chance(Math.min(0.55, pDef))) {
             P.tried.add(od);
             if (U.chance(0.06 + 0.14 * nr(od.R.CTH))) { b.st = 'held'; b.holder = od; S.carrier = od; S.intBy = od; S.secure = { p: od, t: S.t, feet: S.setup.level === 'nfl' ? 2 : 1, int: true, m1: bmargin(od), mMin: bmargin(od), x: od.x, y: od.y }; S.cpInt = true; S.msgs.push('INTERCEPTED!'); od.vx *= 0.6; od.vy *= 0.6; return; }
@@ -1888,6 +2011,7 @@ function catchCheck(S) {
       if (cd > 2.6 && b.z < 2.6) pc = Math.max(pc, 0.96 - (S.setup.weather ? S.setup.weather.catchPen : 0)); // wide open: routine catch
       if (U.chance(pc)) {
         b.st = 'held'; b.holder = c.p; S.carrier = c.p; S.caught = c.p; S.catchType = c.act; S.catchContest = contest; S.yac = { t: S.t, x: c.p.x, run: 0 };
+        procStart(S, c.p, c.act, contest);
         S.secure = { p: c.p, t: S.t, feet: S.setup.level === 'nfl' ? 2 : 1, m1: bmargin(c.p), mMin: bmargin(c.p), x: c.p.x, y: c.p.y };   // in-bounds possession: the 2nd foot (NFL) must also come down in
         if (c.act === 'poss') { c.p.vx *= 0.35; c.p.vy *= 0.35; }
         else if (c.act === 'aggr') { c.p.vx *= 0.6; c.p.vy *= 0.6; }

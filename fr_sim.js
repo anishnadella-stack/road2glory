@@ -73,7 +73,10 @@ const FRSIM = {
   score(G, S, n) { S.sc += n; S.ts.pf += n; this.other(G, S).ts.pa += n; },
   pat(G, S) {
     const k = this.pick(S, 'K'), late = G.q >= 4 && G.clock < 600, diff = S.sc - this.other(G, S).sc;
-    const goTwo = late && [-2, -5, -10, 1, -1, 5].includes(diff - 1) && Math.random() < 0.7;
+    // v34: the try follows the shared rules (no try when decided / NFL sudden death, forced two in college OT2+, the CPU chart)
+    const opt = G.flow ? GAMEFLOW.tryOptions(G.flow, this.sc(G), S.side, this.other(G, S).side, !G.ot && G.q >= 4 && G.clock <= 0) : { kick: true };
+    if (!opt) { if (!this.otCheck(G)) this.kickoff(G, S); return; }
+    const goTwo = !opt.kick || (G.flow ? GAMEFLOW.cpuTry(G.flow, { diff, q: G.q, clock: G.clock }) === 'two' : late && [-2, -5, -10, 1, -1, 5].includes(diff - 1)) && Math.random() < 0.85;
     if (goTwo) { const ok = Math.random() < 0.47 + (S.u.off - this.other(G, S).u.def) * 0.006; if (ok) this.score(G, S, 2); this.say(G, `${S.t.abbr} two-point try ${ok ? 'GOOD' : 'fails'}`); }
     else { const pct = (G.nfl ? 0.955 : 0.94) + ((k ? k.ovr : 70) - 75) * 0.0015; const ok = Math.random() < pct; FR.addStat(k, 'xpa', 1, G.post); if (ok) { FR.addStat(k, 'xpm', 1, G.post); this.score(G, S, 1); } else this.say(G, `${S.t.abbr} extra point NO GOOD`); }
     if (G.q > 4 && G.nfl) { /* handled in otCheck */ }
@@ -97,7 +100,7 @@ const FRSIM = {
     this.turnover(G, spot);
   },
   turnover(G, spotOff) {
-    if (G.q > 4 && !G.over) { if (!G.nfl) { this.otCheck(G); return; } G.otPoss = (G.otPoss || 0) + 1; if (G.otPoss >= 2 && G.H.sc !== G.A.sc) { this.end(G); return; } }
+    if (G.ot && !G.over) { if (!G.nfl) { this.otCheck(G); return; } this.otEnd(G, G.poss.side); if (G.over) return; }
     G.poss = this.other(G, G.poss); this.setBall(G, U.clamp(100 - Math.round(spotOff), 1, 99)); },
   endDrive(G, res) { if (G.driveStart) G.drives.push({ t: G.poss.side, res, plays: G.driveStart.plays, yds: G.driveStart.yds, q: G.q }); },
   // ---------------- one snap ----------------
@@ -134,7 +137,7 @@ const FRSIM = {
         const ctx = { los: G.ballOn, down: G.down, mark: G.ballOn + G.toGo, level: lvl, pass: kind === 'pass' }, st = PEN.enforce(f, ctx, null), by = f.by === 'O' ? S : D, nm = PEN.name(f.id, lvl);
         by.ts.pen++; by.ts.peny += Math.abs(Math.round(st.y || 0)); G.clock -= 4;
         this.say(G, `🚩 ${nm} · ${by.t.abbr}${st.safety ? ' · in the end zone, SAFETY' : ' · ' + PEN.stText(st, ctx)}`);
-        if (st.safety) { this.score(G, D, 2); this.endDrive(G, 'Safety'); if (!this.otCheck(G)) { this.setBall(G, 20); this.punt(G, S); } return; }
+        if (st.safety) { this.score(G, D, 2); this.endDrive(G, 'Safety'); G.lastSafety = true; if (G.ot && !G.nfl) { this.end(G); return; } if (!this.otCheck(G)) { this.setBall(G, 20); this.punt(G, S); } return; }
         if (st.possChange) { this.endDrive(G, 'Downs'); return this.turnover(G, U.clamp(st.ballOn, 1, 99)); }
         G.ballOn = U.clamp(Math.round(st.ballOn), 1, 99); G.inRZ = G.inRZ || G.ballOn >= 80;
         if (st.firstDown) { G.down = 1; G.toGo = Math.min(10, 100 - G.ballOn); } else { G.down = U.clamp(st.down, 1, 4); G.toGo = Math.max(1, ctx.mark - G.ballOn); }
@@ -212,30 +215,63 @@ const FRSIM = {
     const S = G.poss; if (G.driveStart) G.driveStart.yds += yds;
     if (td) { this.score(G, S, 6); this.endDrive(G, 'TD'); if (G.inRZ) S.ts.rzt++; return this.pat(G, S); }
     const wasRZ = G.ballOn >= 80; G.ballOn += yds;
-    if (G.ballOn <= 0) { this.say(G, 'SAFETY', true); this.score(G, this.other(G, S), 2); this.endDrive(G, 'Safety'); if (!this.otCheck(G)) { this.setBall(G, 20); this.punt(G, S); } return; }
+    if (G.ballOn <= 0) { this.say(G, 'SAFETY', true); this.score(G, this.other(G, S), 2); this.endDrive(G, 'Safety'); G.lastSafety = true; if (G.ot && !G.nfl) { this.end(G); return; } if (!this.otCheck(G)) { this.setBall(G, 20); this.punt(G, S); } return; }
     if (!G.inRZ && G.ballOn >= 80) { S.ts.rz++; G.inRZ = true; }
     if (G.down === 3) S.ts.a3++; if (G.down === 4) S.ts.a4++;
     if (yds >= G.toGo) { if (G.down === 3) S.ts.c3++; if (G.down === 4) S.ts.c4++; S.ts.fd++; G.down = 1; G.toGo = Math.min(10, 100 - G.ballOn); return; }
     G.toGo -= yds; G.down++;
     if (G.down > 4) { this.say(G, `Turnover on downs · ${S.t.abbr}`); this.endDrive(G, 'Downs'); this.turnover(G, G.ballOn); }
   },
-  // ---------------- clock, quarters, overtime ----------------
+  // ---------------- clock, quarters, overtime (v34: GAMEFLOW rules — NFL 2025 OT, college OT with forced two / shootout) ----------------
+  sc(G) { return { H: G.H.sc, A: G.A.sc }; },
+  flowOf(G) { return G.flow || (G.flow = GAMEFLOW.create(G.nfl ? 'nfl' : 'college', { post: G.post })); },
   tick(G) {
     if (G.clock > 0 || G.over) return;
     if (G.q < 4) { G.q++; G.clock = 900; this.say(G, 'End of quarter ' + (G.q - 1)); if (G.q === 3) { const R = G.openRecv === 'H' ? G.A : G.H; this.kickoff(G, this.other(G, R)); } return; }
-    if (G.H.sc !== G.A.sc) return this.end(G);
-    if (G.nfl && !G.post && G.ot >= 1) return this.end(G);
-    G.ot++; G.q = 4 + G.ot; G.clock = G.nfl ? 600 : 9999; G.otPoss = 0; this.say(G, 'OVERTIME', true);
-    if (G.nfl) { const R = Math.random() < 0.5 ? G.H : G.A; this.kickoff(G, this.other(G, R)); G.otFirst = G.poss; }
-    else { G.poss = Math.random() < 0.5 ? G.H : G.A; this.setBall(G, 75); G.otFirst = G.poss; G.otStartSc = [G.H.sc, G.A.sc]; }
+    const F = this.flowOf(G);
+    if (G.ot) { const r = GAMEFLOW.otClockOut(F, this.sc(G), ['H', 'A']); if (r.over) return this.end(G); return this.otPlan(G, r.plan); }
+    const plan = GAMEFLOW.endOfRegulation(F, this.sc(G), ['H', 'A'], Math.random() < 0.5 ? 'H' : 'A');
+    if (plan.final) return this.end(G);
+    this.otPlan(G, plan);
   },
-  // college OT: each team gets a possession from the 25; NFL: both possess unless the first drive scores a TD
+  otPlan(G, plan) {
+    G.ot = plan.ot; G.q = 4 + plan.ot; G.otPoss = 0; G.H.to = G.A.to = plan.timeouts; this.say(G, plan.ot > 1 ? 'OVERTIME ' + plan.ot : 'OVERTIME', true);
+    if (plan.mode === 'kickoff') { const R = plan.receive === 'H' ? G.H : G.A; G.clock = plan.clock; this.kickoff(G, this.other(G, R)); G.otFirst = G.poss; G.otSide = R.side; return; }
+    G.clock = 9999; G.poss = plan.first === 'H' ? G.H : G.A; G.otFirst = G.poss; G.otSide = plan.first;
+    if (plan.mode === 'shootout') return this.shootout(G);
+    this.setBall(G, plan.start);
+  },
+  // college OT3+: alternating 2-point plays until one converts and the other doesn't
+  shootout(G) {
+    const F = this.flowOf(G); let guard = 0;
+    while (!G.over && guard++ < 40) {
+      const S = G.poss, D = this.other(G, S), ok = Math.random() < 0.47 + (S.u.off - D.u.def) * 0.006;
+      if (ok) this.score(G, S, 2); this.say(G, `${S.t.abbr} two-point play ${ok ? 'GOOD' : 'fails'}`);
+      const r = GAMEFLOW.otPossEnd(F, this.sc(G), ['H', 'A'], S.side);
+      if (r.over) return this.end(G);
+      G.poss = (r.plan ? r.plan.first : r.next) === 'H' ? G.H : G.A; if (r.plan) G.ot = r.plan.ot, G.q = 4 + r.plan.ot;
+    }
+    if (!G.over) this.end(G);
+  },
+  // NFL OT: a possession ended (score, turnover, punt)
+  otEnd(G, side) {
+    const F = this.flowOf(G), r = GAMEFLOW.otPossEnd(F, this.sc(G), ['H', 'A'], side);
+    if (r.over) this.end(G);
+  },
+  // a scoring play / safety in OT. Returns true when OT logic placed the ball (college) or ended the game (no kickoff)
   otCheck(G) {
-    if (G.q <= 4 || G.over) return false;
-    G.otPoss = (G.otPoss || 0) + 1;
-    if (G.nfl) { if (G.otPoss === 1 && Math.abs(G.H.sc - G.A.sc) >= 6) { this.end(G); return true; } if (G.otPoss >= 2 && G.H.sc !== G.A.sc) { this.end(G); return true; } return false; }
-    if (G.otPoss % 2 === 0) { if (G.H.sc !== G.A.sc) { this.end(G); return true; } }
-    G.poss = this.other(G, G.poss); this.setBall(G, 75); return true;
+    if (!G.ot || G.over) return false;
+    const F = this.flowOf(G), side = G.poss.side;
+    if (G.nfl) {
+      const first = !Object.keys(F.otHad).length, lead = G.H.sc !== G.A.sc;
+      if (F.sudden && lead) { this.end(G); return true; }
+      if (first && lead && G.lastSafety) { G.lastSafety = false; this.end(G); return true; }
+      this.otEnd(G, side); return G.over;
+    }
+    const r = GAMEFLOW.otPossEnd(F, this.sc(G), ['H', 'A'], side);
+    if (r.over) { this.end(G); return true; }
+    if (r.plan) { this.otPlan(G, r.plan); return true; }
+    G.poss = r.next === 'H' ? G.H : G.A; this.setBall(G, r.start); return true;
   },
   end(G) { if (G.over) return; G.over = true; this.say(G, `FINAL · ${G.A.t.abbr} ${G.A.sc}, ${G.H.t.abbr} ${G.H.sc}`, true); },
   step(G) {

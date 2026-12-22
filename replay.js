@@ -48,6 +48,7 @@ const REPLAY = {
   frame() { const r = this.rec; if (r.n < this.CAP) { const f = this.pool[r.n] || (this.pool[r.n] = new Float32Array(this.poolW)); r.frames.push(f); r.n++; return f; } const f = r.frames[r.head]; r.head = (r.head + 1) % this.CAP; this._shift(); return f; },
   _shift() { const r = this.rec; for (const e of r.ev) e.i--; r.ev = r.ev.filter((e) => e.i >= 0); if (r.snapI != null) r.snapI = Math.max(0, r.snapI - 1); },
   at(r, i) { return r.frames[(r.head + i) % r.n]; },
+  count() { const r = this.rec; return r ? r.n + '/' + this.CAP + ' frames' : 'idle'; },
   mark(k, x, y, extra) { const r = this.rec; r.ev.push(Object.assign({ k, i: r.n - 1, x, y }, extra || {})); },
   record(S, dt) {
     const r = this.rec; if (!r || r.S !== S) return;

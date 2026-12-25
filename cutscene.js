@@ -74,7 +74,15 @@ const CUTSCENE = {
     el.classList.remove('hidden');
     let li = 0, typing = 0;
     const who = el.querySelector('#csWho'), txt = el.querySelector('#csText'), ch = el.querySelector('#csCh'), nx = el.querySelector('#csNext');
-    const showChoices = () => { nx.style.display = 'none'; ch.innerHTML = (o.choices || [{ t: 'Continue', fx: () => { } }]).map((c, i) => `<button class="btn" data-c="${i}">${U.esc(c.t)}</button>`).join(''); };
+    // v41: choices are decision cards — a choice is selected first (with its stated tradeoff split out), then confirmed;
+    // a single choice ("Continue") resolves straight away. The outcome line is shown before the scene closes.
+    const CH = o.choices || [{ t: 'Continue', fx: () => { } }], multi = CH.length > 1; let sel = -1, key2 = null;
+    const parts = (t) => { const m = /^(.*?)\s*\(([^()]*)\)\s*$/.exec(String(t)); return m && m[1] ? [m[1], m[2]] : [String(t), '']; };
+    const showChoices = () => {
+      nx.style.display = 'none';
+      ch.innerHTML = (multi ? `<div class="cs-ask">MAKE YOUR CHOICE</div>` : '') + `<div class="cs-opts">${CH.map((c, i) => { const [a, h] = parts(c.t); return `<button class="btn cs-opt ${multi ? '' : 'solo'} ${i === sel ? 'sel' : ''}" data-c="${i}"><b>${U.esc(a)}</b>${h ? `<small>${U.esc(h)}</small>` : ''}${c.arcade ? '<small>Play the drill</small>' : ''}${multi ? `<i class="cs-k">${i + 1}</i>` : ''}</button>`; }).join('')}</div>`
+        + (multi ? `<div class="cs-conf ${sel < 0 ? 'off' : ''}">${sel < 0 ? '<span>Select an option</span>' : `<span>Selected: <b>${U.esc(parts(CH[sel].t)[0])}</b></span><button class="btn gold" data-cconf="1">CONFIRM ▸</button>`}</div>` : '');
+    };
     const next = () => {
       if (typing) { clearInterval(typing); typing = 0; txt.innerHTML = lines[li - 1].text; return; }
       if (li >= lines.length) return showChoices();
@@ -83,16 +91,32 @@ const CUTSCENE = {
       let i = 0; typing = setInterval(() => { i += 2; txt.textContent = L.text.slice(0, i); if (i >= L.text.length) { clearInterval(typing); typing = 0; if (li >= lines.length) showChoices(); } }, 16);
     };
     el.onclick = (e) => {
-      const b = e.target.closest('[data-c]');
+      if (e.target.closest('[data-cdone]')) { el.classList.add('hidden'); document.removeEventListener('keydown', key); if (key2) document.removeEventListener('keydown', key2); done && done(); return; }
+      let b = e.target.closest('[data-c]');
+      if (e.target.closest('[data-cconf]') && sel >= 0) b = { dataset: { c: sel } };
+      else if (b && multi && +b.dataset.c !== sel) { sel = +b.dataset.c; showChoices(); return; }   // first tap selects; tapping it again (or CONFIRM) decides
       if (b) {
-        const c = (o.choices || [{ fx: () => { } }])[+b.dataset.c];
-        const finish = (r) => { if (r) CAREER.news(o.title + ': ' + r); el.classList.add('hidden'); document.removeEventListener('keydown', key); CAREER.clampLife(); SAVE.autosave(C); done && done(); };
+        const c = CH[+b.dataset.c];
+        const finish = (r) => {
+          if (r) CAREER.news(o.title + ': ' + r);
+          if (typeof WEEK !== 'undefined') WEEK.logDecision(C, o.title, parts(c.t)[0], r);
+          document.removeEventListener('keydown', key); CAREER.clampLife(); SAVE.autosave(C);
+          if (r && multi && !el.classList.contains('hidden')) {   // show what it did, then close
+            ch.innerHTML = `<div class="cs-out"><small>OUTCOME</small><b>${U.esc(parts(c.t)[0])}</b><span>${String(r)}</span></div><div class="cs-conf"><span></span><button class="btn gold" data-cdone="1">CONTINUE ▸</button></div>`;
+            document.addEventListener('keydown', key2); return;
+          }
+          el.classList.add('hidden'); done && done();
+        };
+        key2 = (ev) => { if (ev.code === 'Space' || ev.code === 'Enter') { ev.preventDefault(); document.removeEventListener('keydown', key2); el.classList.add('hidden'); done && done(); } };
         if (c.arcade) { document.removeEventListener('keydown', key); el.classList.add('hidden'); ARCADE.practice(C, (score) => finish(c.fx && c.fx(score)), typeof c.arcade === 'string' ? c.arcade : 'EXTRA REPS'); return; }
         finish(c.fx && c.fx()); return;
       }
       if (e.target.closest('.cs-dialog') || e.target.closest('.cs-stage')) next();
     };
-    const key = (e) => { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); if (ch.innerHTML) return; next(); } };
+    const key = (e) => {
+      if (ch.innerHTML && multi && /^Digit[1-9]$/.test(e.code)) { const i = +e.code.slice(5) - 1; if (i < CH.length) { sel = i; showChoices(); } return; }
+      if (ch.innerHTML && multi && (e.code === 'ArrowDown' || e.code === 'ArrowUp')) { e.preventDefault(); sel = (Math.max(0, sel) + (e.code === 'ArrowDown' ? 1 : CH.length - 1)) % CH.length; showChoices(); return; }
+      if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); if (ch.innerHTML) { if (multi && sel >= 0) { const bb = ch.querySelector('[data-cconf]'); if (bb) bb.click(); } return; } next(); } };
     document.addEventListener('keydown', key);
     next();
   },

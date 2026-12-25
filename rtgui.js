@@ -158,7 +158,8 @@ const RTGUI = {
   },
   // the hub frame every level uses
   frame(C, tabs, cur, body, extraChips) {
-    return `<div class="hub rtg">${this.header(C, extraChips)}${this.nav(tabs, cur)}<main id="hubBody" class="rbody">${body}</main></div>`;
+    const wb = typeof WEEK !== 'undefined' ? WEEK.bar(C) : '';   // v41: week progress + next step on every career screen
+    return `<div class="hub rtg">${this.header(C, extraChips)}${this.nav(tabs, cur)}${wb}<main id="hubBody" class="rbody">${body}</main></div>`;
   },
 
   // ---------------------------------------------------------------- HOME: the career dashboard
@@ -172,7 +173,7 @@ const RTGUI = {
         ${dev.abil ? `<div class="rp-abil">${this.esc(dev.abil.name)}<small>${dev.abilOk ? 'ready to unlock' : `needs ${dev.req} OVR · ${dev.cost} SP`}</small></div>` : ''}
         <button class="btn sm" data-tab="player">Profile &amp; upgrades</button></div></div>`;
     return `<div class="rdash">
-      <div class="rd-hero">${hero || this.nextGameCard(C, A)}</div>
+      <div class="rd-hero">${typeof WEEK !== 'undefined' ? WEEK.hub(C, A, hero) : hero || this.nextGameCard(C, A)}</div>
       <div class="rd-player">${this.card('MY PLAYER', player, { cls: 'flush' })}</div>
       <div class="rd-week">${this.weekCard(C, A)}</div>
       <div class="rd-trust">${this.trustCard(C, A, true)}</div>
@@ -230,6 +231,7 @@ const RTGUI = {
 
   // ---------------------------------------------------------------- THIS WEEK: the weekly agenda
   agenda(C) {
+    if (typeof WEEK !== 'undefined') return WEEK.agenda(C);   // v41: the week planner (the v35 screen below stays as a fallback)
     const A = this.L(C), p = C.plan, used = Object.values(p).reduce((a, b) => a + b, 0), f = this.fx(C, p), L = C.life;
     const en2 = U.clamp(L.energy + f.energy + (f.jet || 0), 15, 100), stam = (e) => Math.round(U.clamp(e / 100, 0.55, 1) * 100);
     const eff = (k) => {   // what one row does this week, from the same formulas processWeek uses

@@ -56,7 +56,8 @@ TESTS = [
     ('career-ui',     'node', 'node/ui/career_ui.js', [], 'core', 300, [r' 0 failed'], []),
     ('postgame',      'node', 'node/ui/postgame.js', [], 'core', 300, [r' 0 failed'], []),
     ('grasp',         'node', 'node/gameflow/grasp38.js', [], 'core', 300, [r' 0 failed'], []),
-    ('stadium',       'node', 'node/visual/stadium40.js', [], 'core', 60, [r' 0 failed'], []),   # v40 stadium styles + visual-only guard   # v38 throwing in the grasp   # v37 postgame presentation
+    ('stadium',       'node', 'node/visual/stadium40.js', [], 'core', 60, [r' 0 failed'], []),
+    ('week',          'node', 'node/ui/week41.js', [], 'core', 300, [r' 0 failed'], []),   # v41 career week: calendar, effects, review, decisions, old saves   # v40 stadium styles + visual-only guard   # v38 throwing in the grasp   # v37 postgame presentation
     # saves
     ('saves',         'node', 'node/saves/migrate.js', [], 'core', 60, [r' 0 failed'], []),
     ('save-integrity','node', 'node/saves/integrity.js', [], 'core', 300, [r' 0 failed'], []),   # v36: identity, slots, ordering, backups, migration, modes, accounts
@@ -68,7 +69,8 @@ TESTS = [
     ('fr-accept',     'node', 'node/franchise/accept.js', [], 'full', 600, [r'college totals'], []),
     # browser (Playwright) — run against server.py on a free port
     ('render',        'browser', 'browser/render_regress.py', ['{port}'], 'browser', 600, [r'RENDER REGRESSION PASS'], []),
-    ('scenes',        'browser', 'browser/scenes40.py', ['{port}'], 'browser', 900, [r'SCENES40 PASS'], []),   # v40 stadium / field / lighting scenes
+    ('scenes',        'browser', 'browser/scenes40.py', ['{port}'], 'browser', 900, [r'SCENES40 PASS'], []),
+    ('week-browser',  'browser', 'browser/week41.py', ['{port}'], 'browser', 1500, [r'WEEK41 PASS'], []),   # v41 week flow on desktop / tablet / phones, reload persistence   # v40 stadium / field / lighting scenes
     ('identity',      'browser', 'browser/identity.py', [], 'browser', 600, [r'errors \[\]'], []),
     ('names',         'browser', 'browser/names.py', [], 'browser', 900, [], [r'ERR']),
     ('cbc',           'browser', 'browser/cbc.py', [], 'browser', 600, [r'errors \[\]'], []),

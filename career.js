@@ -374,6 +374,7 @@ const CAREER = {
   hubClick(e) {
     const b = e.target.closest('button,[data-act]'); if (!b) return; const C = this.C, d = b.dataset;
     if (d.tab) return this.hub(d.tab);
+    if (typeof WEEK !== 'undefined' && WEEK.click(C, d, (t) => this.hub(t))) return;   // v41 week planner, week review, decisions
     if (d.mv) { TEAMSTATS.view = d.mv; return this.hub('mates'); }
     if (d.staffHire) { STAFF.hire(C, d.staffHire); return this.hub('staff'); }
     if (d.staffFire) { STAFF.fire(C, d.staffFire); return this.hub('staff'); }
@@ -385,7 +386,7 @@ const CAREER = {
     if (d.lift) return this.lift(d.lift);
     if (d.upq) { const k = d.upq; if (LIFT_K.includes(k) || C.player.ratings[k] >= 99 || C.player.sp < this.upCost(C.player.ratings[k], k)) return; return RTGUI.confirmUp(C, k, () => this.doUp(k)); }
     if (d.up) return this.doUp(d.up);
-    if (d.plan) { const [k, dv] = d.plan.split(':'); const tot = Object.values(C.plan).reduce((a, b2) => a + b2, 0); const nv = C.plan[k] + +dv; if (nv >= 0 && (dv < 0 || tot < (C.level === 'college' ? 24 : 20))) C.plan[k] = nv; SAVE.autosave(C); return this.hub('plan'); }
+    if (d.plan) { const [k, dv] = d.plan.split(':'); const tot = Object.values(C.plan).reduce((a, b2) => a + b2, 0); const nv = C.plan[k] + +dv; if (nv >= 0 && (dv < 0 || tot < RTGUI.L(C).planMax)) C.plan[k] = nv; SAVE.autosave(C); return this.hub('plan'); }
     if (d.visit) { if (C.recruit.visits < 5 && !C.recruit.visitThisWeek) { C.recruit.visitThisWeek = d.visit; UI.toast('Official visit scheduled this week'); SAVE.autosave(C); } return this.hub('recruit'); }
     if (d.commit) { C.recruit.committed = d.commit; const s = SCHOOLS.find((x) => x.abbr === d.commit); this.news('You committed to ' + s.name + '!'); this.release(`${C.player.first} ${C.player.last} commits to ${s.name}`, `The CBC ${C.player.pos} announced his verbal commitment, choosing the ${s.name} program over ${Object.values(C.recruit.schools).filter((x) => x.offered).length - 1} other offers.`, `"It felt like home from the first visit," ${C.player.last} said.`, 'offer'); UI.toast('Committed to ' + s.name); SAVE.autosave(C); return this.hub('recruit'); }
     if (d.decommit) { const s = SCHOOLS.find((x) => x.abbr === C.recruit.committed); C.recruit.schools[C.recruit.committed].interest -= 15; C.recruit.committed = null; this.news('You decommitted from ' + s.name); SAVE.autosave(C); return this.hub('recruit'); }

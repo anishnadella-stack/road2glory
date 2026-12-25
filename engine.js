@@ -433,7 +433,12 @@ function stepPlay(S, dt, inp) {
   if (S.phase === 'pre') { preSnap(S, dt, inp); return; }
   if (S.phase === 'dead') {
     S.deadT += dt;
-    for (const p of S.P) { p.vx *= 0.94; p.vy *= 0.94; p.x += p.vx * dt; p.y += p.vy * dt; }
+    for (const p of S.P) {
+      if (p.slideA && S.t - p.slideT < 1.2) {   // v46: a feet-first slide carries on along the turf and scrubs off its speed (2-3 yd)
+        const sp = Math.hypot(p.vx, p.vy), ns = Math.max(0, sp - p.slideA * dt); if (sp > 0) { p.vx *= ns / sp; p.vy *= ns / sp; } if (ns <= 0) p.slideA = 0;
+      } else { p.vx *= 0.94; p.vy *= 0.94; }
+      p.x += p.vx * dt; p.y += p.vy * dt;
+    }
     if (S.ball.st === 'air' || S.ball.st === 'loose' || S.ball.st === 'kick' || S.ball.st === 'lat') ballPhysics(S, dt, true);
     let hold = 1.7; if (S.flagObjs && S.flagObjs.length) { const last = Math.max(...S.flagObjs.map((f) => f.t0 + f.T)); hold = Math.max(hold, Math.min(3, last - (S.t - S.deadT) + 0.8)); }
     if (S.deadT > hold) S.over = true;
@@ -442,6 +447,7 @@ function stepPlay(S, dt, inp) {
   for (const p of S.P) {
     p.stun = Math.max(0, p.stun - dt); p.fooled = Math.max(0, p.fooled - dt); p.shedCD -= dt; p.tackleCD -= dt; p.moveCD -= dt;
     p.burst = Math.max(0, p.burst - dt); p.moveT -= dt; if (p.moveT <= 0 && p.move) endMove(S, p);
+    if (p === S.carrier && !p.isUser) aiDive(S, p);
     if (p.down) { p.downT -= dt; if (p.downT <= 0 && p !== S.carrier) { p.down = false; p.ast = 'stand'; } else if (p !== S.carrier && typeof ANIM !== 'undefined' && p.downT < ANIM.recT(p) && p.ast !== 'getup') p.ast = 'getup'; }
     p.hist.push(p.vx, p.vy); if (p.hist.length > 80) p.hist.splice(0, 2);
     if (S.kind === 'scrimmage' && p.team === 'O' && !S.thrown && p.role !== 'OL' && Math.abs(p.y) > PHY.HALFW + 0.25) p.wentOOB = true;
@@ -729,9 +735,7 @@ function userCarrier(S, p, dx, dy, sprint, inp) {
     else if (inp.p('KeyF')) { p.move = 'stiff'; p.moveT = 0.75; p.moveCD = 0.9; S.msgs.push('STIFF ARM'); S.ev.stiffs = (S.ev.stiffs || 0) + 1; }
     else if (inp.p('ArrowUp') || inp.p('KeyT')) { p.move = 'truck'; p.moveT = 0.5; p.moveCD = 0.9; p.burst = 0.5; S.msgs.push('TRUCK'); }
     else if (inp.p('Space')) { p.move = 'hurdle'; p.moveT = 0.6; p.moveCD = 1.2; p.inAir = true; p.vz = 3.6; p.z = 0.01; S.msgs.push('HURDLE'); }
-    else if (inp.p('KeyE') || inp.p('KeyC')) {
-      { p.move = 'dive'; p.moveT = 0.4; p.vx += fx * 2.5; p.vy += fy * 2.5; p.inAir = true; p.vz = 1.2; p.z = 0.01; S.diveEnd = true; }
-    }
+    else if (inp.p('KeyE') || inp.p('KeyC')) carrierDive(S, p, diveNeed(S, p, true));
   }
   markTrailers(S, p, p.team === 'O' ? 1 : -1);
   // Z: lateral / pitch backward to the nearest trailing teammate
@@ -757,8 +761,46 @@ function userCarrier(S, p, dx, dy, sprint, inp) {
   return [dx, dy, sprint];
 }
 
+// v46: dives for every ball carrier, chosen by what the moment needs —
+//  reach: near the sticks or the goal line, he leaves his feet and stretches the ball out with the ball arm (the ball, not
+//         his body, sets the spot: ~0.7 yd past his pads; breaking the plane in the air scores)
+//  oob:   by the sideline when the clock matters (or a human dives that way), he flies out of bounds to stop the clock
+//  dive:  anything else — a forward dive for the last yard
+function diveNeed(S, p, human) {
+  const dir = p.team === 'O' ? 1 : -1, toGoal = dir > 0 ? 100 - p.x : p.x, mark = S.setup.firstDownX, toMark = p.team === 'O' && mark != null ? mark - p.x : 99;
+  const edge = PHY.HALFW - Math.abs(p.y), out = Math.sign(p.y) * p.vy;
+  if (edge < 3.5 && ((S.setup.clockOut && p.team === 'O') || (human && out > 1.2))) return 'oob';
+  if ((toGoal > 0 && toGoal < 3.5) || (toMark > 0 && toMark < 3)) return 'reach';
+  return 'dive';
+}
+function carrierDive(S, p, why) {
+  if (p.down || p.inAir || p !== S.carrier) return false;
+  const dir = p.team === 'O' ? 1 : -1, sp = Math.hypot(p.vx, p.vy);
+  let fx, fy;
+  if (why === 'oob') { const s = Math.sign(p.y) || 1; fx = 0.5 * dir; fy = 0.87 * s; }            // flying for the sideline, still gaining a little
+  else if (why === 'reach') { fx = dir; fy = sp > 0.5 ? U.clamp(p.vy / sp, -0.3, 0.3) : 0; }     // square to the line he is reaching for
+  else { [fx, fy] = sp > 0.5 ? [p.vx / sp, p.vy / sp] : p.face; }
+  const n = Math.hypot(fx, fy) || 1; fx /= n; fy /= n;
+  const v = Math.max(4, sp * 0.8) + 2.3;
+  p.vx = fx * v; p.vy = fy * v; p.move = 'dive'; p.moveT = 0.5; p.inAir = true; p.vz = 2.6; p.z = 0.01; p.diveKind = why; p.diveT = S.t; p.moveCD = 1; S.diveEnd = true;
+  S.msgs.push(why === 'reach' ? 'STRETCHES FOR IT!' : why === 'oob' ? 'DIVES OUT OF BOUNDS' : 'DIVE');
+  return true;
+}
+// AI carriers dive too: reach when a tackler is about to stop him just short; dive out when the clock matters
+function aiDive(S, p) {
+  if (p.isUser || p.down || p.inAir || S.diveEnd || p !== S.carrier || S.phase !== 'live' || S.kind === 'fg' || S.kind === 'pat') return;
+  let near = 99; for (const o of S.P) if (o.team !== p.team && !o.down && !o.eng) near = Math.min(near, Math.hypot(o.x - p.x, o.y - p.y));
+  if (near > 1.7) return;
+  const why = diveNeed(S, p, false); if (why === 'dive') return;
+  if (p._diveChk === why) return; p._diveChk = why;   // one decision per situation, not a roll every frame
+  if (U.chance(why === 'oob' ? 0.8 : 0.55 + 0.25 * nr(p.R.AWR))) carrierDive(S, p, why);
+}
 function endMove(S, p) {
-  if (p.move === 'dive' && p === S.carrier && S.diveEnd) { endPlay(S, 'tackle', p.x + 0.4); }
+  if (p.move === 'dive' && p === S.carrier && S.diveEnd) {
+    const dir = p.team === 'O' ? 1 : -1, ext = p.diveKind === 'reach' ? 0.7 : 0.4;
+    if (Math.abs(p.y) + FOOT >= PHY.HALFW) endPlay(S, 'oob', p.x + dir * 0.3);   // landed out of bounds: clock stops
+    else endPlay(S, 'tackle', p.x + dir * ext);
+  }
   else if (p.move === 'dive' && p !== S.carrier) fall(p, 'stomach', 0.7);
   p.move = null;
 }
@@ -1056,7 +1098,7 @@ function aiCarrier(S, p) {
   }
   // AI moves (for AI carriers)
   const th = nearestOpp(S, p);
-  if (th.d < 2.2 && p.moveCD <= 0 && U.chance(0.025)) {
+  if (th.d < 2.2 && p.moveCD <= 0 && !p.inAir && p.move !== 'dive' && U.chance(0.025)) {
     const r = Math.random();
     if (r < 0.4 * nr(p.R.JKM)) { p.vy += Math.sign(p.y - th.p.y || 1) * 3.5; p.vx *= 0.6; p.move = 'juke'; p.moveT = 0.35; p.moveCD = 1; }
     else if (r < 0.7) { p.move = 'stiff'; p.moveT = 0.6; p.moveCD = 1; S.ev.stiffs = (S.ev.stiffs || 0) + 1; }
@@ -2246,7 +2288,8 @@ function checkEnd(S) {
     }
     if (footOut(c) && Math.abs(c.y) + FOOT >= PHY.HALFW) { endPlay(S, 'oob', c.x); return; }
     if (c.team === 'O' && c.x - FOOT <= -10) { endPlay(S, 'oob', -10); return; }   // out the back of his own end zone: safety (endPlay scores it)
-    if (c.team === 'O' && c.x >= 100) { endPlay(S, 'td', 100); return; }
+    if (c.team === 'O' && (c.x >= 100 || (c.move === 'dive' && c.diveKind === 'reach' && c.x + 0.7 >= 100))) { endPlay(S, 'td', 100); return; }   // v46: the ball breaks the plane on a stretch
+    if (c.team === 'D' && c.move === 'dive' && c.diveKind === 'reach' && c.x - 0.7 <= 0 && (S.intBy || S.latPick || S.kind === 'kickoff' || S.kind === 'punt')) { endPlay(S, 'td', 0); return; }
     if (c.team === 'D' && c.x <= 0 && (S.intBy || S.latPick || S.kind === 'kickoff' || S.kind === 'punt')) { endPlay(S, 'td', 0); return; }
     if (c.slot === 'QB' && !S.thrown && c.x > S.los + 0.3 && S.kind === 'scrimmage') { if (!S.runPhase && S.play.type === 'pass') { S.scrambleT = S.t; S.msgs.push('QB SCRAMBLE'); } S.runPhase = true; }
   }

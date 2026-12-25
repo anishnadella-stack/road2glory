@@ -33,6 +33,14 @@ Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → rec
 **v19:** real 3D players (procedural meshes, 20-bone rig, position physiques, faces, hair, full equipment; Settings → Player models), a League Statistics Center and live award races (NFL + college) built on one shared season database, and league-specific celebrations (the Heisman pose is college/HS only).
 Stage 2: college career — depth chart & coach trust, 12-game schedule, conference title game, 12-team CFP or bowls, AP poll, Heisman watch, awards, NIL, redshirt, transfer portal, and declaring for the NFL Draft (Stage 3 loads that save).
 
+## What's new in v47
+- **Slide:** a moving QB slides feet first for 2–3 yards: he leans back on one hand with the lead leg out along the turf and the trail leg tucked, then pops up. The ball is still spotted where the slide began, as in the rules. A QB standing still just goes down.
+- **Dive (E):** a real jump: he takes off, lays out flat and lands on his stomach. What kind of dive depends on the moment:
+  - **Reach** near the sticks or the goal line: the ball arm stretches out ahead (Superman). The ball, not his pads, sets the spot (about 0.7 yd further), and breaking the plane in the air scores.
+  - **Out of bounds** by the sideline when the clock matters (or when you're already heading out): he flies out and the clock stops.
+  - **Plain dive** anywhere else, with the ball tucked.
+- **AI ball carriers dive too, at every position:** they stretch for the sticks or the goal line when a tackler is about to stop them just short, and dive out of bounds late in a half when the clock matters.
+
 ## What's new in v46
 - **Stadium crowd:** the crowd is now built from a real stadium recording (a royalty-free Pixabay clip): a seamless "normal crowd" loop plus full cheers on big plays, with the loop stepping back under each cheer. Oohs, groans and the away section are shaped from the same recording. Applause and boos still come from the synthesized crowd, which is also the fallback if the files can't load.
 - **QB cadence:** "Blue 42! Blue 42! Set… Hut!" on the field mic before every snap, timed to the real snap. The other team's QB sounds farther away. Can be turned off in Settings › Audio.

@@ -9,7 +9,7 @@
 //  the recovery animation reports completion (progress reaches 1) and the player is stable.
 // =====================================================================================
 const ANIM = {
-  POSES: ['back', 'stomach', 'side', 'sit', 'knee', 'partial'],
+  POSES: ['back', 'stomach', 'side', 'sit', 'knee', 'partial', 'slide'],
   // recovery: duration (s) and the keyframe sequence the renderer blends through
   REC: {
     back: { T: 1.2, keys: [['lieBack', 0], ['roll', 0.22], ['pushup', 0.42], ['kneel', 0.66], ['crouch', 0.86], ['stand', 1]] },
@@ -17,6 +17,7 @@ const ANIM = {
     side: { T: 0.8, keys: [['lieSide', 0], ['sitHand', 0.3], ['kneel', 0.58], ['crouch', 0.84], ['stand', 1]] },
     sit: { T: 0.7, keys: [['sit', 0], ['sitHand', 0.25], ['kneel', 0.55], ['crouch', 0.82], ['stand', 1]] },
     knee: { T: 0.45, keys: [['kneel', 0], ['crouch', 0.55], ['stand', 1]] },
+    slide: { T: 0.75, keys: [['slide', 0], ['slideUp', 0.45], ['crouch', 0.8], ['stand', 1]] },   // v46: feet-first slide, then he pops up
     partial: { T: 0.3, keys: [['crouch', 0], ['stand', 1]] },
   },
   ALLOWED: {
@@ -58,6 +59,8 @@ const ANIM = {
     roll: { a: 1.3, hip: 0.18, knee: 0.6, arm: 0.8, lie: 'side' },
     pushup: { a: 1.05, hip: 0.3, knee: 0.75, arm: 1, lie: 'stomach' },
     sit: { a: 0.35, hip: 0.18, knee: 0.35, arm: 0.6, lie: 'sit' },
+    slide: { a: 0.95, hip: 0.13, knee: 0.1, arm: 1, lie: 'slide' },
+    slideUp: { a: 0.1, hip: 0.42, knee: 0.85, arm: 0.6, lie: 'slide' },
     sitHand: { a: 0.55, hip: 0.22, knee: 0.7, arm: 1, lie: 'sit' },
     kneel: { a: 0.2, hip: 0.5, knee: 1, arm: 0.5, lie: 'kneel' },
     crouch: { a: 0.3, hip: 0.72, knee: 0.55, arm: 0.3, lie: 'stand' },

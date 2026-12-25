@@ -97,4 +97,42 @@ CM.random = sv;
     T(avg > 2, `${pos} battle rep: the defense plays (avg defender moved ${avg.toFixed(1)} yd)`);
     if (pos === 'HB') T(S.over && S.result && /tackle|run|stuff|loss|gain/i.test(S.result.type + ' ' + (S.result.desc || '')), 'HB battle rep ends with the runner brought down: ' + (S.result && S.result.desc));
   } }
+
+// ---- slides and dives
+{ const { PRACTICE } = ctx; const C2 = CAREER.C; const NOIN = { d: () => false, p: () => false, r: () => false };
+  const mkRun = (seed) => { for (let tr = 0; tr < 12; tr++) { C2.player.pos = 'HB'; const S = run('createPlay(__v)', PRACTICE.setup(C2, PRACTICE.DRILLS.HB, seed + tr * 13)); S.snapAt = 0.2; S.setup.practice = false;
+    for (let k = 0; k < 400 && !(S.carrier && S.runPhase); k++) run('stepPlay(__v.S, 1/120, __v.I)', { S, I: NOIN });
+    if (S.phase === 'live' && S.carrier && S.runPhase && S.ball.holder === S.carrier) return S; } throw new Error('no live run'); };
+  const clear = (S, c) => { for (const o of S.P) if (o.team !== c.team) { o.x = c.x - 30; o.y = 20; o.vx = o.vy = 0; o.down = true; o.downT = 99; } };
+  const stepN = (S, n) => { for (let k = 0; k < n && !S.over; k++) run('stepPlay(__v.S, 1/120, __v.I)', { S, I: NOIN }); };
+  // QB slide: 2-3 yards of slide, spot where it began
+  let S = mkRun(2), c = S.carrier; c.slot = 'QB'; clear(S, c); c.x = 50; c.y = 0; c.vx = 7; c.vy = 0; c.isUser = true;
+  run('ST.voluntaryDown(__v.S, __v.c)', { S, c }); const x0 = 50; stepN(S, 300);
+  T(S.result && S.result.type === 'slide' && Math.abs(S.result.endX - x0) < 0.01, 'QB slide: the ball is spotted where the slide began (' + (S.result && S.result.endX) + ')');
+  T(c.x - x0 >= 1.9 && c.x - x0 <= 3.1 && c.pose === 'slide', `QB slide carries ${(c.x - x0).toFixed(2)} yd along the turf in a slide pose`);
+  S = mkRun(3); c = S.carrier; c.slot = 'QB'; clear(S, c); c.x = 45; c.vx = 0.5; c.vy = 0; run('ST.voluntaryDown(__v.S, __v.c)', { S, c }); stepN(S, 200);
+  T(c.pose !== 'slide' && Math.abs(c.x - 45) < 0.5, 'a QB standing still just goes down (no slide)');
+  // reach at the goal line: the ball breaks the plane in the air
+  S = mkRun(4); c = S.carrier; clear(S, c); c.x = 98.7; c.y = 2; c.vx = 5; c.vy = 0; T(run('diveNeed(__v.S, __v.c, true)', { S, c }) === 'reach', 'two yards out, E is a reach');
+  run('carrierDive(__v.S, __v.c, "reach")', { S, c }); stepN(S, 120); T(S.result && (S.result.td || S.result.type === 'td'), 'the stretch breaks the plane: touchdown (' + (S.result && S.result.desc) + ')');
+  // reach for the sticks: the spot is the ball, out past his pads
+  S = mkRun(5); c = S.carrier; clear(S, c); c.x = 60; c.y = 0; c.vx = 5; c.vy = 0; S.setup.firstDownX = 62;
+  run('carrierDive(__v.S, __v.c, "reach")', { S, c }); let land = null; for (let k = 0; k < 200 && S.phase === 'live'; k++) { land = c.x; run('stepPlay(__v.S, 1/120, __v.I)', { S, I: NOIN }); }
+  T(S.result && S.result.type === 'tackle' && S.result.endX > land + 0.5, `reach for the sticks: spot ${S.result && S.result.endX.toFixed(2)} vs pads ${land.toFixed(2)}`);
+  // sideline dive when the clock matters
+  S = mkRun(6); c = S.carrier; clear(S, c); c.x = 40; c.y = 24.5; c.vx = 6; c.vy = 1; S.setup.clockOut = true; T(run('diveNeed(__v.S, __v.c, false)', { S, c }) === 'oob', 'late with the clock running: by the sideline the dive is out of bounds');
+  run('carrierDive(__v.S, __v.c, "oob")', { S, c }); stepN(S, 200); T(S.result && S.result.type === 'oob', 'he lands out of bounds (clock stops): ' + (S.result && S.result.desc));
+  S = mkRun(7); c = S.carrier; clear(S, c); c.x = 40; c.y = 24.5; c.vx = 6; c.vy = 0; S.setup.clockOut = false; S.setup.firstDownX = 70; T(run('diveNeed(__v.S, __v.c, false)', { S, c }) === 'dive', 'no clock need and nothing to reach for: a plain dive');
+  // AI carriers dive on their own
+  const UU = ctx.U, svc = UU.chance;
+  S = mkRun(8); UU.chance = () => true; c = S.carrier; c.isUser = false; clear(S, c); c.x = 68.8; c.y = 0; c.vx = 5; c.vy = 0; S.setup.firstDownX = 70;
+  const d = S.P.find((o) => o.team !== c.team); d.down = false; d.downT = 0; d.x = 70.2; d.y = 0.3; d.vx = -3; stepN(S, 3);
+  T(c.move === 'dive' && c.diveKind === 'reach', 'AI runner a yard short with a tackler on him: stretches for the sticks');
+  UU.chance = svc; S = mkRun(9); UU.chance = () => true; c = S.carrier; c.isUser = false; clear(S, c); c.x = 40; c.y = 25; c.vx = 6; c.vy = 0.5; S.setup.clockOut = true;
+  const d2 = S.P.find((o) => o.team !== c.team); d2.down = false; d2.downT = 0; d2.eng = null; d2.x = 41.2; d2.y = 24; run('aiDive(__v.S, __v.c)', { S, c });
+  T(c.move === 'dive' && c.diveKind === 'oob', 'AI runner by the sideline with the clock running: dives out of bounds');
+  UU.chance = svc;
+  const src = fs.readFileSync(__dirname + '/../../../js/engine.js', 'utf8');
+  T(/inp\.p\('KeyE'\) \|\| inp\.p\('KeyC'\)\) carrierDive/.test(src) && /inp\.p\('KeyV'\) && S\.carrier === p/.test(src), 'E dives, V slides / gives himself up');
+}
 console.log(`${pass} passed, ${fail} failed`);

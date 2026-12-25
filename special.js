@@ -214,8 +214,11 @@ const ST = {
     if (p.down || S.phase !== 'live' || S.carrier !== p) return false;
     const ret = S.kind === 'kickoff' || S.kind === 'punt', ez = ret && p.team === 'D' && p.x >= 100;
     const qb = p.slot === 'QB' && S.kind === 'scrimmage';
-    p.vx *= 0.3; p.vy *= 0.3; p.protect = true;
-    fall(p, qb ? 'sit' : 'knee', 1.2, qb ? 'slide' : 'kneel');
+    const sp = Math.hypot(p.vx, p.vy), slide = qb && sp > 2.2 && !ez;   // v46: a moving QB slides feet first 2-3 yards (spot = where the slide began)
+    if (slide) { const dist = U.clamp(0.32 * sp, 2, 3); p.slideA = sp * sp / (2 * dist); p.slideT = S.t; p.vz = 0; p.inAir = false; }
+    else { p.vx *= 0.3; p.vy *= 0.3; }
+    p.protect = true;
+    fall(p, slide ? 'slide' : qb ? 'sit' : 'knee', 1.2, qb ? 'slide' : 'kneel');
     S.ev.voluntary = { slot: p.slot, kind: ez ? 'endzone-kneel' : qb ? 'slide' : ret ? 'returner-down' : 'down' };
     if (ez) { S.kick.tb = true; S.msgs.push('TOUCHBACK — TAKES A KNEE'); endPlay(S, S.kind === 'punt' ? 'punt_tb' : 'tb', 100); return true; }
     S.msgs.push(qb ? (p.x < S.los ? 'QB TAKES A KNEE' : 'QB SLIDES') : 'GIVES HIMSELF UP');

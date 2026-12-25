@@ -1,6 +1,12 @@
-# Road to Glory — Development Handoff (current: v46, Dec 25 2026; sections below are newest first, then the v16 base audit)
+# Road to Glory — Development Handoff (current: v47, Dec 25 2026; sections below are newest first, then the v16 base audit)
 
 This file records the state of the master franchise/career redevelopment prompt: what works now, what is partly done, what is missing, and what the next session should build first. Every item marked **Done** was exercised by an automated browser or Node test (see "Testing").
+
+## v47 (Dec 25, 2026): real slide and context dives
+- **Slide (special.js voluntaryDown):** a QB moving > 2.2 yd/s slides. Pose 'slide' (celebrate.js CFG slide/slideUp, REC slide; anim3d lie 'slide' leans back with the lead leg out and the trail leg tucked). `p.slideA` decelerates him over 2–3 yd in the dead-ball loop (engine). The spot is still the slide start (endPlay unchanged).
+- **Dives (engine):** `diveNeed()` picks reach / oob / dive (reach: < 3.5 yd to the goal or < 3 yd to `firstDownX`; oob: < 3.5 yd from the sideline with `setup.clockOut`, or a human already moving out). `carrierDive()`: vz 2.6, moveT 0.5, moveCD 1. `endMove` spots reach at +0.7 and other dives at +0.4, or OOB if he lands out. A reach scores when `x + 0.7` breaks the plane. `aiDive()` for AI carriers: tackler within 1.7, one decision per situation, oob 80% / reach 55–80% by AWR. AI jukes/trucks no longer overwrite a dive.
+- **Dive animation (anim3d):** pitch 0.55 → 1.3 over 0.32 s, pelvis low, legs straight behind. A reach puts the ball arm overhead in the body frame (Superman) with the off hand down to break the fall; plain/sideline dives keep the ball tucked.
+- **Tests:** v46.js +12 checks (slide distance + spot, no slide when still, reach TD, reach spot past the pads, sideline dive → OOB, plain dive, AI reach + AI sideline dive, key bindings).
 
 ## v46 (Dec 25, 2026): recorded crowd, QB cadence, breakaway calls, foul close-ups, pylon cam, play action, hat ceremony, fixes
 - **Crowd (js/crowd.js):** `loadRec()` loads `js/assets/crowd_bed.mp3` (8.2 s seamless loop), `crowd_cheer1.mp3` and `crowd_cheer2.mp3`. These were cut from the user-supplied Pixabay stadium clip with the bed/cheer level ratio kept; flat builds have them at the root. Two bed copies run at rates 1.0 and 0.963. `recCheer()` caps live cheers at 2 (no stacking), dips the bed to 0.4 while a cheer plays, and builds ooh/groan/boo/away variants from rate ramps and a lowpass. `tick()` drives the bed even before the synth bank is ready. Synth murmur and yells are skipped while the recording is in; claps and boos remain. If loading fails, the v45 synth crowd runs unchanged.

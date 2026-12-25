@@ -144,12 +144,13 @@ const A3 = {
       const T = typeof ANIM !== 'undefined' ? ANIM.recT(p) : 0.7, gu = p.gu != null ? p.gu : (p.downT != null && p.downT < T && p !== S.carrier && S.phase !== 'dead' ? 1 - p.downT / T : 0);
       downB = ANIM.bodyAt(p.pose || 'side', gu);
       if (!ch.fellAt || ch.fellP !== p.pose) { ch.fellAt = S.t; ch.fellP = p.pose; }
-      sm.fall = gu > 0 ? 1 : U.clamp((S.t - ch.fellAt) / 0.42, 0, 1);    // timed drop to the turf, then ANIM's recovery keyframes
+      sm.fall = gu > 0 ? 1 : U.clamp((S.t - ch.fellAt) / (p.pose === 'slide' ? 0.22 : 0.42), 0, 1);    // timed drop to the turf, then ANIM's recovery keyframes
     } else { ch.fellAt = 0; sm.fall = 0; }
-    if (p.move === 'dive' && !p.down) { lieQ.setFromAxisAngle(this.v(0, 1, 0), 1.25); }
+    const diveK = p.move === 'dive' && !p.down ? U.clamp((S.t - (p.diveT != null ? p.diveT : S.t - 1)) / 0.32, 0, 1) : 0;   // v46: takes off, then lays out
+    if (p.move === 'dive' && !p.down) { lieQ.setFromAxisAngle(this.v(0, 1, 0), 0.55 + 0.75 * this.ease(diveK)); }
     const fallE = downB ? this.ease(sm.fall) * (sm.fall < 1 ? 1 : 1) : 0;
     if (downB) {
-      const a = downB.a * (sm.fall < 1 ? fallE : 1), ax = downB.lie === 'back' ? -1 : downB.lie === 'stomach' || downB.lie === 'kneel' ? 1 : 0;
+      const a = downB.a * (sm.fall < 1 ? fallE : 1), ax = downB.lie === 'back' || downB.lie === 'slide' ? -1 : downB.lie === 'stomach' || downB.lie === 'kneel' ? 1 : 0;
       if (ax) lieQ.setFromAxisAngle(this.v(0, 1, 0), a * ax); else lieQ.setFromAxisAngle(this.v(1, 0, 0), downB.lie === 'side' ? a : -a * 0.8);
     }
     // ---- rush moves / blocker reactions / ball-carrier moves (time-based one-shots) ----
@@ -217,7 +218,7 @@ const A3 = {
     if (downB) {
       const lieZ = 0.13 + (J.pelvis[2] - 0.13) * Math.max(0, downB.hip) * (downB.lie === 'kneel' ? 0.85 : 1);
       pelvisZ = sm.fall < 1 ? U.lerp(pelvisZ, lieZ, fallE) : lieZ;
-    } else if (p.move === 'dive') pelvisZ = 0.55;
+    } else if (p.move === 'dive') pelvisZ = U.lerp(pelvisZ, 0.55, this.ease(diveK));   // the root rides the jump arc (X.pz)
     B.pelvis.position.set(J.pelvis[0], J.pelvis[1], pelvisZ);
     // ---- pelvis, spine, chest, neck, head ----
     const up = this.v(Math.sin(lean), Math.sin(roll), Math.cos(lean)).normalize().applyQuaternion(lieQ), fwd = this.v(Math.cos(lean), 0, -Math.sin(lean)).applyQuaternion(lieQ);
@@ -239,7 +240,12 @@ const A3 = {
       let th = this.v(...L.th), sh = this.v(...L.sh);
       if (downB && sm.fall >= 0.5) {   // on the ground: the recovery keyframes own the legs
         let hip = downB.lie === 'kneel' ? (s === 'L' ? 1.3 : 0.2) : downB.lie === 'sit' ? 1.45 : downB.knee * 0.8, kn = downB.lie === 'kneel' ? (s === 'L' ? 1.4 : 1.9) : downB.knee * 1.6;
+        if (downB.lie === 'slide') { const lead = (s === 'R') !== !!p.lefty, aa = downB.a; hip = lead ? 1.5 - aa + 0.25 * (1 - aa) : 1.0 - aa + 0.35; kn = lead ? 0.08 + downB.knee * 0.9 : 1.55; }   // v46 slide: lead leg out along the turf, trail leg tucked under
         th.set(Math.sin(hip), 0.04 * sg, -Math.cos(hip)).normalize(); sh.set(Math.sin(hip - kn), 0.02 * sg, -Math.cos(hip - kn)).normalize();
+      }
+      if (p.move === 'dive' && !p.down && diveK > 0) {   // v46: laid out — legs trail straight behind the body (body frame), toes pointed
+        const e = this.ease(diveK), hip = U.lerp(0.35, -0.12, e) + (s === 'L' ? 0.06 : -0.04), kn = U.lerp(0.9, s === 'L' ? 0.35 : 0.18, e);
+        th.lerp(this.v(Math.sin(hip), 0.05 * sg, -Math.cos(hip)), e).normalize(); sh.lerp(this.v(Math.sin(hip - kn), 0.03 * sg, -Math.cos(hip - kn)), e).normalize();
       }
       if (p.kickT != null && S.t - p.kickT >= 0 && S.t - p.kickT < 0.75 && !downB) {   // v45 place kick (training drill): plant left, the right leg swings through the ball
         const e = this.ease((S.t - p.kickT) / 0.42), back = S.t - p.kickT < 0.12;
@@ -338,7 +344,14 @@ const A3 = {
       if (cel === 'dance') { const w = Math.sin((S.t || 0) * 9 + (right ? Math.PI : 0)); oU = V(0.3 * w, 0.75 * sg, 0.35 + 0.4 * w); oF = V(0.2, 0.2 * sg, 1); }
       if (cel === 'bow') { oU = V(0.25, 0.12 * sg, -0.97); oF = V(0.1, 0.05 * sg, -1); }
       if (downB && sm.fall >= 0.6) { if (downB.arm > 0.75) { oU = V(0.4, 0.12 * sg, -0.9); oF = V(0.25, 0.05 * sg, -0.97); } else if (downB.lie === 'back' && downB.a > 1) { oU = V(-0.2, 0.9 * sg, 0.35); oF = V(-0.3, 0.7 * sg, 0.6); } }
-      if (p.move === 'dive' && !p.down) { oU = V(0.95, 0.2 * sg, 0.25); oF = V(1, 0.1 * sg, 0.15); }
+      if (p.move === 'dive' && !p.down) {
+        const rk = p.diveKind === 'reach' && S.ball.holder === p;
+        const lay = this.ease(diveK);   // laid out, 'ahead' is overhead in the body frame: the Superman stretch
+        if (rk && bh) { oU = Vb(U.lerp(0.97, 0.25, lay), -0.1, U.lerp(0.2, 0.96, lay)); oF = Vb(U.lerp(0.99, 0.18, lay), -0.04, U.lerp(0.12, 0.98, lay)); }   // the ball arm stretched all the way out for the marker
+        else if (rk || (S.ball.holder === p && !bh)) { oU = V(0.55, 0.4 * sg, -0.72); oF = V(0.75, 0.2 * sg, -0.62); }   // off hand reaching down to break the fall
+        else if (S.ball.holder === p && bh) { oU = Vb(0.15, -0.25, -0.95); oF = Vb(0.85, 0.35, 0.3); }   // a plain / sideline dive keeps the ball tucked
+        else { const lay = this.ease(diveK); oU = V(U.lerp(0.95, 0.35, lay), 0.2 * sg, U.lerp(0.25, 0.9, lay)); oF = V(U.lerp(1, 0.25, lay), 0.1 * sg, U.lerp(0.15, 0.96, lay)); }   // both arms out ahead
+      }
       if (p.move === 'truck' && right) { oU = V(0.55, -0.35, -0.3); oF = V(0.45, 0.6, 0.55); }
       if ((p.move === 'hit' && !p.down) || (p.tkKind === 'shoulder' && p.down && sm.fall < 0.6)) { oU = V(0.35, 0.25 * sg, -0.9); oF = V(0.6, -0.55 * sg, 0.55); }   // shoulder leads, forearms tight to the chest
       if (fAct === 'jump' && !p.down && fk < 0.6) { oU = V(0.75, 0.2 * sg, -0.4); oF = V(0.9, 0.1 * sg, -0.1); }   // hands fire out into the neutral zone

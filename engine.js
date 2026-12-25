@@ -87,7 +87,7 @@ function addP(S, slot, role, team, x, y, base, o = {}) {
     user: isUser, col: cols[0], col2: cols[1], num: isUser ? S.setup.user.num : undefined, name: isUser ? S.setup.user.last : undefined,
     abil: isUser ? S.setup.user.abil : '', stamina: isUser ? S.setup.user.stamina : 1, w: isUser ? S.setup.user.w : (ROLE_WT[role] || 200) + U.randi(-12, 16),
     uni: team === 'O' ? S.setup.offUni : S.setup.defUni, hin: isUser ? (S.setup.user.hin || 73) : ({ QB: 74, RB: 70, WR: 72, TE: 77, OL: 77, DL: 76, DE: 76, LB: 73, CB: 71, S: 72, K: 72 }[role] || 73) + U.randi(-2, 2),
-  }, o, (({ R: _r, ...rest }) => rest)(rosterFor(S, team, slot, isUser)), isUser ? { num: S.setup.user.num, name: S.setup.user.last, ap: S.setup.user.ap, pid: S.setup.user.pid } : {}));
+  }, o, (({ R: _r, ...rest }) => rest)(rosterFor(S, team, slot, isUser)), isUser ? { num: S.setup.user.num, name: S.setup.user.last, ap: S.setup.user.ap, pid: S.setup.user.pid, lefty: !!S.setup.user.lefty } : {}));
   S.P.push(p); return p;
 }
 // real roster names & numbers by slot (setup.rosters.O / .D are { slot: {name, num} })

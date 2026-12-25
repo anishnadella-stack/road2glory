@@ -54,7 +54,20 @@ const CUTSCENE = {
     }[kind] || '';
     const suit = (x) => this.person(x, 66, 1.0, '#1b2233', '#c9ccd4', { pants: '#1b2233' });
     const people = kind === 'draft' ? suit(320) + ply(480, 1) : kind === 'combine' ? ply(320, 1) + this.person(150, 70, 0.95, '#2b3b62', '#fff', { cap: '#111', pants: '#333' }) : kind === 'office' ? coach(200) + ply(470, 1) : kind === 'presser' ? ply(320, 1.05) : kind === 'field' ? coach(170) + ply(330, 1) : kind === 'locker' ? ply(320, 1) : kind === 'home' ? this.person(150, 70, 0.95, '#6b7f99', '#fff', { pants: '#333' }) + this.person(230, 74, 0.9, '#a35d6a', '#fff', { pants: '#333' }) + ply(420, 1) : ply(330, 1);
+    this._parts = { bg };
     return `<svg class="cs-art" viewBox="0 0 640 220" preserveAspectRatio="xMidYMid slice">${bg}${people}</svg>`;
+  },
+  // v43 cinematic stage: the set (out of focus, graded), the other people as soft silhouettes, and YOU as the real 3D
+  // model in the foreground, with letterbox bars, a light sweep and film grain. The illustrated SVG stays as the fallback.
+  heroSide(kind) { return { presser: 'c', draft: 'r', combine: 'r', office: 'r', field: 'r', locker: 'r', home: 'l', campus: 'l' }[kind] || 'r'; },
+  cine(kind, T) {
+    const C = CAREER.C, P = C && C.player; this.scene(kind, T); const parts = this._parts;
+    const others = '';   // the other speakers are voices in the dialogue box; the frame belongs to the player
+    const hero = P && typeof APPEAR !== 'undefined' ? APPEAR.player(RTGUI.ap(P), { c1: T.c1, c2: T.c2, num: P.num, w: P.weight, hin: APPEAR.hinOf(P.height), pos: P.pos, name: P.last, size: 250, full: true }) : '';
+    if (!hero || !/p3d-port/.test(hero)) return null;   // no WebGL: the illustrated scene
+    const side = this.heroSide(kind);
+    return `<div class="cs-cine k-${kind} s-${side}" style="overflow:hidden;--tc:${T.c1};--tc2:${T.c2}"><svg class="cs-bg" viewBox="0 0 640 220" preserveAspectRatio="xMidYMid slice">${parts.bg}</svg>
+      ${others ? `<svg class="cs-sil" viewBox="0 0 640 220" preserveAspectRatio="xMidYMid slice">${others}</svg>` : ''}<div class="cs-light"></div><div class="cs-hero">${hero}</div><div class="cs-grain"></div><i class="cs-lb t"></i><i class="cs-lb b"></i></div>`;
   },
   kindFor(id) {
     id = String(id || '');
@@ -69,7 +82,8 @@ const CUTSCENE = {
   show(o, done) {
     const C = CAREER.C, T = o.team || this.team(C); this._me = C.player.num;
     const lines = o.lines || [], el = document.getElementById('modal');
-    el.innerHTML = `<div class="mbox cs"><div class="cs-stage">${this.scene(o.kind || 'office', T)}<div class="cs-title"><span>${U.esc(o.kicker || 'STORY')}</span><b>${o.title}</b></div></div>
+    const cine = this.cine(o.kind || 'office', T);
+    el.innerHTML = `<div class="mbox cs${cine ? ' cine' : ''}"><div class="cs-stage">${cine || this.scene(o.kind || 'office', T)}<div class="cs-title"><span>${U.esc(o.kicker || 'STORY')}</span><b>${o.title}</b></div></div>
       <div class="cs-dialog"><div class="cs-who" id="csWho"></div><div class="cs-text" id="csText"></div><div class="cs-next" id="csNext">${(typeof TOUCH !== 'undefined' && TOUCH.active) ? '▶ tap' : '▶ click / Space'}</div></div><div class="choices" id="csCh"></div></div>`;
     el.classList.remove('hidden');
     let li = 0, typing = 0;

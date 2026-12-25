@@ -237,8 +237,19 @@ const CAREER = {
             <label>Save slot<input value="Slot ${U.esc(st.slot || '?')} (empty)" disabled></label>
           </div>
           <div class="summary">${U.stars(st.stars)} ${STAR_BUILDS.find((b) => b.stars === st.stars).name} · ${P.name} · ${ARCHETYPES[st.pos].find((a) => a.id === st.arch).name}</div>
+          <div class="cu-entry"><div class="cu-entry-t"><b>LOOK THE PART</b><span>Face, skin tone, build, handedness, hair, visor, sleeves, gloves, cleats, tattoos — on the real 3D model.</span></div><button class="btn gold" id="cust">${st.look ? 'EDIT YOUR LOOK' : 'CUSTOMIZE PLAYER'}</button></div>
           <div class="row end"><button class="btn big" id="go">START SENIOR YEAR</button></div></div>`);
         document.getElementById('back').onclick = () => { st.step = 2; step(); };
+        if (st.form) for (const [id, v] of Object.entries(st.form)) { const f = document.getElementById(id); if (f) f.value = v; }   // values kept across the customization screen
+        document.getElementById('cust').onclick = () => {
+          const g = (id) => document.getElementById(id).value; const hm = /^(.*?),\s*([A-Z]{2})$/.exec(g('fHome').trim());
+          st.form = {}; for (const id of ['fFirst', 'fLast', 'fNum', 'fHt', 'fWt', 'fHome', 'fStart', 'fSchool', 'fWalk', 'fDiff', 'fStyle', 'fSeason', 'fOL']) { const f = document.getElementById(id); if (f) st.form[id] = f.value; }
+          const sc = g('fStart') !== 'hs' ? COLLEGE_BY[g('fSchool')] : null;
+          CUSTOM.open({ draft: { first: g('fFirst'), last: g('fLast'), num: +g('fNum') || 0, pos: st.pos, arch: st.arch, height: g('fHt'), weight: +g('fWt') || P.wt, hometown: hm ? hm[1] : g('fHome'), homeState: hm ? hm[2] : 'MO', stars: st.stars,
+              look: st.look, hsName: st.prof && st.prof.hsName, hsMascot: st.prof && st.prof.hsMascot }, team: sc ? { name: sc.name, abbr: sc.abbr, c1: sc.c1, c2: sc.c2 } : { name: 'CBC Cadets', abbr: 'CBC', c1: '#5b2a86', c2: '#f3c64b' },
+            onSave: (D) => { st.look = D.look; st.prof = { homeState: D.state, hsName: D.hsName, hsMascot: D.mascot }; Object.assign(st.form, { fFirst: D.first, fLast: D.last, fNum: D.num, fHt: D.height, fWt: D.weight, fHome: `${D.hometown}, ${D.state}` }); step(); },
+            onCancel: () => step() });
+        };
         const sync = () => {
           const v = document.getElementById('fStart').value, col = v !== 'hs', sc = COLLEGE_BY[document.getElementById('fSchool').value], walk = document.getElementById('fWalk');
           document.getElementById('wSchool').style.display = col ? '' : 'none'; document.getElementById('wWalk').style.display = v === 'college' ? '' : 'none'; document.getElementById('wHS').style.display = col ? 'none' : '';
@@ -256,6 +267,7 @@ const CAREER = {
           const C = this.newCareer({ stars: st.stars, pos: st.pos, arch: st.arch, first: v('fFirst') || 'Player', last: v('fLast') || 'One', num: U.clamp(+v('fNum') || 0, 0, 99),
             height: v('fHt'), weight: U.clamp(+v('fWt') || P.wt, 150, 300), hometown: v('fHome'), difficulty: v('fDiff'), style: v('fStyle'), season: v('fSeason'), slot: a.slot });
           if (C.player.pos === 'OL' && document.getElementById('fOL')) C.player.olSlot = v('fOL');
+          if (st.look) { C.player.look = st.look; Object.assign(C.player, st.prof || {}); }   // v43: the look from the customization screen
           const r = await SAVE.createIn(C, a.slot);
           if (!r.ok) { go.disabled = false; return UI.toast(r.why === 'occupied' ? 'Slot ' + a.slot + ' was just taken — press start again' : 'Your account can\'t be reached — nothing was created. Try again.'); }
           this.C = C;
@@ -401,9 +413,10 @@ const CAREER = {
     if (d.act === 'saves') return SAVE.flush().then(() => SAVEUI.manager({ back: () => this.hub('save') }));
     if (d.act === 'title') return SAVE.flush().then(() => this.title());
     if (d.act === 'controls') return UI.controlsModal();
+    if (d.act === 'custom') { const LV = C.level === 'college' ? COLLEGE : C.level === 'nfl' ? NFL : this, tab = LV.tab || 'player'; return CUSTOM.open({ C, onSave: () => LV.hub(tab), onCancel: () => LV.hub(tab) }); }   // v43 player customization
     if (d.act === 'stage2') return COLLEGE.begin(C);
     if (d.act === 'stage3') return NFL.begin(C);
-    if (d.pref) { const [k, v] = d.pref.split(':'); if (k === 'vol') AUDIO.setVol(+v); else if (k === 'mute') AUDIO.toggle(); else PREFS.set(k, v === 'true' ? true : v === 'false' ? false : v); return this.hub('save'); }
+    if (d.pref) { const [k, v] = d.pref.split(':'); if (AUDIO.pref(k, v)) { } else PREFS.set(k, v === 'true' ? true : v === 'false' ? false : v); return this.hub('save'); }
     if (d.set) { const [k, v] = d.set.split(':'); C.settings[k] = v; SAVE.autosave(C); return this.hub('save'); }
   },
 

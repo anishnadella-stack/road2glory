@@ -277,7 +277,7 @@ const RTGUI = {
     const id = `<div class="rid" style="--tc:${T.c1};--tc2:${T.c2}"><div class="rid-model">${model}</div><div class="rid-info">
       <div class="rid-num">#${P.num}</div><h2>${this.esc(P.first)} <b>${this.esc(P.last)}</b></h2><p>${POSITIONS[P.pos] ? POSITIONS[P.pos].name : P.pos} · ${this.esc(arch.name)}</p>
       <div class="rid-grid">${this.dataRow('Overall', `<b class="big">${ovr}</b>`)}${this.dataRow('Height / weight', `${P.height} · ${P.weight} lb`)}${this.dataRow(A.lvl === 'nfl' ? 'Age / experience' : 'Class', this.esc(A.cls))}${this.dataRow('Team', this.esc(T.name))}${this.dataRow('Depth', this.esc(A.depthTxt))}${A.lvl === 'hs' ? this.dataRow('Recruit', U.stars(P.stars) + ' · #' + CAREER.rank(C) + ' ' + P.pos) : ''}${this.dataRow('Skill points', `<b class="gold">${P.sp}</b>`)}</div>
-      <p class="dim small">${this.esc(arch.d)}</p></div></div>`;
+      <p class="dim small">${this.esc(arch.d)}</p><button class="btn gold sm rid-cust" data-act="custom">CUSTOMIZE PLAYER</button></div></div>`;
     const ab = CAREER.abilList(C), cost = CAREER.abilCost(C), req = CAREER.abilReq(C);
     const abil = ab.map((a) => { const own = (P.abilities || []).includes(a.name), ok = P.sp >= cost && ovr >= req;
       return `<div class="rabil ${own ? 'own' : ''}"><div><b>${this.esc(a.name)}</b><small>${this.esc(a.d)}</small></div>${own ? '<span class="rtag gold">EQUIPPED</span>' : `<div class="rab-req"><small>${ovr >= req ? '✓' : '✗'} ${req} OVR · ${P.sp >= cost ? '✓' : '✗'} ${cost} SP</small><button class="btn sm ${ok ? 'gold' : 'ghost'}" data-abilq="${this.esc(a.name)}" ${ok ? '' : 'disabled'}>Unlock</button></div>`}</div>`; }).join('');

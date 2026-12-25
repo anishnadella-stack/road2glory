@@ -253,7 +253,7 @@ const A3 = {
     // arms hang with gravity: the swing frame is the heading turned with the shoulders, only partly pitched with the torso
     const qH = this.frameQ(this.q(), this.v(Math.cos(cYaw + twist), Math.sin(cYaw + twist), 0).applyQuaternion(lieQ), this.v(0, 0, 1).applyQuaternion(lieQ)), qA = this.q().copy(qH).slerp(qChest, 0.35);
     for (const s of ['L', 'R']) {
-      const sg = s === 'L' ? 1 : -1, right = s === 'R', oPh = ph2 + (right ? 0 : Math.PI);
+      const sg = s === 'L' ? 1 : -1, right = s === 'R', oPh = ph2 + (right ? 0 : Math.PI), lefty = !!p.lefty, bh = lefty ? !right : right;   // v43: bh = the ball / throwing arm (left for a lefty)
       const SH = this.v().copy(this.sub(J['uarm' + s], J.chest)).applyQuaternion(qChest).add(CH);
       // 1) gait arms (chest frame): swing opposite the leg, elbow bend grows with speed
       const swing = U.clamp(-(legs[right ? 'L' : 'R'].tA) * 0.95 * st.arm, -0.75, 0.95) * g, el = 0.35 + st.el + (0.5 + 0.55 * sprint) * run;
@@ -281,7 +281,7 @@ const A3 = {
       }
       const tk = S.tk && S.tk.d && (S.tk.d === p || (S.ev && S.ev.assists && S.ev.assists.includes(p)));
       if (tk && p.down && sm.fall < 1 && car) { const cl = this.toLocal(this.v(), car.x, car.y, 0, X); T = this.v(cl.x + 0.12, cl.y + 0.2 * sg, 0.95); ikW = 1 - this.ease(sm.fall) * 0.4; }   // wrap-up / gang tackle
-      if (p.move === 'stiff' && !right) { let near = null, nd = 2.4; for (const d of S.P) if (d.team !== p.team && !d.down) { const q = Math.hypot(d.x - p.x, d.y - p.y); if (q < nd) { nd = q; near = d; } } T = near ? this.toLocal(this.v(), near.x, near.y, (near.hin || 73) / 36 * 0.93, X) : this.v(0.75, 0.25, CH.z); ikW = 1; }
+      if (p.move === 'stiff' && !bh) { let near = null, nd = 2.4; for (const d of S.P) if (d.team !== p.team && !d.down) { const q = Math.hypot(d.x - p.x, d.y - p.y); if (q < nd) { nd = q; near = d; } } T = near ? this.toLocal(this.v(), near.x, near.y, (near.hin || 73) / 36 * 0.93, X) : this.v(0.75, 0.25, CH.z); ikW = 1; }
       const reachTo = (gx, gy, gz, w, dx = 0) => { const bl = this.toLocal(this.v(), gx, gy, gz, X), tgt = this.v(bl.x + dx, bl.y + 0.08 * sg, bl.z), dd = this.v().subVectors(tgt, SH), Lr = (C.lU + C.lF) * 0.95; T = dd.length() > Lr ? dd.setLength(Lr).add(SH) : tgt; ikW = w; };
       const fo = fAct && p.foulOn && !p.down ? p.foulOn : null, fh = fo ? (fo.hin || 73) / 36 : 0;
       if (fo && (fAct === 'grab' || fAct === 'push' || fAct === 'shove')) reachTo(fo.x, fo.y + 0.12 * sg, fh * (fAct === 'grab' ? 0.72 : 0.8), Math.sin(Math.PI * Math.min(1, fk * 1.6)));   // both hands into the jersey / the shove
@@ -295,17 +295,17 @@ const A3 = {
         const bl = this.toLocal(this.v(), S.ball.x, S.ball.y, S.ball.z || 1.2, X), tgt = this.v(bl.x - 0.05, bl.y + 0.08 * sg, bl.z), dd = this.v().subVectors(tgt, SH), Lr = (C.lU + C.lF) * 0.92;
         T = dd.length() > Lr ? dd.setLength(Lr).add(SH) : tgt; ikW = catchW; pole.set(-0.25, 0.35 * sg, -1);
       }
-      if (qbHold && !(S.qbCharge && right)) { T = this.v(0.28, 0.05 * sg, CH.z + 0.08); ikW = 0.9; }
+      if (qbHold && !(S.qbCharge && bh)) { T = this.v(0.28, 0.05 * sg, CH.z + 0.08); ikW = 0.9; }
       if (T && ikW > 0.01) { this.ik(SH, T, pole, C.lU, C.lF, iu, ifa); ua.lerp(iu, ikW).normalize(); fa.lerp(ifa, ikW).normalize(); }
       // 3) authored poses (chest frame), blended in over ~0.1 s
-      let oU = null, oF = null; const V = (x, y, z) => this.v(x, y, z);
+      let oU = null, oF = null; const V = (x, y, z) => this.v(x, y, z), Vb = (x, y, z) => this.v(x, lefty ? -y : y, z);   // Vb: a ball-arm pose, mirrored for a lefty
       if (threePt && right) { oU = V(0.35, -0.05, -0.94); oF = V(0.25, 0, -0.97); } else if (threePt) { oU = V(0.2, 0.35, -0.9); oF = V(0.5, 0.1, -0.85); }
       if (armsUp) { oU = V(0.25, 0.28 * sg, 0.93); oF = V(0.15, 0.08 * sg, 1); }
-      if (tuck > 0.05 && right) { oU = V(0.15, -0.25, -0.95); oF = V(0.85, 0.35, 0.3); }
-      if (((S.qbCharge && isPasser) || pump) && right) { oU = V(-0.45, -0.65, 0.55); oF = V(-0.25, -0.05, 1); }
-      if (statue && right) { oU = V(-0.15, -0.35, 0.95); oF = V(-0.05, -0.1, 1); }   // statue of liberty: ball held high, cocked
+      if (tuck > 0.05 && bh) { oU = Vb(0.15, -0.25, -0.95); oF = Vb(0.85, 0.35, 0.3); }
+      if (((S.qbCharge && isPasser) || pump) && bh) { oU = Vb(-0.45, -0.65, 0.55); oF = Vb(-0.25, -0.05, 1); }
+      if (statue && bh) { oU = Vb(-0.15, -0.35, 0.95); oF = Vb(-0.05, -0.1, 1); }   // statue of liberty: ball held high, cocked
       if (p.pushT != null && S.t - p.pushT < 0.2 && !p.down) { const q = S.carrier; if (q) { const bl = this.toLocal(this.v(), q.x, q.y, 1.0, X), tgt = this.v(bl.x, bl.y + 0.1 * sg, bl.z), dd = this.v().subVectors(tgt, SH), Lr = (C.lU + C.lF) * 0.95; T = dd.length() > Lr ? dd.setLength(Lr).add(SH) : tgt; ikW = 1; } }   // tush push: both hands on the QB's back
-      if (S.pass && S.pass.thrower === p && S.t - S.pass.t0 < 0.3 && right) { oU = V(0.7, -0.25, 0.65); oF = V(0.95, 0.1, -0.2); }
+      if (S.pass && S.pass.thrower === p && S.t - S.pass.t0 < 0.3 && bh) { oU = Vb(0.7, -0.25, 0.65); oF = Vb(0.95, 0.1, -0.2); }
       if (beaten) { oU = V(0.55, 0.55 * sg, -0.35); oF = V(0.95, 0.15 * sg, -0.05); }   // beaten: reaching to grab the man going by
       if (missed) { oU = V(0.9, 0.35 * sg, -0.1); oF = V(1, 0.1 * sg, -0.2); }
       if (cel === 'heisman') { if (!right) { oU = V(0.95, 0.25, 0.08); oF = V(1, 0.12, 0.05); } else { oU = V(0.1, -0.2, -0.97); oF = V(0.85, 0.4, 0.3); } }

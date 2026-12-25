@@ -87,6 +87,7 @@ const PM = {
     w.african = U.clamp((si - 2.2) / 3, 0, 0.95); w.asian = si <= 2 && h(2) < 0.1 ? 0.75 : 0;
     for (const [k, i] of [['jaw', 3], ['long', 4], ['nose', 5], ['brow', 6]]) w[k] = -0.45 + h(i) * 1.35;
     for (const [k, i] of [['cheek', 7], ['eyeset', 8], ['lips', 9], ['headw', 10], ['chin2', 11]]) w[k] = -0.4 + h(i) * 1.3;   // v27: more face shapes
+    if (A.morph) for (const k in A.morph) if (k in w || (this.meta.morphs || []).includes(k)) w[k] = U.clamp(+A.morph[k] || 0, -0.6, 1.25);   // v43: the career player's sculpted face / build (customization screen)
     for (const k of ['lineman', 'power', 'lean']) w[k] = U.clamp(w[k], 0, 1.25);
     return w;
   },
@@ -415,7 +416,7 @@ float tatInk(vec3 q) {
       lift.add(m); m.bind(skel); parts[name] = m; return m;
     };
     const musAmt = U.clamp(0.6 + (w.power || 0) * 0.55 + (w.lean || 0) * 0.35 - (w.lineman || 0) * 0.3 + (p.isUser ? 0.15 : 0), 0.3, 1.4);
-    const skinM = this.mat('skin|' + A.skin + '|' + A.hairC + '|' + (A.beard || 0) + '|' + seed, () => this.musclize(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.56, sheen: 0.22, sheenRoughness: 0.5, sheenColor: this.col(A.skin).lerp(new THREE.Color('#ff7a5c'), 0.5) }), musAmt, A.tat ? [A.tat, A.tatSide || 1, A.tatSeed || 0] : null));
+    const skinM = this.mat('skin|' + A.skin + '|' + A.hairC + '|' + (A.beard || 0) + '|' + seed + (A.custom ? '|' + (A.tat || 0) + (A.tatSide || 1) + '|' + JSON.stringify(A.morph || 0) + '|' + (p.w || 0) : ''), () => this.musclize(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.56, sheen: 0.22, sheenRoughness: 0.5, sheenColor: this.col(A.skin).lerp(new THREE.Color('#ff7a5c'), 0.5) }), musAmt, A.tat ? [A.tat, A.tatSide || 1, A.tatSeed || 0] : null));
     add('body', skinM);
     add('eyes', this.mat('eyes', () => new THREE.MeshPhysicalMaterial({ map: this.eyeTex, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05 })));
     const jm = this.mat('jm|' + [uni.jersey, uni.num, uni.stripe, p.num, p.name || '', lvl].join('|'), () => this.clothify(new THREE.MeshPhysicalMaterial({ map: this.jerseyTex(uni, p.num, p.name, lvl), roughness: 0.7, sheen: 0.25, sheenRoughness: 0.55, sheenColor: this.col(uni.jersey).lerp(new THREE.Color('#ffffff'), 0.08), normalMap: this.knit(), normalScale: new THREE.Vector2(0.22, 0.22), side: THREE.DoubleSide })));
@@ -428,7 +429,7 @@ float tatInk(vec3 q) {
     if (A.sleeve) add('armsleeves', this.fabric('sleeve', A.sleeve === 1 ? '#141414' : A.sleeve === 2 ? '#f0f0f0' : uni.jersey));
     const uH = uni.numHelmet ? Object.assign({}, uni, { hnum: p.num }) : uni;
     add('helmet', this.helmetMat(uH, lvl));
-    const ms = this.MASK[role] != null ? this.MASK[role] : 1;
+    const ms = A.fm != null && this.parts['mask' + A.fm] ? A.fm : this.MASK[role] != null ? this.MASK[role] : 1;   // v43: a chosen facemask (customization) over the position default
     add('mask' + ms, this.plain('mask', uni.mask || '#a7adb3', 0.38, 0.2, { clearcoat: 0.45, clearcoatRoughness: 0.25 }));   // powder-coated steel
     add('chincup', this.plain('cup', '#f4f4f4', 0.3, 0));
     add('straps', this.plain('strap', '#e8e8e8', 0.6, 0));

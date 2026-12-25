@@ -32,7 +32,7 @@ const UI = {
       <p>PA announcer / referee mic (browser speech)</p><div class="row">${pb('announcer', true, 'On')}${pb('announcer', false, 'Off')}</div>
       <p>HUD</p><div class="row">${pb('hud', 'full', 'Full')}${pb('hud', 'minimal', 'Minimal')}</div>
       <p>Graphics quality${typeof P3D !== 'undefined' && P3D.supported() ? (P3D.soft ? ' · <span class="dim">software graphics detected (Auto uses 2D)</span>' : '') : ' · <span class="dim">3D needs WebGL (using 2D)</span>'}</p><div class="row">${pb('models', 'auto', 'Auto')}${pb('models', 'high', 'High')}${pb('models', 'balanced', 'Balanced')}${pb('models', 'performance', 'Low')}${pb('models', '2d', 'Classic 2D')}</div>
-      <p>Volume ${Math.round(AUDIO.vol * 100)}%${AUDIO.on ? '' : ' (muted — M)'}</p><div class="row"><button class="btn sm ghost" data-pref="vol:${Math.max(0, AUDIO.vol - 0.1).toFixed(2)}">−</button><button class="btn sm ghost" data-pref="vol:${Math.min(1, AUDIO.vol + 0.1).toFixed(2)}">+</button><button class="btn sm ghost" data-pref="mute:1">${AUDIO.on ? 'Mute' : 'Unmute'}</button></div>`;
+      ${AUDIO.settingsHTML()}`;
   },
   settingsModal() {
     const draw = () => {
@@ -48,7 +48,7 @@ const UI = {
       const a = e.target.closest('[data-acct]');
       if (a) { e.stopPropagation(); const m = document.getElementById('acctMsg'); a.disabled = true; try { await ACCOUNT.linkGoogle(); this.settingsModal(); UI.toast('Google linked to your account'); } catch (er) { a.disabled = false; if (m) { m.textContent = ACCOUNT.friendly(er); m.className = 'auth-msg err'; } } return; }
       const b = e.target.closest('[data-pref]'); if (!b) return; e.stopPropagation();
-      const [k, v] = b.dataset.pref.split(':'); if (k === 'vol') AUDIO.setVol(+v); else if (k === 'mute') AUDIO.toggle(); else PREFS.set(k, v === 'true' ? true : v === 'false' ? false : v);
+      const [k, v] = b.dataset.pref.split(':'); if (AUDIO.pref(k, v)) { } else PREFS.set(k, v === 'true' ? true : v === 'false' ? false : v);
       const y = document.getElementById('modal').querySelector('.mbox').scrollTop; this.settingsModal(); document.getElementById('modal').querySelector('.mbox').scrollTop = y;
     });
   },

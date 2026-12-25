@@ -179,9 +179,10 @@ const P3D = {
   // Rendered off-screen into a render target with the shared renderer (nothing is ever drawn on the page's 3D layer, so
   // a portrait can't leak outside its card), then cached as an image. spec: { ap, num, name, pos, hin, w, c1, c2, size }
   ports: new Map(), _pq: new Map(),
-  portraitKey(s) { return [s.ap >>> 0, s.num, s.c1, s.c2, s.pos, s.hin || 73, s.w || 210, s.full ? 'F' : ''].join('|'); },
+  portraitKey(s) { return [s.ap >>> 0, s.num, s.c1, s.c2, s.pos, s.hin || 73, s.w || 210, s.full ? 'F' : '', this.hq(s) ? 'H' : '', s.lefty ? 'L' : '', APPEAR.lookKey ? APPEAR.lookKey(s.ap) : ''].join('|'); },
+  hq(s) { return (s.size || 120) > 110; },   // v43: big pictures (profile, hub, decision scenes, customization) render at 2x
   portrait(s) {
-    if (!this.supported() || this.mode() === '2d' || PM.failed) return null;   // caller falls back to the SVG bust (2D mode / no WebGL, with the notice)
+    if (!this.supported() || PM.failed) return null;   // v43: portraits are 3D in every graphics mode (Classic 2D only changes the field); the SVG bust is the no-WebGL fallback
     const k = this.portraitKey(s), url = this.ports.get(k), sz = s.size || 120;
     if (url) return `<img class="p3d-port${s.full ? ' full' : ''}" style="width:${sz}px;height:${Math.round(sz * 1.2)}px" src="${url}" alt="">`;
     this._pq.set(k, s); this.pump();
@@ -201,15 +202,17 @@ const P3D = {
     go();
   },
   renderPortrait(s) {
-    const R = this.renderer(), W = 240, H = 288;
+    const R = this.renderer(), hq = this.hq(s), W = hq ? 480 : 240, H = hq ? 576 : 288;
+    this._psAll = this._psAll || {}; this._ps = this._psAll[W];
     if (!this._ps) {
       const scene = new THREE.Scene(), world = new THREE.Group(); world.matrixAutoUpdate = false; world.matrix.set(1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1); scene.add(world); scene.environment = this.env;
       scene.add(new THREE.HemisphereLight(0xdfeaff, 0x3e5a30, 0.5)); const key = new THREE.DirectionalLight(0xfff3e0, 1.9); key.position.set(30, 40, 25); scene.add(key); const rim = new THREE.DirectionalLight(0xbfd8ff, 0.9); rim.position.set(-20, 25, -30); scene.add(rim);
       const rt = new THREE.WebGLRenderTarget(W, H, { samples: R.capabilities.isWebGL2 ? 4 : 0 }); rt.texture.encoding = THREE.sRGBEncoding;
-      this._ps = { scene, world, rt, cam: new THREE.PerspectiveCamera(24, W / H, 0.1, 50), buf: new Uint8Array(W * H * 4), cv: document.createElement('canvas') }; this._ps.cv.width = W; this._ps.cv.height = H;
+      this._ps = this._psAll[W] = { scene, world, rt, cam: new THREE.PerspectiveCamera(24, W / H, 0.1, 50), buf: new Uint8Array(W * H * 4), cv: document.createElement('canvas') }; this._ps.cv.width = W; this._ps.cv.height = H;
+      if (hq) { const fill = new THREE.DirectionalLight(0xffe2b8, 0.55); fill.position.set(25, -30, 8); scene.add(fill); }   // warm bounce from below-front for the big renders
     }
     const P = this._ps, light = RN.isLight ? RN.isLight(s.c1 || '#333') : false;
-    const p = { team: 'O', slot: 'PORT', role: s.pos || 'WR', pos: s.pos, num: s.num, name: s.name, hin: s.hin || 73, w: s.w || 210, ap: s.ap >>> 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, face: [1, 0], anim: 0,
+    const p = { team: 'O', slot: 'PORT', role: s.pos || 'WR', pos: s.pos, num: s.num, name: s.name, hin: s.hin || 73, w: s.w || 210, ap: s.ap >>> 0, lefty: !!s.lefty, x: 0, y: 0, z: 0, vx: 0, vy: 0, face: [1, 0], anim: 0,
       uni: { jersey: s.c1 || '#3b4a6b', num: light ? '#111111' : (s.c2 && s.c2 !== s.c1 ? s.c2 : '#ffffff'), pants: s.c2 || '#dddddd', helmet: s.c1 || '#3b4a6b', stripe: s.c2 || '#ffffff', socks: s.c1 || '#3b4a6b' } };
     const S = { setup: { level: 'college' }, P: [p], t: 0, phase: 'post', kind: 'portrait', ball: { st: 'dead' }, engs: [], ev: { assists: [] } };
     const ch = this.build(p, S), rig = PM.instance(ch, 0); PM.setDetail(rig, true); P.world.add(rig.root);
@@ -226,6 +229,41 @@ const P3D = {
     for (let y = 0; y < H; y++) img.data.set(P.buf.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);   // GL rows are bottom-up
     g.putImageData(img, 0, 0); return P.cv.toDataURL('image/png');
   },
+  // ---------------- v43 live model (customization screen): one persistent rig, re-rendered on change / drag ----------------
+  // s: portrait spec + { yaw (rad), zoom 0 = full body .. 1 = head }. Draws into a 2D canvas, so nothing touches the page's 3D layer.
+  liveDraw(cv, s) {
+    if (!this.supported() || PM.failed || !PM.ready) return false;
+    const R = this.renderer(), W = cv.width, H = cv.height; let L = this._lv;
+    if (!L || L.W !== W || L.H !== H) {
+      this.liveRelease(); const scene = new THREE.Scene(), world = new THREE.Group(); world.matrixAutoUpdate = false; world.matrix.set(1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1); scene.add(world); scene.environment = this.env;
+      scene.add(new THREE.HemisphereLight(0xdfeaff, 0x2a2440, 0.55)); const key = new THREE.DirectionalLight(0xfff3e0, 2.0); key.position.set(30, 40, 25); scene.add(key);
+      const rim = new THREE.DirectionalLight(0xc9b8ff, 1.1); rim.position.set(-25, 20, -30); scene.add(rim); const fill = new THREE.DirectionalLight(0xffe2b8, 0.5); fill.position.set(25, -30, 8); scene.add(fill);
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.7, 48), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false })); disc.position.set(0, 0.002, 0); disc.rotation.x = -Math.PI / 2; scene.add(disc);
+      const rt = new THREE.WebGLRenderTarget(W, H, { samples: R.capabilities.isWebGL2 ? 4 : 0 }); rt.texture.encoding = THREE.sRGBEncoding;
+      L = this._lv = { W, H, scene, world, rt, cam: new THREE.PerspectiveCamera(26, W / H, 0.05, 60), buf: new Uint8Array(W * H * 4), img: null, key: '', rig: null };
+    }
+    const key = this.portraitKey(Object.assign({}, s, { size: 999 })) + '|' + APPEAR.ver + '|' + (s.away ? 'A' : '');
+    if (L.key !== key) {
+      if (L.rig) { L.world.remove(L.rig.root); PM.release(L.rig); L.rig = null; }
+      const light = RN.isLight ? RN.isLight(s.c1 || '#333') : false, c1 = s.away ? '#f4f4f4' : (s.c1 || '#3b4a6b'), c2 = s.c2 || '#ffffff', numC = s.away ? (s.c1 || '#222') : light ? '#111111' : (c2 !== c1 ? c2 : '#ffffff');
+      const p = { team: 'O', slot: 'PORT', role: s.pos || 'WR', pos: s.pos, num: s.num, name: s.name, hin: s.hin || 73, w: s.w || 210, ap: s.ap >>> 0, lefty: !!s.lefty, x: 0, y: 0, z: 0, vx: 0, vy: 0, face: [1, 0], anim: 0, isUser: true,
+        uni: { jersey: c1, num: numC, pants: s.away ? (s.c1 || '#ddd') : (c2 || '#dddddd'), helmet: s.c1 || '#3b4a6b', stripe: c2, socks: s.away ? '#f4f4f4' : c1 } };
+      const S = { setup: { level: 'college' }, P: [p], t: 0, phase: 'post', kind: 'portrait', ball: { st: 'dead' }, engs: [], ev: { assists: [] } };
+      const ch = this.build(p, S), rig = PM.instance(ch, 0); PM.setDetail(rig, true); L.world.add(rig.root);
+      const sc = (p.hin / 36) / PM.height(), X = { px: 0, py: 0, pz: 0, c: 1, s: 0, sc, sole: PM.meta.sole, yaw: 0, dt: 1 / 60 };
+      for (let i = 0; i < 4; i++) A3.pose(ch, rig, S, X);
+      L.rig = rig; L.sc = sc; L.top = p.hin / 36; L.key = key;
+    }
+    const yaw = (s.yaw || 0) - 0.32, z = U.clamp(s.zoom || 0, 0, 1), top = L.top;
+    L.rig.root.matrix.compose(new THREE.Vector3(0, 0, 0), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), yaw), new THREE.Vector3(L.sc, L.sc, L.sc)); L.rig.root.matrixWorldNeedsUpdate = true;
+    const ez = z * z * (3 - 2 * z), dist = U.lerp(top * 3.3, 1.75, ez), ly = U.lerp(top * 0.44, top * 0.885, ez), cy = U.lerp(top * 0.55, top * 0.9, ez);
+    L.cam.position.set(dist * 0.96, cy, dist * 0.28); L.cam.lookAt(0, ly, 0); L.cam.updateMatrixWorld();
+    const prevRT = R.getRenderTarget(); R.setRenderTarget(L.rt); R.setClearColor(0x000000, 0); R.clear(); R.render(L.scene, L.cam); R.readRenderTargetPixels(L.rt, 0, 0, W, H, L.buf); R.setRenderTarget(prevRT);
+    const g = cv.getContext('2d'); if (!L.img || L.img.width !== W) L.img = g.createImageData(W, H);
+    for (let y = 0; y < H; y++) L.img.data.set(L.buf.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);
+    g.putImageData(L.img, 0, 0); return true;
+  },
+  liveRelease() { const L = this._lv; if (!L) return; if (L.rig) { L.world.remove(L.rig.root); PM.release(L.rig); } if (L.rt) L.rt.dispose(); this._lv = null; },
   // ---------------- posing: js/anim3d.js (A3) builds the skeleton pose from the game state ----------------
   sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; },
   // ---------------- per-frame ----------------
@@ -350,7 +388,7 @@ const P3D = {
     ball.material = (S.setup && S.setup.level) === 'nfl' ? this._ballMats.nfl : this._ballMats.ncaa;   // never loses its material between scenes
     let pos = new THREE.Vector3(b.x, b.y, Math.max(0.1, b.z || 0.1)), q = new THREE.Quaternion();
     const H = b.holder && (b.st === 'held' || b.st === 'dead') ? h.chars.get(this.key(b.holder, S)) : null;
-    if (H && H.rig && H.rig.root.visible) { const hand = H.rig.bones.handR; hand.updateMatrixWorld(true); const v = new THREE.Vector3(0.03, 0, -0.06).applyMatrix4(hand.matrixWorld); pos = v.applyMatrix4(h.world.matrix.clone().invert()); q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.atan2(b.holder.face[1], b.holder.face[0])); }
+    if (H && H.rig && H.rig.root.visible) { const hand = H.rig.bones[H.p && H.p.lefty ? 'handL' : 'handR'] || H.rig.bones.handR; hand.updateMatrixWorld(true); const v = new THREE.Vector3(0.03, 0, -0.06).applyMatrix4(hand.matrixWorld); pos = v.applyMatrix4(h.world.matrix.clone().invert()); q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.atan2(b.holder.face[1], b.holder.face[0])); }
     else if (b.st === 'air' && (b.vx || b.vy)) { const v = new THREE.Vector3(b.vx || 0, b.vy || 0, b.vz || 0).normalize(); q.setFromUnitVectors(new THREE.Vector3(1, 0, 0), v); q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (S.t || 0) * 30)); }
     if (H && b.holder.bob != null) { const k = ((S.t || 0) - b.holder.bob) * 11; pos.z += 0.11 * Math.abs(Math.sin(k)); q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.sin(k) * 0.9)); }   // juggled
     else if ((b.st === 'lat' || b.st === 'loose') && (b.vx || b.vy || b.vz)) { const sp = Math.hypot(b.vx || 0, b.vy || 0, b.vz || 0); if (sp > 0.4) { q.setFromUnitVectors(new THREE.Vector3(1, 0, 0), new THREE.Vector3(b.vx || 0, b.vy || 0, b.vz || 0).normalize()); q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (S.t || 0) * (b.st === 'loose' ? 14 : 8))); } }

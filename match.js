@@ -254,7 +254,7 @@ const MATCH = {
   },
   endQuarter() {
     const M = this.M; M.q++;
-    if (M.q === 3) { M.clock = M.qlen; M.kickoffPending = true; M.kicking = M.openRecv; this.log('— HALFTIME —'); M.down = 1; M.stam = U.clamp(this.stam() + 0.3, 0, 1); M.to = { us: 3, them: 3 }; M.clockRunning = false; return; }
+    if (M.q === 3) { if (!M.simGame && typeof BOOTH !== 'undefined') { AUDIO.play({ t: 'whistle' }); BOOTH.endQuarter(2); } M.clock = M.qlen; M.kickoffPending = true; M.kicking = M.openRecv; this.log('— HALFTIME —'); M.down = 1; M.stam = U.clamp(this.stam() + 0.3, 0, 1); M.to = { us: 3, them: 3 }; M.clockRunning = false; return; }
     if (M.q === 5) {   // v34: end of regulation → final, or a real overtime played snap by snap (GAMEFLOW rules per level)
       GAMEFLOW.adopt(M, M.level);
       const plan = GAMEFLOW.endOfRegulation(M.flow, M.score, ['us', 'them'], U.chance(0.5) ? 'us' : 'them');
@@ -262,6 +262,7 @@ const MATCH = {
       this.otBegin(plan); return;
     }
     M.clock = M.qlen; M.stam = U.clamp(this.stam() + 0.05, 0, 1); this.log('— END OF ' + U.ord(M.q - 1).toUpperCase() + ' QUARTER —');
+    if (!M.simGame && typeof BOOTH !== 'undefined') { AUDIO.play({ t: 'whistle' }); AUDIO.react(0.3, 'home'); BOOTH.endQuarter(M.q - 1); }
   },
   gameGradeSoFar() { const g = this.M.grades; return g.length ? g.reduce((a, b) => a + b, 0) / g.length : 60; },
 
@@ -587,6 +588,12 @@ const MATCH = {
     this.drawIdle();
     const pv = this.pulse() / 100, vsUser = !M.home;
     AUDIO.pulseMix(pv, vsUser, false, 0);
+    if (!M.simGame && typeof BOOTH !== 'undefined') {   // v43: build-up before big snaps, quiet when the home offense needs to hear
+      if (BOOTH.M !== M) BOOTH.reset(M, this.C);
+      const homeD = M.home ? M.poss === 'them' : M.poss === 'us', big = M.down >= 3 || (M.q >= 4 && Math.abs(M.score.us - M.score.them) <= 8);
+      if (big) AUDIO.boost(homeD ? (M.down === 4 ? 0.32 : 0.18) : -0.08, 7);
+      setTimeout(() => BOOTH.presnap(), 700);
+    }
     this.stopJumble();
     if (pos === 'QB' && vsUser && pv > 0.4) this.startJumble(pv);
   },
@@ -673,7 +680,7 @@ const MATCH = {
     if (C.week && C.week.filmBoost) R.AWR = Math.min(99, (R.AWR || 60) + C.week.filmBoost);
     const st = this.M && this.M.stam != null ? this.M.stam : U.clamp((C.life.energy || 80) / 100, 0.55, 1);
     const hm = /(\d)'(\d+)/.exec(P.height || "6'0"), hin = hm ? +hm[1] * 12 + +hm[2] : 72;
-    return { pos: P.pos, R, abil: CAREER.abilFx(C), num: P.num, w: P.weight, stamina: st, hin, last: P.last, ap: P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)) };
+    return { pos: P.pos, R, abil: CAREER.abilFx(C), num: P.num, w: P.weight, stamina: st, hin, last: P.last, ap: P.ap != null ? P.ap : (P.ap = APPEAR.seedFor(P.first, P.last)), lefty: !!(P.look && P.look.hand === 'L') };   // v43: lefty is presentation only (3D arm poses)
   },
   fieldInfo() {
     const M = this.M, home = M.home;
@@ -906,23 +913,34 @@ const MATCH = {
   crowdReact(R) {
     const M = this.M, home = M.home ? 'us' : 'them', off = M.poss, def = this.other(M.poss), homeOff = off === home;
     const name = (t) => t === 'us' ? M.usMascot : M.oppMascot;
+    if (typeof BOOTH !== 'undefined' && BOOTH.M !== M) BOOTH.reset(M, this.C);
+    // v43: crowd size of the reaction scales with the moment; the away section answers its own team's big plays
+    const late = M.q >= 4 && Math.abs(M.score.us - M.score.them) <= 8, H = late ? 2 : 1, heat = (late ? 1.25 : 1) * (M.rival || M.po ? 1.1 : 1) * (M.gameday ? 1.08 : 1);
+    const cheer = (v) => homeOff ? AUDIO.react(v * heat, 'home') : AUDIO.react(v * heat, 'away');
+    const sorrow = (v) => homeOff ? AUDIO.react(v * heat, 'homeSad') : AUDIO.react(v * heat, 'awaySad');
     if (R.type === 'penalty') { const onHome = (R.penYds < 0) === homeOff; onHome ? AUDIO.boo() : AUDIO.pop(0.4); AUDIO.say(R.desc.replace(/🚩|·/g, ',').toLowerCase(), true); return; }
-    const S = this.S, who = S && S.carrier && S.carrier.name ? S.carrier.name : null, P = (a) => a[U.randi(0, a.length - 1)];
-    const late = M.q >= 4 && Math.abs(M.score.us - M.score.them) <= 8, H = late ? 2 : 1;
+    const S = this.S, u = S && S.user, isU = (p) => !!(p && u && p === u), who = S && S.carrier && S.carrier.name ? S.carrier.name : null;
+    const carrierIsUser = !!S && (isU(S.carrier) || isU(S.caught)), defP = S && (S.intBy || (S.ev && S.ev.tackler)), defIsUser = isU(defP);
+    const usOff = off === 'us', pts = R.td || R.defTD ? 6 : R.kind === 'fg' && R.good ? 3 : 0;
+    const offScoreAfter = M.score[off] + (R.td || (R.kind === 'fg' && R.good) ? pts : 0), defScoreAfter = M.score[def] + (R.defTD ? 6 : 0);
+    const goAhead = (R.td || (R.kind === 'fg' && R.good)) ? (M.score[off] <= M.score[def] && offScoreAfter > M.score[def]) : R.defTD ? (M.score[def] <= M.score[off] && defScoreAfter > M.score[off]) : false;
+    const facts = { R, off, def, offName: name(off), defName: name(def), whoName: BOOTH.nameOf(S && (S.caught || S.carrier), carrierIsUser) || who, defWho: BOOTH.nameOf(defP, defIsUser), isUser: carrierIsUser || defIsUser, homeOff, usOff, late: M.q >= 4 && M.clock < 300 || late, goAhead, down: M.down, toGo: M.toGo, wasFourth: M.down === 4 };
     if (R.conv) {   // v35: a try is called as a try, never as a touchdown
       const ev = SCOREEV.classify(R), good = ev === 'two_good', theirs = ev === 'def_two';
       (good ? homeOff : theirs ? !homeOff : !homeOff) ? AUDIO.pop(good || theirs ? 1 : 0.7) : AUDIO.groan();
-      AUDIO.say(P(SCOREEV.call(ev, who)), false, good && late ? 2 : 1); return;
+      const cl = SCOREEV.call(ev, who); BOOTH.say(cl[U.randi(0, cl.length - 1)], 3, good && late ? 2 : 1); return;
     }
-    if (R.td) { homeOff ? AUDIO.pop(1.25) : AUDIO.groan(); AUDIO.say(P([`TOUCHDOWN ${name(off).toUpperCase()}!`, `${who ? who + '! ' : ''}He's gone! Touchdown!`, `Into the end zone! ${who || name(off)} scores!`, `Six! ${who ? who + ' takes it to the house!' : 'What a drive!'}`]), false, 2); return; }
-    if (R.defTD) { homeOff ? AUDIO.groan() : AUDIO.pop(1.25); AUDIO.say(P([`Pick six! Touchdown ${name(def)}!`, `The defense scores! Unbelievable!`]), false, 2); return; }
-    if (R.turnover) { homeOff ? AUDIO.groan() : AUDIO.pop(1.1); AUDIO.say(/INTERCEPT|PICK/.test(R.desc) ? P(['Picked off!', 'Intercepted! What a play!', 'Oh, he threw it right to him!']) : P(['Fumble! Defense has it!', 'Ball is out! Recovered by the defense!']), false, H + 0); return; }
-    if (R.sack) { homeOff ? AUDIO.ooh(0.8) : AUDIO.pop(0.9); if (U.chance(0.6)) AUDIO.say(P(['Sacked!', 'Down goes the quarterback!', 'Got him!']), false, 1); return; }
-    if (R.safety) { homeOff ? AUDIO.groan() : AUDIO.pop(1); AUDIO.say('Safety! Two points!', false, 2); return; }
-    if (R.kind === 'fg' || R.kind === 'pat') { R.good ? AUDIO.pop(0.8) : AUDIO.groan(); if (R.kind === 'fg') AUDIO.say(R.good ? (late ? 'IT IS GOOD! Right down the middle!' : 'The kick is good!') : 'No good! Wide!', false, late ? 2 : 1); return; }
-    if (R.yards >= 15) { homeOff ? AUDIO.pop(0.75) : AUDIO.groan(); AUDIO.say(P([`${who ? who + ' ' : ''}breaks free!`, `Big gain! ${R.yards} yards!`, `Look at him go!`, `What a play${who ? ' by ' + who : ''}!`]), false, R.yards >= 30 ? 2 : H); return; }
-    if (R.type === 'inc' && M.down >= 3) { homeOff ? AUDIO.groan() : AUDIO.pop(0.6); return; }
-    if (R.yards > 0 && R.yards >= M.toGo && M.toGo > 0) { if (homeOff) AUDIO.pop(0.35); AUDIO.say('First down.', true); }
+    if (R.td) { homeOff ? cheer(goAhead ? 1.45 : 1.25) : (sorrow(1), cheer(goAhead ? 0.8 : 0.6)); if (goAhead) AUDIO.boost(0.35, 8); BOOTH.play(facts); return; }
+    if (R.defTD) { homeOff ? (sorrow(1.1), AUDIO.react(0.7, 'away')) : AUDIO.react(1.35 * heat, 'home'); BOOTH.play(facts); return; }
+    if (R.turnover) { homeOff ? (sorrow(0.9), AUDIO.react(0.5, 'away')) : AUDIO.react(1.1 * heat, 'home'); BOOTH.play(facts); return; }
+    if (R.sack) { homeOff ? AUDIO.ooh(0.8) : AUDIO.react(0.9 * heat, 'home'); BOOTH.play(facts); return; }
+    if (R.safety) { homeOff ? AUDIO.groan() : AUDIO.react(1 * heat, 'home'); BOOTH.play(facts); return; }
+    if (R.kind === 'fg' || R.kind === 'pat') { R.good ? (homeOff ? AUDIO.react((R.kind === 'fg' ? 0.8 : 0.5) * heat * (goAhead && late ? 1.4 : 1), 'home') : AUDIO.react(0.5, 'away')) : (homeOff ? AUDIO.groan() : AUDIO.react(0.8 * heat, 'home')); if (R.kind === 'fg') BOOTH.play(facts); return; }
+    if (M.down === 4 && !R.turnover && R.yards < M.toGo && R.type !== 'penalty' && !R.td) { homeOff ? AUDIO.groan() : AUDIO.react(1.05 * heat, 'home'); facts.R = Object.assign({}, R, { turnover: true, downs: true }); BOOTH.play(facts); return; }
+    if (R.yards >= 15) { homeOff ? cheer(R.yards >= 30 ? 0.95 : 0.75) : (AUDIO.groan(), cheer(0.4)); BOOTH.play(facts); return; }
+    if (R.type === 'inc' && M.down >= 3) { homeOff ? AUDIO.groan() : AUDIO.react(0.6, 'home'); BOOTH.play(facts); return; }
+    if (R.yards > 0 && R.yards >= M.toGo && M.toGo > 0) { if (homeOff) AUDIO.react(M.down === 4 ? 0.9 : 0.35, 'home'); AUDIO.say('First down.', true); BOOTH.play(facts); return; }
+    BOOTH.play(facts);
   },
   aiTimeout() {
     const M = this.M; M.to = M.to || { us: 3, them: 3 };

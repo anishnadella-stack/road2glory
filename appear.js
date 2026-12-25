@@ -21,13 +21,38 @@ const APPEAR = {
     seed = (seed >>> 0) || 1; const all = this.ovr();
     if (o) all[seed] = Object.assign({}, o, name ? { name } : {}); else delete all[seed];
     try { localStorage.setItem(this.OVR_KEY, JSON.stringify(all)); } catch (e) { }
+    this.bump();
+  },
+  // drop every cached look, portrait and on-field model so the next draw uses the new appearance
+  bump() {
     this.ver++; this.mcache.clear();
     if (typeof P3D !== 'undefined') { P3D.ports && P3D.ports.clear(); for (const h of (P3D.hosts || new Map()).values()) { for (const ch of h.chars.values()) P3D.drop(ch, h, true); h.chars.clear(); } }
   },
+  // ---- v43: the career player's own look lives in his save (C.player.look), so it follows the career to every device.
+  // It wins over the device override for that one seed. A preview look (customization screen) wins over both.
+  careerLook(seed) {
+    if (this._preview && this._preview.seed === seed) return this._preview.look;
+    const C = typeof CAREER !== 'undefined' ? CAREER.C : null, P = C && C.player;
+    return P && P.look && P.ap != null && (P.ap >>> 0) === seed ? P.look : null;
+  },
+  lookKey(seed) { seed = (seed >>> 0) || 1; const o = this.careerLook(seed) || this.look(seed); return o ? 'v' + this.ver : ''; },
+  // index fields are stored as indices; these map them to colours
+  VISORC: ['rgba(30,30,30,.75)', 'rgba(255,170,40,.55)', 'rgba(120,200,255,.5)', 'rgba(220,220,230,.35)'],
+  CLEATC: ['#111', '#f2f2f2', '#c9c9c9', 'team'],
+  merge(B, o) {
+    const m = Object.assign({}, B);
+    for (const k of ['hair', 'beard', 'eyeBlack', 'visor', 'sleeve', 'gloves', 'towel', 'band', 'socksHigh', 'mask', 'fm', 'tat', 'tatSide', 'tatSeed', 'hand']) if (o[k] != null) m[k] = o[k];
+    if (o.skinI != null) { m.skinI = o.skinI; m.skin = this.SKIN[o.skinI] || m.skin; }
+    if (o.hairC != null) m.hairC = this.HAIRC[o.hairC] || m.hairC;
+    if (o.visorC != null) m.visorC = this.VISORC[o.visorC] || m.visorC;
+    if (o.cleat != null) m.cleat = this.CLEATC[o.cleat] === 'team' ? m.cleat : (this.CLEATC[o.cleat] || m.cleat);
+    if (o.morph) m.morph = Object.assign({}, o.morph);
+    m.custom = true; return m;
+  },
   of(seed) {
     seed = (seed >>> 0) || 1;
-    const o = this._ovr === null ? this.look(seed) : this._ovr[seed];
-    if (o) { const k = seed + ':' + this.ver; let m = this.mcache.get(k); if (!m) { const B = this.base(seed); m = Object.assign({}, B); if (o.skinI != null) { m.skinI = o.skinI; m.skin = this.SKIN[o.skinI]; } if (o.hairC != null) m.hairC = this.HAIRC[o.hairC]; if (o.hair != null) m.hair = o.hair; if (o.beard != null) m.beard = o.beard; m.custom = true; this.mcache.set(k, m); } return m; }
+    const cl = this.careerLook(seed), o = cl || (this._ovr === null ? this.look(seed) : this._ovr[seed]);
+    if (o) { const k = seed + ':' + this.ver + (cl ? ':c' : ''); let m = this.mcache.get(k); if (!m) { m = this.merge(this.base(seed), o); this.mcache.set(k, m); } return m; }
     return this.base(seed);
   },
   base(seed) {
@@ -58,7 +83,7 @@ const APPEAR = {
   // executives and the explicit 2D mode. o: { c1, c2, num, w, size, hin, pos, name }
   hinOf(h) { const m = /(\d+)\s*'\s*(\d+)/.exec(String(h || '')); return m ? +m[1] * 12 + +m[2] : +h > 50 ? +h : 73; },
   player(seed, o = {}) {
-    const h = typeof P3D !== 'undefined' && P3D.portrait ? P3D.portrait({ ap: seed, num: o.num, name: o.name, pos: o.pos, hin: o.hin, w: o.w, c1: o.c1, c2: o.c2, size: o.size, full: o.full }) : null;
+    const L = this.careerLook(seed >>> 0), h = typeof P3D !== 'undefined' && P3D.portrait ? P3D.portrait({ ap: seed, num: o.num, name: o.name, pos: o.pos, hin: o.hin, w: o.w, c1: o.c1, c2: o.c2, size: o.size, full: o.full, lefty: o.lefty != null ? o.lefty : !!(L && L.hand === 'L') }) : null;
     return h || this.portrait(seed, o);
   },
   // ---------------- SVG portrait (bust) ----------------

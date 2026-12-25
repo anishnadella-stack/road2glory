@@ -33,6 +33,12 @@ Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → rec
 **v19:** real 3D players (procedural meshes, 20-bone rig, position physiques, faces, hair, full equipment; Settings → Player models), a League Statistics Center and live award races (NFL + college) built on one shared season database, and league-specific celebrations (the Heisman pose is college/HS only).
 Stage 2: college career — depth chart & coach trust, 12-game schedule, conference title game, 12-team CFP or bowls, AP poll, Heisman watch, awards, NIL, redshirt, transfer portal, and declaring for the NFL Draft (Stage 3 loads that save).
 
+## What's new in v43
+- Realistic 3D player renders everywhere (profile, hub, decision scenes), even in Classic 2D mode.
+- Full player customization (Profile → CUSTOMIZE PLAYER, or at creation): face sculpt and presets, skin tone, build, handedness, hair, facial hair, facemask, visor, sleeves, gloves, cleats, tattoos — on a live, rotatable 3D model. Saved in your career.
+- Event-driven crowd (home and away sections, build-up, swells), a commentary booth with captions, and an audio mixer in Settings (master, crowd, commentary, effects, PA).
+- Cinematic decision scenes.
+
 ## What's new in v18
 - Reliable celebrations: scorers get up according to how they fell (back, stomach, side, sit, knee) before celebrating. There is a real Heisman pose, and a team celebration with teammates gathering in ring slots.
 - Rule-book penalties: 41 fouls with NFL / NCAA / NFHS enforcement, realistic per-opportunity rates, and accept/decline decisions with a referee card.

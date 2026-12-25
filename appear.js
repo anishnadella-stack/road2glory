@@ -41,7 +41,7 @@ const APPEAR = {
   CLEATC: ['#111', '#f2f2f2', '#c9c9c9', 'team'],
   merge(B, o) {
     const m = Object.assign({}, B);
-    for (const k of ['hair', 'beard', 'eyeBlack', 'visor', 'sleeve', 'gloves', 'towel', 'band', 'socksHigh', 'mask', 'fm', 'tat', 'tatSide', 'tatSeed', 'hand']) if (o[k] != null) m[k] = o[k];
+    for (const k of ['hair', 'beard', 'eyeBlack', 'visor', 'sleeve', 'gloves', 'towel', 'band', 'socksHigh', 'mask', 'fm', 'maskC', 'strapC', 'tat', 'tatSide', 'tatSeed', 'hand']) if (o[k] != null) m[k] = o[k];
     if (o.skinI != null) { m.skinI = o.skinI; m.skin = this.SKIN[o.skinI] || m.skin; }
     if (o.hairC != null) m.hairC = this.HAIRC[o.hairC] || m.hairC;
     if (o.visorC != null) m.visorC = this.VISORC[o.visorC] || m.visorC;

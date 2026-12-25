@@ -39,5 +39,5 @@ T(!threw, 'crowd + booth handle every result type ' + (threw || ''));
 T(AUDIO.pref('amute', 'crowd') && AUDIO.mute.crowd === true && AUDIO.chan('crowd') === 0, 'muting a channel zeroes it');
 AUDIO.setMix('comm', 0.4); const st = JSON.parse(ctx.localStorage.getItem('rtg_audio')); T(st.mix.comm === 0.4 && st.mute.crowd === true && st.vol != null, 'mixer persists with the old keys');
 ctx.localStorage.setItem('rtg_audio', JSON.stringify({ on: true, vol: 0.5 })); AUDIO.load(); T(AUDIO.vol === 0.5 && AUDIO.on === true, 'old {on,vol} audio settings still load');
-T(/data-amix="master"/.test(AUDIO.settingsHTML()) && (AUDIO.settingsHTML().match(/data-amix=/g) || []).length === 5, 'settings section has master + 4 channels');
+T(/data-amix="master"/.test(AUDIO.settingsHTML()) && (AUDIO.settingsHTML().match(/data-amix=/g) || []).length === 6, 'settings section has master + 5 channels (v45: music)');
 console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

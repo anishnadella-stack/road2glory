@@ -73,6 +73,7 @@ TESTS = [
     ('audit',         'browser', 'browser/audit42.py', ['{port}', '--quick'], 'browser', 2400, [r'AUDIT42 PASS'], []),   # v42 mobile/desktop parity audit (full: run it without --quick)
     ('gfx',           'node',    'node/visual/gfx44.js', [], 'core', 120, [r' 0 failed'], []),   # v44 graphics & performance settings
     ('v43',           'node',    'node/ui/v43.js', [], 'core', 120, [r'0 failed'], []),   # v43 booth, crowd, career look, audio mixer
+    ('v45-browser',   'browser', 'browser/v45.py', ['{port}'], 'browser', 1800, [r'V45 PASS'], []),   # v45 helmet, strength facility + drills, settings section, crowd + music
     ('custom-browser','browser', 'browser/custom43.py', ['{port}'], 'browser', 1500, [r'CUSTOM43 PASS'], []),   # v43 customization screen + audio settings, desktop / tablet / phones
     ('week-browser',  'browser', 'browser/week41.py', ['{port}'], 'browser', 1500, [r'WEEK41 PASS'], []),   # v41 week flow on desktop / tablet / phones, reload persistence   # v40 stadium / field / lighting scenes
     ('identity',      'browser', 'browser/identity.py', [], 'browser', 600, [r'errors \[\]'], []),

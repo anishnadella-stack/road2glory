@@ -9,7 +9,7 @@ from playwright.async_api import async_playwright
 STUB = open(_os.path.join(LIB, 'fbstub.js')).read(); PORT = int(sys.argv[1])
 WHO = {'hs': 'Daylen Austin-Harvey', 'college': 'Arch Manning', 'nfl': 'Patrick Mahomes'}
 # every attribute the hub click handlers act on (career.js hubClick, college.js click, nfl.js click, LSTATS, TEAMSTATS, ROSTERS look editor)
-HANDLED = ['tab','act','wsel','wlock','wrecap','plan','up','upq','abil','abilq','lift','visit','commit','decommit','save','pref','set','nilacc','cbuy','cjob','buy','trade','mv','staffHire','staffFire','look','ls','m','k','lb','lv','race','cat','sort','view','f','fr','pick','stat']
+HANDLED = ['tab','act','gfx','scat','amix','wsel','wlock','wrecap','plan','up','upq','abil','abilq','lift','visit','commit','decommit','save','pref','set','nilacc','cbuy','cjob','buy','trade','mv','staffHire','staffFire','look','ls','m','k','lb','lv','race','cat','sort','view','f','fr','pick','stat']
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(); errs = []; dead = []; wide = []; fails = []; n = 0

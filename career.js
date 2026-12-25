@@ -483,17 +483,21 @@ const CAREER = {
     const C = this.C;
     const pb = (k, v, n) => `<button class="btn sm ${PREFS.d[k] === v ? '' : 'ghost'}" data-pref="${k}:${v}">${n}</button>`;
     const opt = (k, v, n) => `<button class="btn sm ${C.settings[k] === v ? '' : 'ghost'}" data-set="${k}:${v}">${n}</button>`;
-    return `<div class="grid2"><div class="card"><h4>SAVE GAME</h4><p class="dim">This career lives in <b>slot ${U.esc(C.slot)}</b> and autosaves only there — at most every 10 seconds, and right away when you leave. Account: <b>${U.esc((ACCOUNT.user && ACCOUNT.user.email) || '')}</b>.</p>
-      <p>Status: <b>${U.esc(SAVE.st ? ({ saving: 'Saving…', saved: 'Saved', local: 'Saved in this browser · cloud sync pending', failed: 'Last save failed', blocked: 'Saving blocked', idle: 'Saved' }[SAVE.st.state] || '') + (SAVE.st.msg ? ' — ' + SAVE.st.msg : '') : 'Not saved yet this session')}</b></p>
-      <div class="row"><button class="btn" data-act="savenow">Save now</button><button class="btn ghost" data-act="saves">Manage saves</button></div>
-      <div class="row"><button class="btn ghost" data-act="export">Export save file</button><button class="btn ghost" data-act="import">Import save file</button></div>
-      <div class="row"><button class="btn ghost" data-act="title">Save &amp; quit to title</button></div></div>
-      <div class="card"><h4>SETTINGS</h4><p>Difficulty</p><div class="row">${Object.keys(DIFFICULTY).map((d) => opt('difficulty', d, d)).join('')}</div>
-      <p>Game style</p><div class="row">${opt('style', 'moments', 'Key Moments')}${opt('style', 'full', 'Every Snap')}</div>
-      <div class="row"><button class="btn ghost" data-act="controls">Controls</button><button class="btn ghost" data-act="tutorial">Replay interactive tutorial</button></div></div>
-      <div class="card"><h4>GAMEPLAY PRESENTATION</h4>
-      ${UI.prefsHTML(pb)}</div>
-      <div class="card"><h4>TOUCH CONTROLS</h4>${TOUCH.settingsHTML(pb)}</div></div>`;
+    const P = UI.prefsParts(pb), cats = [['gameplay', 'Gameplay'], ['audio', 'Audio'], ['graphics', 'Graphics'], ['controls', 'Controls'], ['career', 'Career'], ['data', 'Data & saves']];
+    // v45: Settings is its own section — every control that used to sit under Career, grouped by category
+    return `<div class="set-page"><nav class="set-cats">${cats.map(([k, n]) => `<a href="#set-${k}" data-scat="${k}">${n}</a>`).join('')}</nav>
+      <section class="card" id="set-gameplay"><h4>GAMEPLAY</h4>${P.game}</section>
+      <section class="card" id="set-audio"><h4>AUDIO</h4>${P.audio}</section>
+      <section class="card" id="set-graphics"><h4>GRAPHICS</h4>${P.gfx}</section>
+      <section class="card" id="set-controls"><h4>CONTROLS</h4><div class="row"><button class="btn ghost" data-act="controls">Keyboard &amp; controller controls</button><button class="btn ghost" data-act="tutorial">Replay interactive tutorial</button></div><h4 class="sub">TOUCH CONTROLS</h4>${TOUCH.settingsHTML(pb)}</section>
+      <section class="card" id="set-career"><h4>CAREER</h4><p>Difficulty</p><div class="row">${Object.keys(DIFFICULTY).map((d) => opt('difficulty', d, d)).join('')}</div>
+        <p>Game style</p><div class="row">${opt('style', 'moments', 'Key Moments')}${opt('style', 'full', 'Every Snap')}</div>
+        <div class="row"><button class="btn ghost" data-act="custom">Customize player</button></div></section>
+      <section class="card" id="set-data"><h4>DATA &amp; SAVES</h4><p class="dim">This career lives in <b>slot ${U.esc(C.slot)}</b> and autosaves only there — at most every 10 seconds, and right away when you leave. Account: <b>${U.esc((ACCOUNT.user && ACCOUNT.user.email) || 'signed in')}</b>.</p>
+        <p>Status: <b>${U.esc(SAVE.st ? ({ saving: 'Saving…', saved: 'Saved', local: 'Saved in this browser · cloud sync pending', failed: 'Last save failed', blocked: 'Saving blocked', idle: 'Saved' }[SAVE.st.state] || '') + (SAVE.st.msg ? ' — ' + SAVE.st.msg : '') : 'Saved')}</b></p>
+        <div class="row"><button class="btn" data-act="savenow">Save now</button><button class="btn ghost" data-act="saves">Manage saves</button></div>
+        <div class="row"><button class="btn ghost" data-act="export">Export save file</button><button class="btn ghost" data-act="import">Import save file</button></div>
+        <div class="row"><button class="btn ghost" data-act="title">Save &amp; quit to title</button></div></section></div>`;
   },
   statLine(pos, s) {
     if (!s) return '';

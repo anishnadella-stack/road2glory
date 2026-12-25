@@ -9,7 +9,8 @@
 const BOOTH = {
   recent: [], cool: {}, busyUntil: 0, curPri: 0, lastTalk: 0, M: null, C: null, _cap: null, _capT: 0,
   now() { return performance.now() / 1000; },
-  reset(M, C) { this.M = M; this.C = C || null; this.recent = []; this.cool = {}; this.busyUntil = 0; this.curPri = 0; this.lastTalk = this.now(); this.seen = {}; },
+  reset(M, C) { if (typeof CROWD !== 'undefined' && M) CROWD.venue(M.level, M.rival || M.po);   // v45: crowd size / reverb per venue
+    this.M = M; this.C = C || null; this.recent = []; this.cool = {}; this.busyUntil = 0; this.curPri = 0; this.lastTalk = this.now(); this.seen = {}; },
   // ---------- names ----------
   POSN: { QB: 'quarterback', HB: 'running back', RB: 'running back', WR: 'receiver', TE: 'tight end', LB: 'linebacker', MLB: 'linebacker', OLB: 'linebacker', CB: 'corner', S: 'safety', FS: 'safety', SS: 'safety', DL: 'defensive lineman', DE: 'edge rusher', DT: 'tackle', K: 'kicker', P: 'punter', OL: 'lineman' },
   cls(C) {

@@ -136,11 +136,11 @@ const RTGUI = {
   objFmt(o, v) { if (o.kind === 'flag') return v >= 1 ? '✓' : '—'; if (o.kind === '%') return Math.round(v) + '%'; return Math.round(v) + '/' + o.n; },
 
   // ---------------------------------------------------------------- navigation: grouped sections, sub-tabs inside each
-  GROUPS: [['home', 'Home', ['home']], ['me', 'My Player', ['player', 'stats']], ['team', 'Team', ['depth', 'team', 'mates', 'staff']], ['week', 'This Week', ['plan', 'nil', 'money', 'shop']], ['season', 'Season', ['season', 'sched', 'league', 'races']], ['career', 'Career', ['career', 'recruit', 'awards', 'legacy', 'save']]],
+  GROUPS: [['home', 'Home', ['home']], ['me', 'My Player', ['player', 'stats']], ['team', 'Team', ['depth', 'team', 'mates', 'staff']], ['week', 'This Week', ['plan', 'nil', 'money', 'shop']], ['season', 'Season', ['season', 'sched', 'league', 'races']], ['career', 'Career', ['career', 'recruit', 'awards', 'legacy']], ['settings', 'Settings', ['save']]],   // v45: Settings is its own section
   nav(tabs, cur) {
     const have = new Map(tabs.map(([k, n]) => [k, n])), grp = this.GROUPS.map(([g, n, ks]) => [g, n, ks.filter((k) => have.has(k))]).filter((x) => x[2].length);
     const mine = grp.find((x) => x[2].includes(cur)) || grp[0];
-    const IC = { home: '⌂', me: '◉', team: '◆', week: '▤', season: '▦', career: '★' };   // v38: icons for the phone's bottom bar
+    const IC = { home: '⌂', me: '◉', team: '◆', week: '▤', season: '▦', career: '★', settings: '⚙' };   // v38: icons for the phone's bottom bar
     const top = grp.map(([g, n, ks]) => `<button class="${g === mine[0] ? 'on' : ''}" data-tab="${ks[0]}"><i class="rn-i">${IC[g] || '•'}</i>${n}</button>`).join('');
     const sub = mine[2].length > 1 ? `<nav class="rsub">${mine[2].map((k) => `<button class="${k === cur ? 'on' : ''}" data-tab="${k}">${this.esc(have.get(k))}</button>`).join('')}</nav>` : '';
     return `<nav class="rnav">${top}</nav>${sub}`;
@@ -572,3 +572,5 @@ const RTGUI = {
     document.addEventListener('keydown', key); this._postKey = key;
   },
 };
+// v45: settings category chips scroll to their section (no hash navigation)
+if (typeof document !== 'undefined') document.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('[data-scat]'); if (!a) return; e.preventDefault(); e.stopPropagation(); const s = document.getElementById('set-' + a.dataset.scat); if (s) s.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, true);

@@ -9,13 +9,13 @@ const ARCADE = {
   KEYNAME: { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', KeyQ: 'Q', KeyE: 'E', KeyR: 'R', KeyF: 'F', KeyJ: 'J', KeyK: 'K', KeyL: 'L', KeyA: 'A', KeyD: 'D', Space: 'SPACE', KeyT: 'T' },
   // position drills for extra reps
   REPS: {
-    QB: { title: 'ACCURACY TARGETS', sub: 'Stop the needle in the target window. The window shrinks every throw.', type: 'timing', rounds: 7, label: 'THROW' },
+    QB: { title: 'ACCURACY TARGETS', sub: 'Stop the needle in the target window. The window shrinks every throw.', type: 'timing', anim: 'throw', rounds: 7, label: 'THROW' },
     HB: { title: 'CONE & MOVES DRILL', sub: 'Hit the move the coach calls: ← → juke, ↑ truck, R spin, F stiff arm.', type: 'sequence', anim: 'cone', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'KeyR', 'KeyF'], n: 14, win: 1.0 },
-    WR: { title: 'THE GAUNTLET', sub: 'Balls come from both sides. Press the catch button shown (J/K/L) as each ball hits the circle.', type: 'catch', n: 12, keys: ['KeyJ', 'KeyK', 'KeyL'] },
-    DE: { title: 'BAG DRILL', sub: 'Get off the ball and work your hands: Q finesse, E power, arrows to shed.', type: 'sequence', keys: ['KeyQ', 'KeyE', 'ArrowLeft', 'ArrowRight'], n: 16, win: 0.85 },
-    LB: { title: 'READ & REACT', sub: 'Key the guard and fill the gap the coach points to (arrows).', type: 'sequence', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'], n: 16, win: 0.9 },
-    CB: { title: 'MIRROR DRILL', sub: 'Mirror the receiver\'s break (arrows) as fast as you can.', type: 'sequence', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'], n: 18, win: 0.8 },
-    K: { title: 'FIELD GOAL LADDER', sub: 'Stop the needle in the window. Every make moves you back 5 yards.', type: 'timing', rounds: 7, label: 'KICK' },
+    WR: { title: 'THE GAUNTLET', sub: 'Balls come from both sides. Press the catch button shown (J/K/L) as each ball hits the circle.', type: 'catch', anim: 'catch', n: 12, keys: ['KeyJ', 'KeyK', 'KeyL'] },
+    DE: { title: 'BAG DRILL', sub: 'Get off the ball and work your hands: Q finesse, E power, arrows to shed.', type: 'sequence', anim: 'bag', keys: ['KeyQ', 'KeyE', 'ArrowLeft', 'ArrowRight'], n: 16, win: 0.85 },
+    LB: { title: 'READ & REACT', sub: 'Key the guard and fill the gap the coach points to (arrows).', type: 'sequence', anim: 'react', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'], n: 16, win: 0.9 },
+    CB: { title: 'MIRROR DRILL', sub: 'Mirror the receiver\'s break (arrows) as fast as you can.', type: 'sequence', anim: 'mirror', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'], n: 18, win: 0.8 },
+    K: { title: 'FIELD GOAL LADDER', sub: 'Stop the needle in the window. Every make moves you back 5 yards.', type: 'timing', anim: 'kick', rounds: 7, label: 'KICK' },
   },
   // ---------------- runner ----------------
   run(def, color, done) {
@@ -301,7 +301,7 @@ const ARCADE = {
   },
   // balls fly in; press the shown catch key as each reaches the circle
   t_catch(def, st) {
-    const n = def.n || 10, balls = []; let spawned = 0, nextT = 0.3, done = 0, hits = 0, perfect = 0;
+    const n = def.n || 10, balls = []; st.balls = balls; let spawned = 0, nextT = 0.3, done = 0, hits = 0, perfect = 0;
     return {
       hud: () => `${Math.min(done + 1, n)}/${n}`,
       step(dt, g, foot) {

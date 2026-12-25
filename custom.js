@@ -106,6 +106,8 @@ const CUSTOM = {
     }
     if (st.tab === 'gear') return `<h3>EQUIPMENT</h3>
       ${this.row('Facemask', this.chips('fm', L.fm == null ? -1 : L.fm, ['Open (skill)', 'Hybrid', 'Cage (lineman)'], 'sm'), L.fm == null ? 'Using your position\u2019s default.' : '')}
+      ${this.row('Facemask colour', this.chips('maskC', L.maskC || 0, ['Team default', 'White', 'Black', 'Team accent', 'Shell colour'], 'sm'))}
+      ${this.row('Chin strap', this.chips('strapC', L.strapC || 0, ['White', 'Black', 'Team accent'], 'sm'))}
       ${this.row('Visor', this.tog('visor', L.visor, L.visor ? 'On' : 'Off') + (L.visor ? this.chips('visorC', L.visorC, ['Smoke', 'Gold iridium', 'Blue iridium', 'Clear'], 'sm') : ''))}
       ${this.row('Arm sleeves', this.chips('sleeve', L.sleeve, ['None', 'Black', 'White', 'Team'], 'sm'))}
       ${this.row('Gloves', this.chips('gloves', L.gloves, ['White', 'Black', 'Team'], 'sm'))}

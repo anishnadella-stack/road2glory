@@ -26,14 +26,18 @@ const UI = {
     </div>`;
   },
   // v38: presentation settings shared by the career Settings tab and the title-screen Settings (works with no career loaded)
-  prefsHTML(pb) {
-    return `      ${CAMUI.panel()}
+  // v45: the same controls in named parts, so the career Settings section can lay them out by category
+  prefsParts(pb) {
+    return {
+      game: `${CAMUI.panel()}
       <p>Instant replays after big plays</p><div class="row">${pb('autoReplay', true, 'On')}${pb('autoReplay', false, 'Off')}</div>
       <p>PA announcer / referee mic (browser speech)</p><div class="row">${pb('announcer', true, 'On')}${pb('announcer', false, 'Off')}</div>
-      <p>HUD</p><div class="row">${pb('hud', 'full', 'Full')}${pb('hud', 'minimal', 'Minimal')}</div>
-      <div class="gfx-host">${typeof GFX !== 'undefined' ? GFX.settingsHTML() : ''}</div>
-      ${AUDIO.settingsHTML()}`;
+      <p>HUD</p><div class="row">${pb('hud', 'full', 'Full')}${pb('hud', 'minimal', 'Minimal')}</div>`,
+      gfx: `<div class="gfx-host">${typeof GFX !== 'undefined' ? GFX.settingsHTML() : ''}</div>`,
+      audio: AUDIO.settingsHTML(),
+    };
   },
+  prefsHTML(pb) { const p = this.prefsParts(pb); return p.game + p.gfx + p.audio; },
   settingsModal() {
     const draw = () => {
       const pb = (k, v, n) => `<button class="btn sm ${PREFS.d[k] === v ? '' : 'ghost'}" data-pref="${k}:${v}">${n}</button>`;

@@ -3,7 +3,7 @@
 // Code, pages and styles are network-first (a new version shows up on the next launch, never a stale build); the big
 // player-model files are cache-first per version. Only this site's own files are cached: accounts, saves and 1v1 traffic
 // (Firebase, Google) always go straight to the network and are never stored here.
-const V = 'rtg-v44', MODEL = /\.(glb|gz)(\.\d+)?$|player\.json$/;
+const V = 'rtg-v45', MODEL = /\.(glb|gz)(\.\d+)?$|player\.json$/;
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== V) await caches.delete(k);

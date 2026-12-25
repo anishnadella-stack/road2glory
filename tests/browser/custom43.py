@@ -75,7 +75,7 @@ async def run(b, vw, vh, tag, mob, fails):
     ok(P['r'] == base['r'] and P['h'] == base['h'] and P['w'] == base['w'], 'ratings, height and weight unchanged by customization')
     # audio settings
     await pg.evaluate("()=>UI.settingsModal()"); await pg.wait_for_timeout(300)
-    ok(await pg.locator('#modal [data-amix]').count() == 5, 'settings: master + 4 audio channels')
+    ok(await pg.locator('#modal [data-amix]').count() == 6, 'settings: master + 5 audio channels')
     await pg.evaluate("()=>{ const r=document.querySelector('#modal [data-amix=crowd]'); r.value=35; r.dispatchEvent(new Event('input',{bubbles:true})); }")
     await pg.evaluate("()=>document.querySelector('#modal [data-pref=\"amute:comm\"]').click()"); await pg.wait_for_timeout(200)
     await pg.screenshot(path=f'{OUT}/cu43_audio_{tag}.png')

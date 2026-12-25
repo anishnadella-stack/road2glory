@@ -143,7 +143,7 @@ html.touchui #presnap:not(.hidden)~#objHud,html.touchui #pause:not(.hidden)~#obj
   .fe-card{min-height:0!important;padding:16px}
 }
 @media (max-height:500px) and (orientation:landscape){
-  .rnav{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .rnav{grid-template-columns:repeat(7,minmax(0,1fr))}
   .rnav button{min-height:40px;flex-direction:row;justify-content:center;gap:5px;font-size:10px}
   .rbody{padding-bottom:calc(56px + var(--sab))!important}
 }
@@ -338,3 +338,6 @@ html.touchui .chal button,html.touchui .chal .btn{min-height:36px}
 @media (max-height:500px) and (orientation:landscape){.title-screen .t-btn span{min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.15}.title-screen .t-btn{letter-spacing:.04em}}
 /* v42: the HUD column never shows through the play-call panel or the pause menu */
 #presnap:not(.hidden)~#hudL,#pause:not(.hidden)~#hudL{display:none!important}
+/* v45: mixer sliders and preview buttons meet the touch-target minimum */
+html.touchui .amix input[type=range]{height:36px}
+html.touchui .amix .btn.xs{min-width:36px;min-height:36px}

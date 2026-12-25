@@ -236,6 +236,11 @@ const A3 = {
         let hip = downB.lie === 'kneel' ? (s === 'L' ? 1.3 : 0.2) : downB.lie === 'sit' ? 1.45 : downB.knee * 0.8, kn = downB.lie === 'kneel' ? (s === 'L' ? 1.4 : 1.9) : downB.knee * 1.6;
         th.set(Math.sin(hip), 0.04 * sg, -Math.cos(hip)).normalize(); sh.set(Math.sin(hip - kn), 0.02 * sg, -Math.cos(hip - kn)).normalize();
       }
+      if (p.kickT != null && S.t - p.kickT >= 0 && S.t - p.kickT < 0.75 && !downB) {   // v45 place kick (training drill): plant left, the right leg swings through the ball
+        const e = this.ease((S.t - p.kickT) / 0.42), back = S.t - p.kickT < 0.12;
+        const hip = s === 'R' ? (back ? -0.75 : U.lerp(-0.75, 1.45, e)) : 0.12, kn = s === 'R' ? (back ? 1.55 : U.lerp(1.5, 0.05, Math.min(1, e * 1.4))) : 0.25;
+        th.set(Math.sin(hip), 0.06 * sg, -Math.cos(hip)).normalize(); sh.set(Math.sin(hip - kn), 0.03 * sg, -Math.cos(hip - kn)).normalize();
+      }
       if (cel === 'heisman' && !downB) { const hip = s === 'R' ? 1.35 : -0.12, kn = s === 'R' ? 1.65 : 0.1; th.lerp(this.v(Math.sin(hip), 0.04 * sg, -Math.cos(hip)), ck).normalize(); sh.lerp(this.v(Math.sin(hip - kn), 0.02 * sg, -Math.cos(hip - kn)), ck).normalize(); }
       if (p.z > 0.1 && !p.down) { th.set(Math.sin(0.7), 0.05 * sg, -Math.cos(0.7)); sh.set(Math.sin(-0.5), 0.03 * sg, -Math.cos(-0.5)); }
       th.applyQuaternion(lieQ); sh.applyQuaternion(lieQ);

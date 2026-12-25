@@ -33,6 +33,12 @@ Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → rec
 **v19:** real 3D players (procedural meshes, 20-bone rig, position physiques, faces, hair, full equipment; Settings → Player models), a League Statistics Center and live award races (NFL + college) built on one shared season database, and league-specific celebrations (the Heisman pose is college/HS only).
 Stage 2: college career — depth chart & coach trust, 12-game schedule, conference title game, 12-team CFP or bowls, AP poll, Heisman watch, awards, NIL, redshirt, transfer portal, and declaring for the NFL Draft (Stage 3 loads that save).
 
+## What's new in v45
+- A real-proportioned football helmet (shell, jaw flaps, padding, wrap-around facemask, chin strap) everywhere the player appears; facemask and chin-strap colours in customization.
+- Weight-room lifts happen in a strength facility styled for your level (high school, college, NFL) in gym apparel, with real lift animations and moving equipment; position drills stay on the practice field with throws, catches, kicks and footwork.
+- Settings is its own section in Career Mode.
+- The stadium crowd is now thousands of voices and claps instead of noise, and the menus have their own original soundtrack (Music volume in Settings).
+
 ## What's new in v44
 - Settings → Graphics & performance: Ultra / High / Medium / Low / Classic 2D / Auto presets with a recommended pick for your device, plus advanced options (shadows, detailed players, stadium detail, crowd animation, effects, anti-aliasing, resolution, frame-rate cap, FPS counter). Saved separately for computers and phones.
 - Franchise and league simulation about 30% faster with identical results.

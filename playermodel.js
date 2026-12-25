@@ -66,6 +66,7 @@ const PM = {
       const bg = this.parts.body.geo; this.masks = bg.attributes.color ? bg.attributes.color : null; if (this.masks) bg.deleteAttribute('color');
       const bad = this.validate(meta); if (bad.length) throw new Error('player model failed validation: ' + bad.slice(0, 3).join('; '));
       for (const P of [this.parts.helmet, this.parts1.helmet]) if (P) this.shapeHelmet(P.geo);
+      if (typeof HELMET !== 'undefined') { try { HELMET.install(this, meta); } catch (e) { console.warn('v45 helmet build failed, keeping the template helmet', e); } }   // v45: the procedural helmet replaces the template's
       this.meta = meta; this.ready = true; if (typeof P3D !== 'undefined') P3D.notice(null);
     })().catch((e) => { console.error('player model unavailable', e); this.failed = true; this.failReason = String(e && e.message || e); this.loading = null; if (typeof P3D !== 'undefined') P3D.notice('The 3D player models could not be loaded (' + this.failReason + ').'); });
     return this.loading;
@@ -192,8 +193,8 @@ const PM = {
       };
       void mark;   // side marks are projected onto the shell by helmetMat (UV-independent, sits over the ear like the real thing)
       g.fillStyle = '#1b1b1d'; const rr = (x, y, w, h) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, h / 2); else g.rect(x, y, w, h); g.fill(); };
-      rr(W * 0.44, H * 0.205, W * 0.12, H * 0.022);   // front bumper (above the mask)
-      rr(W * 0.43, H * 0.885, W * 0.14, H * 0.03);    // rear bumper
+      rr(W * 0.47, H * 0.205, W * 0.06, H * 0.018);   // front bumper (above the mask)
+      rr(W * 0.475, H * 0.9, W * 0.05, H * 0.02);     // rear bumper
     }));
   },
   // modern speed-shell silhouette sculpted from the template shell (bind pose: +x front, z up): a longer oval,
@@ -239,6 +240,8 @@ const PM = {
       g.lineWidth = 12; g.strokeStyle = fill; g.strokeText(txt, X, Y); g.fillStyle = fill; g.fillText(txt, X, Y);   // fat letter
     }));
   },
+  maskCol(A, uni) { return A.maskC === 1 ? '#f2f2f2' : A.maskC === 2 ? '#151515' : A.maskC === 3 ? (uni.stripe || uni.num || '#d9b54a') : A.maskC === 4 ? (uni.helmet || '#888') : (uni.mask || '#a7adb3'); },   // v45: facemask colour (customization)
+  helmetPad() { return this.mat('hpad45', () => new THREE.MeshPhysicalMaterial({ color: this.col('#17181b'), roughness: 0.85, metalness: 0, side: THREE.DoubleSide })); },
   helmetMat(uH, lvl) {
     return this.mat('helm|' + this.helmetKey(uH) + '|' + lvl, () => {
       const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: this.helmetTex(uH), roughness: uH.metal ? 0.22 : lvl === 'nfl' ? 0.2 : 0.3, metalness: uH.metal ? 0.6 : 0.05, clearcoat: 1, clearcoatRoughness: lvl === 'nfl' ? 0.03 : 0.08, sheen: 0.15, sheenColor: new THREE.Color('#ffffff') });
@@ -391,6 +394,38 @@ float tatInk(vec3 q) {
     }
     return new THREE.BufferAttribute(out, 3);
   },
+  // the lower half of the training tee: the body mesh stops under the jersey line, so a fitted shell closes the
+  // abdomen down over the shorts' waistband (skinned pelvis -> spine -> chest, built once)
+  teeHem() {
+    const ord = this.order, iP = ord.indexOf('pelvis'), iS = ord.indexOf('spine'), iC = ord.indexOf('chest');
+    const prof = [[1.04, -0.108, 0.152, 0.186], [1.10, -0.106, 0.156, 0.185], [1.16, -0.1, 0.16, 0.184], [1.22, -0.08, 0.15, 0.172], [1.28, -0.084, 0.146, 0.172], [1.33, -0.09, 0.146, 0.2]];
+    const NA = 40, pos = [], si = [], sw = [], idx = [], ss = (e0, e1, v) => { const t = U.clamp((v - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+    for (let j = 0; j < prof.length; j++) { const [z, x0, x1, ym] = prof[j], cx = (x0 + x1) / 2, rx = (x1 - x0) / 2 + 0.016, ry = ym + 0.012;
+      for (let i = 0; i < NA; i++) { const a = (i / NA) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), k = 2 / 2.6, px = Math.sign(c) * Math.pow(Math.abs(c), k), py = Math.sign(s) * Math.pow(Math.abs(s), k);
+        pos.push(cx + rx * px, ry * py, z); const wS = ss(1.07, 1.19, z), wC = ss(1.24, 1.33, z); si.push(iP, iS, iC, 0); sw.push((1 - wS), wS * (1 - wC), wS * wC, 0); } }
+    for (let j = 0; j < prof.length - 1; j++) for (let i = 0; i < NA; i++) { const a = j * NA + i, b = j * NA + (i + 1) % NA, c = a + NA, d = b + NA; idx.push(a, b, c, b, d, c); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Array(pos.length / 3 * 2).fill(0.5), 2));
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4)); g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
+    return { geo: g, dict: {} };
+  },
+  // gym apparel painted onto the body: a fitted short-sleeve training tee, shorts above the knee, ankle socks
+  gymColors(A, K) {
+    const base = this.bodyColors(A), pos = this.parts.body.geo.attributes.position, n = pos.count, out = base.array;
+    const tee = this.col(K.tee || '#3a3f4a'), sh = this.col(K.shorts || '#1b1d22'), sock = this.col('#f2f2f2'), trim = this.col(K.trim || '#d9b54a');
+    const ss = (e0, e1, v) => { const t = U.clamp((v - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+    for (let i = 0; i < n; i++) {
+      const x = pos.getX(i), y = Math.abs(pos.getY(i)), z = pos.getZ(i);
+      // tee: torso + sleeves to mid upper arm, crew neckline
+      const torso = ss(0.96, 0.99, z) * (1 - ss(1.585, 1.6, z)) * (1 - ss(0.3, 0.315, y));
+      const sleeve = ss(1.36, 1.39, z) * ss(0.19, 0.2, y) * (1 - ss(0.31, 0.325, y));
+      const neck = ss(1.535, 1.55, z) * ss(0.0, 0.03, x) * (1 - ss(0.06, 0.075, y));
+      let wTee = Math.max(torso * (1 - neck), sleeve), wSh = 0, wSo = 1 - ss(0.17, 0.19, z);   // the shorts are the pants mesh; the body only has the torso, arms, head and feet
+      const band = Math.max(sleeve * (ss(0.3, 0.305, y) - ss(0.31, 0.315, y)), wSh * (1 - ss(0.6, 0.625, z)));   // sleeve hem / shorts hem accent
+      const mix = (c, w) => { out[i * 3] += (c.r - out[i * 3]) * w; out[i * 3 + 1] += (c.g - out[i * 3 + 1]) * w; out[i * 3 + 2] += (c.b - out[i * 3 + 2]) * w; };
+      mix(tee, wTee); mix(sh, wSh); mix(sock, wSo); if (band > 0.05) mix(trim, band * 0.9);
+    }
+    return base;
+  },
   // ---------------- instance ----------------
   MASK: { QB: 0, WR: 0, CB: 0, S: 0, DB: 0, K: 0, P: 0, RB: 1, FB: 1, TE: 1, LB: 1, DE: 1, OL: 2, OT: 2, OG: 2, C: 2, DL: 2, DT: 2 },
   instance(ch, lod) {
@@ -407,10 +442,17 @@ float tatInk(vec3 q) {
     root.updateMatrixWorld(true);
     const skel = new THREE.Skeleton(this.order.map((n) => bones[n]));
     const role = this.role(p), lvl = ch.lvl || 'college', parts = {};
+    const gymKit = p.kit === 'gym', GYMP = { body: 1, eyes: 1, cleats: 1, pants: 1, socks: 1, belt: 1, teehem: 1 };
+    if (gymKit && !this.parts.teehem) this.parts.teehem = this.teeHem();   // v45: weight-room apparel (t-shirt, shorts, socks, trainers; no helmet or pads)
     const add = (name, mat) => {
-      const P = this.parts[name]; if (!P) return null;
+      const P = this.parts[name]; if (!P) return null; if (gymKit && !GYMP[name]) return null;
+      if (gymKit && name === 'body') mat = this.mat('gymbody', () => new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.66, sheen: 0.18, sheenRoughness: 0.6, sheenColor: new THREE.Color('#ffffff'), side: THREE.DoubleSide }));   // matte: the painted tee reads as cotton, not skin
+      if (gymKit && name === 'teehem') mat = this.mat('teehem|' + ((p.kitCol && p.kitCol.tee) || ''), () => new THREE.MeshPhysicalMaterial({ color: this.col((p.kitCol && p.kitCol.tee) || '#3a3f4a'), roughness: 0.66, sheen: 0.18, sheenRoughness: 0.6, side: THREE.DoubleSide }));
+      if (gymKit && name === 'belt') mat = this.fabric('tee', (p.kitCol && p.kitCol.tee) || '#3a3f4a');   // tee hem over the waistband
+      if (gymKit && name === 'pants') mat = this.fabric('shorts', (p.kitCol && p.kitCol.shorts) || '#16181c');   // training shorts
+      if (gymKit && name === 'socks') mat = this.plain('shin|' + A.skin, A.skin, 0.56, 0, { sheen: 0.22, sheenRoughness: 0.5 });   // bare shins
       let geo = P.geo;
-      if (name === 'body' && this.masks) { geo = new THREE.BufferGeometry(); for (const k in P.geo.attributes) geo.setAttribute(k, P.geo.attributes[k]); geo.setIndex(P.geo.index); geo.morphAttributes = P.geo.morphAttributes; geo.morphTargetsRelative = P.geo.morphTargetsRelative; geo.setAttribute('color', this.bodyColors(A)); geo.boundingSphere = P.geo.boundingSphere; geo.userData.own = true; }
+      if (name === 'body' && this.masks) { geo = new THREE.BufferGeometry(); for (const k in P.geo.attributes) geo.setAttribute(k, P.geo.attributes[k]); geo.setIndex(P.geo.index); geo.morphAttributes = P.geo.morphAttributes; geo.morphTargetsRelative = P.geo.morphTargetsRelative; geo.setAttribute('color', gymKit ? this.gymColors(A, p.kitCol || {}) : this.bodyColors(A)); geo.boundingSphere = P.geo.boundingSphere; geo.userData.own = true; }
       const m = new THREE.SkinnedMesh(geo, mat); m.frustumCulled = false; m.name = name; m.castShadow = !/^(eyes|straps|visor)$/.test(name);
       if (geo.morphAttributes.position) { m.morphTargetInfluences = new Array(geo.morphAttributes.position.length).fill(0); for (const k in P.dict) m.morphTargetInfluences[P.dict[k]] = w[k] || 0; }
       lift.add(m); m.bind(skel); parts[name] = m; return m;
@@ -422,17 +464,19 @@ float tatInk(vec3 q) {
     const jm = this.mat('jm|' + [uni.jersey, uni.num, uni.stripe, p.num, p.name || '', lvl].join('|'), () => this.clothify(new THREE.MeshPhysicalMaterial({ map: this.jerseyTex(uni, p.num, p.name, lvl), roughness: 0.7, sheen: 0.25, sheenRoughness: 0.55, sheenColor: this.col(uni.jersey).lerp(new THREE.Color('#ffffff'), 0.08), normalMap: this.knit(), normalScale: new THREE.Vector2(0.22, 0.22), side: THREE.DoubleSide })));
     add('jersey', jm);
     add('pants', this.fabric('pants', uni.pants, this.pantsTex(uni)));
-    add('belt', this.plain('belt', '#151515', 0.5, 0));
+    add('belt', this.plain('belt', '#151515', 0.5, 0)); if (gymKit) add('teehem', null);
     add('socks', this.fabric('socks', uni.socks || uni.jersey));
     add('cleats', this.plain('cleat', A.cleat || '#111', 0.4, 0.02, { clearcoat: 0.4 }));
     add('gloves', this.plain('glove', A.gloves === 0 ? '#f2f2f2' : A.gloves === 1 ? '#161616' : uni.jersey, 0.58, 0));
     if (A.sleeve) add('armsleeves', this.fabric('sleeve', A.sleeve === 1 ? '#141414' : A.sleeve === 2 ? '#f0f0f0' : uni.jersey));
     const uH = uni.numHelmet ? Object.assign({}, uni, { hnum: p.num }) : uni;
-    add('helmet', this.helmetMat(uH, lvl));
+    add('helmet', this.helmetMat(uH, lvl)); add('hpad', this.helmetPad());
     const ms = A.fm != null && this.parts['mask' + A.fm] ? A.fm : this.MASK[role] != null ? this.MASK[role] : 1;   // v43: a chosen facemask (customization) over the position default
-    add('mask' + ms, this.plain('mask', uni.mask || '#a7adb3', 0.38, 0.2, { clearcoat: 0.45, clearcoatRoughness: 0.25 }));   // powder-coated steel
-    add('chincup', this.plain('cup', '#f4f4f4', 0.3, 0));
-    add('straps', this.plain('strap', '#e8e8e8', 0.6, 0));
+    const mc = this.maskCol(A, uni);
+    add('mask' + ms, this.plain('mask', mc, 0.38, 0.2, { clearcoat: 0.45, clearcoatRoughness: 0.25 }));   // powder-coated steel
+    const sc = A.strapC === 1 ? '#141414' : A.strapC === 2 ? (uni.stripe || uni.num || '#e8e8e8') : '#f4f4f4';
+    add('chincup', this.plain('cup', sc, 0.3, 0));
+    add('straps', this.plain('strap', sc === '#f4f4f4' ? '#e8e8e8' : sc, 0.6, 0));
     // hair that shows outside the helmet: locs/twists, or long hair, hanging from the back rim
     if ((A.hair === 3 || A.hair === 4) && this.parts.locs) add('locs', this.plain('hair', A.hairC || '#1b1410', 0.8, 0, { sheen: 0.4, sheenRoughness: 0.6 }));
     else if (A.hair === 7 && this.parts.flow) add('flow', this.plain('hair', A.hairC || '#1b1410', 0.7, 0, { sheen: 0.5, sheenRoughness: 0.5 }));
@@ -494,8 +538,8 @@ float tatInk(vec3 q) {
     add('gloves', this.plain('glove', A.gloves === 0 ? '#f2f2f2' : A.gloves === 1 ? '#161616' : uni.jersey, 0.58, 0));
     if (A.sleeve) add('armsleeves', this.fabric('sleeve', A.sleeve === 1 ? '#141414' : A.sleeve === 2 ? '#f0f0f0' : uni.jersey));
     const uH = uni.numHelmet ? Object.assign({}, uni, { hnum: p.num }) : uni;
-    add('helmet', this.helmetMat(uH, lvl));
-    add('mask', this.plain('mask', uni.mask || '#a7adb3', 0.32, 0.55));
+    add('helmet', this.helmetMat(uH, lvl)); add('hpad', this.helmetPad());
+    add('mask', this.plain('mask', this.maskCol(A, uni), 0.32, 0.55));
     return { root, bones, skel, J, parts, w, lod: 1, detail: [] };
   },
   setDetail(rig, on) { if (rig.detailOn === on) return; rig.detailOn = on; for (const m of rig.detail) m.visible = on; },

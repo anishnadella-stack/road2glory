@@ -24,10 +24,12 @@ const P3D = {
     } catch (e) { this._sup = false; }
     return this._sup;
   },
-  mode() { return (typeof PREFS !== 'undefined' && PREFS.d && PREFS.d.models) || 'auto'; }, // auto | high | performance | 2d
+  mode() { return (typeof PREFS !== 'undefined' && PREFS.d && PREFS.d.models) || 'auto'; }, // auto | high | balanced | performance (= Low) | 2d
+  // v38: phones and tablets (touch-first, high pixel density) start Auto one step down and never render above 1.5x
+  mobile() { return typeof TOUCH !== 'undefined' && TOUCH.coarse; },
   active() {
     const m = this.mode(); if (!this.on || m === '2d' || !this.supported()) return false;
-    if (m === 'auto' && this.soft) { this.notice('Your browser is drawing graphics in software (hardware acceleration is off), so the 3D players are paused. Turn on hardware acceleration in your browser settings, or choose Player models → High in Settings to force them.', true); return false; }
+    if (m === 'auto' && this.soft) { this.notice('Your browser is drawing graphics in software (hardware acceleration is off), so the 3D players are paused. Turn on hardware acceleration in your browser settings, or choose Graphics quality → High in Settings to force them.', true); return false; }
     return !PM.failed;
   },
   // ---------------- visible state: the game never swaps the 3D players for the old 2D figures without saying so ----------------
@@ -64,11 +66,11 @@ const P3D = {
   },
   // shadow quality follows the model quality: on for High and the first two Auto steps, off for Performance / slow machines
   shadows(h, c) {
-    const m = this.mode(), on = m === 'high' || (m === 'auto' && this.gov.q <= 1), sun = h.sun;
+    const m = this.mode(), on = m === 'high' || m === 'balanced' || (m === 'auto' && this.gov.q <= 1), sun = h.sun;
     if (sun.castShadow !== on) { sun.castShadow = on; h.catcher.visible = on; }
     if (!h.proxyLayer) { h.proxyLayer = 1; sun.shadow.camera.layers.enable(PM.SHADOW_LAYER); }   // v34: shadow proxies of the full-detail men
     if (!on) return;
-    const ms = m === 'high' || this.gov.q === 0 ? 2048 : 1024;   // v33: adaptive shadow-map resolution
+    const ms = m === 'high' || (m === 'auto' && this.gov.q === 0 && !this.mobile()) ? 2048 : 1024;   // v33: adaptive shadow-map resolution
     if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
     const fx = c.x + c.fx * 16, fz = c.y + c.fy * 16;   // three (x, z) = game (x, y)
     sun.target.position.set(fx, 0, fz); sun.position.set(fx - 30, 60, fz + 25); sun.target.updateMatrixWorld();
@@ -84,8 +86,8 @@ const P3D = {
     sun.color.setHex(L[0]); sun.intensity = L[1]; if (hemi) { hemi.color.setHex(L[2]); hemi.groundColor.setHex(L[3]); hemi.intensity = L[4]; } if (rim) rim.intensity = L[5];
     if (h.catcher && h.catcher.material) h.catcher.material.opacity = L[6]; if (this.R) this.R.toneMappingExposure = L[7];
   },
-  nearCount() { const m = this.mode(); if (m === 'high') return 12; if (m === 'performance') return 0; return [12, 8, 4, 0][this.gov.q]; },
-  dprCap() { const m = this.mode(); return m === 'performance' || (m === 'auto' && this.gov.q >= 3) ? 1 : 2; },
+  nearCount() { const m = this.mode(); if (m === 'high') return 12; if (m === 'balanced') return 8; if (m === 'performance') return 0; return [12, 8, 4, 0][this.gov.q]; },
+  dprCap() { const m = this.mode(); return m === 'performance' || (m === 'auto' && this.gov.q >= 3) ? 1 : m === 'balanced' || (m === 'auto' && (this.mobile() || this.gov.q >= 2)) ? 1.5 : 2; },
   // ONE WebGL renderer (one GL context) for the whole app. Its canvas is attached to whichever host is drawing; every
   // host has its own scene, camera, characters and 2D overlay. (A renderer per screen leaked: three.js keeps each
   // renderer's dispose listeners on the shared team materials and template geometry, so dead renderers stayed reachable.)

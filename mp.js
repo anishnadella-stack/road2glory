@@ -157,16 +157,19 @@ class VInput {
 const MP = {
   T: null, role: null, side: null, G: null, S: null, vin: null, raf: 0, picks: {}, level: 'college', qlen: 300,
   // ------------------------------------------------------------------ lobby
-  menu() {
+  menu(o) {
+    const quick = !!(o && o.quick);   // v38: Quick Play opens the same lobby with "play the CPU" first
+    const cpuBtn = `<button class="t-btn ${quick ? 'hot' : ''}" id="mpCpu"><i>🤖</i><span>PLAY VS CPU<small>1 v CPU · same rules, no opponent needed</small></span></button>`;
     UI.render(`<div class="title-screen live mp-lobby">
-      <div class="t-logo"><div class="t-kicker">HEAD TO HEAD</div><h1>1V1</h1></div>
+      <div class="t-logo"><div class="t-kicker">${quick ? 'ONE GAME · PICK YOUR TEAM' : 'HEAD TO HEAD'}</div><h1>${quick ? 'QUICK<br>PLAY' : '1V1'}</h1></div>
       <div class="t-menu">
         <div class="mp-seg" id="mpLevel"><button data-l="college" class="on">COLLEGE</button><button data-l="nfl">NFL</button><button data-l="mixed">COLLEGE + NFL</button></div>
         <div class="mp-seg" id="mpBal" style="display:none"><button data-b="standard" class="on" title="Pros keep their edge">STANDARD RATINGS</button><button data-b="balanced" title="Same rating scale for both leagues">COMPETITIVE BALANCE</button><button data-b="custom" title="Set a handicap for each side in the lobby">CUSTOM</button></div>
         <div class="mp-seg" id="mpLen"><button data-q="180">3 MIN</button><button data-q="300" class="on">5 MIN</button><button data-q="480">8 MIN</button></div>
-        <button class="t-btn hot" id="mpHost"><i>▶</i><span>HOST ONLINE<small>Get a code for your friend</small></span></button>
+        ${quick ? cpuBtn : ''}
+        <button class="t-btn ${quick ? '' : 'hot'}" id="mpHost"><i>▶</i><span>HOST ONLINE<small>Get a code for your friend</small></span></button>
         <div class="mp-join"><input id="mpCode" maxlength="5" placeholder="CODE" autocomplete="off"><button class="t-btn" id="mpJoin"><i>⇢</i><span>JOIN</span></button></div>
-        <button class="t-btn" id="mpCpu"><i>🤖</i><span>PLAY VS CPU<small>1 v CPU · same rules, no opponent needed</small></span></button>
+        ${quick ? '' : cpuBtn}
         <button class="t-btn" id="mpBack"><i>←</i><span>BACK</span></button>
         <div class="mp-msg" id="mpMsg"></div>
       </div></div>`);
@@ -904,7 +907,7 @@ const MP = {
   },
   sendInput() {
     if (this.mon && this.mon.state === 'interrupted') { IN.flush(); return; }
-    const d = Object.keys(IN.down).filter((k) => IN.down[k]), p = Object.keys(IN.pr), r = Object.keys(IN.rl), key = d.join(',');
+    const d = IN.held(), p = Object.keys(IN.pr), r = Object.keys(IN.rl), key = d.join(',');
     if (p.length || r.length || key !== this._lastDown) { this.send({ t: 'in', d, p, r }); this._lastDown = key; }
     IN.flush();
   },
@@ -1002,7 +1005,7 @@ const MP = {
     else if (need === 'coinCall') { title = 'COIN TOSS · CALL IT'; body = `<div class="ps-grid"><button class="pcard" data-c='{"k":"coin","call":"heads"}'><b>HEADS</b><span>Call it in the air</span></button><button class="pcard" data-c='{"k":"coin","call":"tails"}'><b>TAILS</b><span>Call it in the air</span></button></div>`; }
     else if (need === 'coinPick') { title = 'YOU WON THE TOSS'; body = `<div class="ps-grid"><button class="pcard" data-c='{"k":"coinPick","pick":"recv"}'><b>RECEIVE</b><span>Ball first</span></button><button class="pcard" data-c='{"k":"coinPick","pick":"defer"}'><b>DEFER</b><span>Kick now · ball to open the 2nd half</span></button></div>`; }
     else if (need === 'ko') { title = 'YOUR KICKOFF'; const ok = (d, n, s) => `<button class="pcard" data-c='{"k":"ko","onside":1,"dir":${d}}'><b>${n}</b><span>${s}</span></button>`;
-      body = `<div class="ps-grid"><button class="pcard" data-c='{"k":"ko"}'><b>KICK DEEP</b><span>Aim A/D · Space ×3</span></button>${ok(-1, 'ONSIDE · LEFT', 'Bunched left · big hop to the sideline')}${ok(0, 'ONSIDE · POP', 'High pop-up over the front line')}${ok(1, 'ONSIDE · RIGHT', 'Bunched right · big hop to the sideline')}</div><div class="ps-note">Onside: you kick it live (aim, power, accuracy). Your team can only recover it after it goes 10 yards or they touch it.</div>`; }
+      body = `<div class="ps-grid"><button class="pcard" data-c='{"k":"ko"}'><b>KICK DEEP</b><span>${(typeof TOUCH !== 'undefined' && TOUCH.active) ? 'Aim with the stick · KICK, POWER, AIM' : 'Aim A/D · Space ×3'}</span></button>${ok(-1, 'ONSIDE · LEFT', 'Bunched left · big hop to the sideline')}${ok(0, 'ONSIDE · POP', 'High pop-up over the front line')}${ok(1, 'ONSIDE · RIGHT', 'Bunched right · big hop to the sideline')}</div><div class="ps-note">Onside: you kick it live (aim, power, accuracy). Your team can only recover it after it goes 10 yards or they touch it.</div>`; }
     else if (need === 'ret') { title = 'KICK RETURN'; body = `<div class="ps-grid st">${RET_CALLS.map((c) => `<button class="pcard" data-c='{"k":"ret","ret":"${c.id}"}'><b>${c.name}</b><span>${c.tag}</span></button>`).join('')}</div><p class="ps-hint">You control the returner · V: take a knee in the end zone</p>`; }
     else if (need === 'pat') { title = 'TRY'; body = `<div class="ps-grid"><button class="pcard" data-c='{"k":"xp"}'><b>EXTRA POINT</b><span>Kick it</span></button><button class="pcard" data-c='{"k":"two"}'><b>GO FOR 2</b><span>Pick a play</span></button></div>`; }
     else if (need === 'off' || need === 'off2') { title = need === 'off2' ? '2-POINT TRY' : 'YOUR CALL'; body = this.offCards(need === 'off2'); }

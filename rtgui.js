@@ -140,7 +140,8 @@ const RTGUI = {
   nav(tabs, cur) {
     const have = new Map(tabs.map(([k, n]) => [k, n])), grp = this.GROUPS.map(([g, n, ks]) => [g, n, ks.filter((k) => have.has(k))]).filter((x) => x[2].length);
     const mine = grp.find((x) => x[2].includes(cur)) || grp[0];
-    const top = grp.map(([g, n, ks]) => `<button class="${g === mine[0] ? 'on' : ''}" data-tab="${ks[0]}">${n}</button>`).join('');
+    const IC = { home: '⌂', me: '◉', team: '◆', week: '▤', season: '▦', career: '★' };   // v38: icons for the phone's bottom bar
+    const top = grp.map(([g, n, ks]) => `<button class="${g === mine[0] ? 'on' : ''}" data-tab="${ks[0]}"><i class="rn-i">${IC[g] || '•'}</i>${n}</button>`).join('');
     const sub = mine[2].length > 1 ? `<nav class="rsub">${mine[2].map((k) => `<button class="${k === cur ? 'on' : ''}" data-tab="${k}">${this.esc(have.get(k))}</button>`).join('')}</nav>` : '';
     return `<nav class="rnav">${top}</nav>${sub}`;
   },
@@ -372,13 +373,13 @@ const RTGUI = {
       <div class="rtags">${g.tags.map(([t, k]) => this.tag(t, k)).join('')}</div>${stakes.map((x) => `<p class="rstake">${this.esc(x)}</p>`).join('')}
       <div class="rpre-obj"><h5>GAME OBJECTIVES <small>+1 SP each · all three: +2 coach trust</small></h5>${C.week.obj.map((x) => `<div class="robj">◇ ${this.esc(x.t)}</div>`).join('')}</div>
       <p class="dim small">${role === 'starter' ? 'You start.' : role === 'backup' ? 'You are a backup: you will see rotation snaps and garbage time.' : 'You will not play in this game.'} Energy ${Math.round(C.life.energy)} → stamina ${Math.round(U.clamp(C.life.energy / 100, 0.55, 1) * 100)}%.</p>
-      <div class="row"><button class="btn gold big" data-m="go">KICK OFF</button><button class="btn ghost" data-m="close">Back</button></div></div>`, (m) => { if (m === 'go') { UI.closeModal(); go(); } });
+      <div class="row mact"><button class="btn gold big" data-m="go">KICK OFF</button><button class="btn ghost" data-m="close">Back</button></div></div>`, (m) => { if (m === 'go') { UI.closeModal(); go(); } });
   },
   // in-game: compact objectives (bottom-left, never over the field's centre) and a non-blocking drive ticker
   hud(MT) {
     const M = MT.M, C = MT.C; if (!M || !C || M.simGame) return;
     let el = document.getElementById('objHud'); const host = document.getElementById('match'); if (!host) return;
-    if (!el) { el = document.createElement('div'); el.id = 'objHud'; host.appendChild(el); el.onclick = () => el.classList.toggle('min'); }
+    if (!el) { el = document.createElement('div'); el.id = 'objHud'; host.appendChild(el); el.onclick = () => el.classList.toggle('min'); if (typeof TOUCH !== 'undefined' && TOUCH.active) el.classList.add('min'); }   // v38: tucked away on phones (tap to open)
     if (!M.obj || !M.obj.length) { el.classList.add('hidden'); } else {
       el.classList.remove('hidden'); const st = M.stats || {};
       el.innerHTML = `<b>OBJECTIVES</b>${M.obj.map((o) => { const v = this.objVal(C, o, st), d = this.objDone(C, o, st); return `<div class="${d ? 'done' : ''}"><i>${d ? '✓' : '◇'}</i><span>${this.esc(o.t)}</span><em>${this.objFmt(o, v)}</em></div>`; }).join('')}`;
@@ -409,7 +410,7 @@ const RTGUI = {
   weekSummary(C, title, before, lines, done) {
     const fresh = before.news ? (C.news || []).filter((x) => !before.news.has(x)) : (lines || []);
     UI.render(`<div class="page bpost"><div class="bp-top"><span>ROAD TO GLORY</span><i>/</i><b>${this.esc(title)}</b></div>
-      <div class="bgrid"><div class="bg-b" style="grid-column:span 5"><section class="bcard"><header><h4>THIS WEEK</h4><span>change since last week</span></header>${this.progress({ before, after: this.snap(C), lvl: C.level, C })}</section></div>
+      <div class="bgrid pg-all"><div class="bg-b" style="grid-column:span 5"><section class="bcard"><header><h4>THIS WEEK</h4><span>change since last week</span></header>${this.progress({ before, after: this.snap(C), lvl: C.level, C })}</section></div>
       <div class="bg-e" style="grid-column:span 4"><section class="bcard"><header><h4>AROUND THE TEAM</h4></header>${this.wire(fresh)}</section></div>
       <div class="bg-f" style="grid-column:span 3"><section class="bcard"><header><h4>UP NEXT</h4></header>${this.upNext(C)}<button class="btn big gold bcont" id="cont" autofocus>CONTINUE<small>Enter</small></button></section></div></div></div>`);
     const go = document.getElementById('cont'); go.onclick = done; try { go.focus(); } catch (e) { } this.enterKey(go);
@@ -529,20 +530,34 @@ const RTGUI = {
     const html = `<div class="page bpost" tabindex="-1">
       <div class="bp-top"><span>ROAD TO GLORY</span><i>/</i><b>${wk} · ${o.ot ? 'FINAL / OT' : 'FINAL'}</b></div>
       ${band}${o.note ? `<div class="bnote">${this.esc(o.note)}</div>` : ''}
-      <div class="bgrid">
+      <nav class="bp-tabs" role="tablist" aria-label="Postgame sections">${[['a', 'MY GAME'], ['b', 'THIS WEEK'], ['c', 'SCORING'], ['d', 'TEAM STATS'], ['e', 'NEWS']].filter(([k]) => k !== 'd' || team).map(([k, t], i) => `<button data-pg="${k}" class="${i ? '' : 'on'}" role="tab">${t}</button>`).join('')}</nav>
+      <div class="bgrid pg-a">
         <div class="bg-a">${yourGame}</div>
         <div class="bg-b"><section class="bcard"><header><h4>THIS WEEK</h4><span>change since last week</span></header>${this.progress({ before: b, after: o.after, extra: o.extra, lvl: o.lvl, C })}</section></div>
         <div class="bg-c"><section class="bcard"><header><h4>SCORING SUMMARY</h4><span>${this.esc(us.abbr)} ${o.us.score} – ${o.them.score} ${this.esc(them.abbr)}</span></header>${tl || '<p class="bw-none">No scoring events were recorded for this game.</p>'}</section></div>
         <div class="bg-d">${team}</div>
         <div class="bg-e"><section class="bcard"><header><h4>AROUND THE PROGRAM</h4><span>this week</span></header>${this.wire(fresh)}${o.awards && o.awards.length ? `<div class="bwire">${o.awards.map((x) => `<div class="bw offer"><i>🏆</i><div><small>AWARD</small><p>${this.esc(x)}</p></div></div>`).join('')}</div>` : ''}</section></div>
-        <div class="bg-f"><section class="bcard"><header><h4>UP NEXT</h4></header>${this.upNext(C)}<button class="btn big gold bcont" id="cont" autofocus>CONTINUE<small>Enter</small></button></section></div>
+        <div class="bg-f"><section class="bcard"><header><h4>UP NEXT</h4></header>${this.upNext(C)}<div class="bc-next">${this.nextLine(C)}</div><button class="btn big gold bcont" id="cont" autofocus>CONTINUE<small>Enter</small></button></section></div>
       </div>${o.autos || ''}</div>`;
     UI.render(html);
     const root = UI.app(); if (root && root.querySelector) {
-      root.onclick = (e) => { const r = e.target.closest && e.target.closest('.bp-r'); if (r) r.classList.toggle('open'); };
-      const go = document.getElementById('cont'); try { go.focus(); } catch (e) { }
+      root.onclick = (e) => {
+        const r = e.target.closest && e.target.closest('.bp-r'); if (r) r.classList.toggle('open');
+        const t = e.target.closest && e.target.closest('[data-pg]'); if (t) {   // v38: phones show one section at a time
+          const g = root.querySelector('.bgrid'); g.className = 'bgrid pg-' + t.dataset.pg;
+          for (const x of root.querySelectorAll('.bp-tabs button')) x.classList.toggle('on', x === t);
+          const top = root.querySelector('.bp-tabs'); if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: 'start' });
+        }
+      };
+      const go = document.getElementById('cont'); try { go.focus({ preventScroll: true }); } catch (e) { }
       this.enterKey(go);
     }
+  },
+  // one line for the phone's sticky CONTINUE bar
+  nextLine(C) {
+    const A = this.L(C), g = A.next; if (!g) return 'Season complete';
+    if (g.bye) return this.esc(g.label) + ' · bye week';
+    return `Next: ${this.esc(g.label)} · ${g.home ? 'vs' : '@'} ${this.esc(g.opp.abbr || '')}`;
   },
   // Enter presses CONTINUE while that button is on screen and no modal is open (one listener at a time)
   enterKey(go) {

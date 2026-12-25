@@ -5,6 +5,7 @@
 //  catch (time the catch button as balls arrive).  Every drill returns a 0-100 score + raw result.
 // =====================================================================
 const ARCADE = {
+  tc: () => typeof TOUCH !== 'undefined' && TOUCH.active,
   KEYNAME: { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', KeyQ: 'Q', KeyE: 'E', KeyR: 'R', KeyF: 'F', KeyJ: 'J', KeyK: 'K', KeyL: 'L', KeyA: 'A', KeyD: 'D', Space: 'SPACE', KeyT: 'T' },
   // position drills for extra reps
   REPS: {
@@ -24,12 +25,13 @@ const ARCADE = {
     if (d3) { def = Object.assign({}, def); def._3d = true; }
     const tok = d3 ? DRILL3D.tok : 0, done0 = done; done = (r) => { if (d3 && DRILL3D.tok === tok && DRILL3D.S) DRILL3D.end(); done0(r); };   // a stale run never tears down a newer stage
     el.innerHTML = `<div class="mbox arcade"><div class="arc-head"><div><div class="kicker">${U.esc(def.kicker || 'DRILL')}</div><h2>${U.esc(def.title)}</h2></div><div class="arc-score" id="arcScore"></div></div>
-      <p class="dim">${U.esc(def.sub)}</p>${def.anim && !d3 ? '<canvas id="arcAnim" width="720" height="230"></canvas>' : ''}<canvas id="arcCv" width="720" height="${def.anim ? 260 : 300}"></canvas><div class="arc-foot" id="arcFoot">Get ready…</div></div>`;
+      <p class="dim">${U.esc(ARCADE.tc() ? String(def.sub || '').replace(/Hold SPACE/g, 'Hold the button').replace(/\bSPACE\b/g, 'the button').replace(/Space = /g, 'SPACE button = ') : def.sub)}</p>${def.anim && !d3 ? '<canvas id="arcAnim" width="720" height="230"></canvas>' : ''}<canvas id="arcCv" width="720" height="${def.anim ? 260 : 300}"></canvas><div class="arc-foot" id="arcFoot">Get ready…</div></div>`;
     el.classList.remove('hidden'); el.onclick = null;
     const cv = el.querySelector('#arcCv'), g = cv.getContext('2d'), foot = el.querySelector('#arcFoot'), sc = el.querySelector('#arcScore');
     const st = { t: -2.2, keys: [], over: false, pts: 0, max: 0, log: [], prog: 0, rate: 0, reps: 0, hitT: -9, hitQ: 0, hitOK: true, dir: null };
     const ac = def.anim && !d3 ? el.querySelector('#arcAnim').getContext('2d') : null;
     if (d3) el.querySelector('.mbox').classList.add('arc3d');
+    if (typeof TOUCH !== 'undefined' && TOUCH.active) this.pad(def, el);   // v38: touch buttons for the drill's keys
     const onKey = (e) => { if (st.over) return; if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (!e.repeat) st.keys.push(e.code); };
     addEventListener('keydown', onKey);
     const T = this['t_' + def.type](def, st);
@@ -56,6 +58,24 @@ const ARCADE = {
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
+  },
+  // v38: on a touchscreen each drill gets big buttons for exactly its keys; they send the same key events the drill listens
+  // for (press = keydown, lift / cancel = keyup), so hold, mash, rhythm and sequence drills play the same with a thumb
+  padKeys(def) {
+    if (def.type === 'timing' || def.type === 'hold') return ['Space'];
+    if (def.type === 'mash' || def.type === 'balance') return def.keys || ['KeyA', 'KeyD'];
+    return def.keys || ['Space'];
+  },
+  pad(def, el) {
+    const keys = this.padKeys(def), name = (k) => k === 'Space' ? (def.type === 'hold' ? 'HOLD' : (def.label || 'TAP')) : (this.KEYNAME[k] || k);
+    const box = document.createElement('div'); box.className = 'arc-pad n' + keys.length;
+    box.innerHTML = keys.map((k) => `<button data-k="${k}"><b>${U.esc(name(k))}</b></button>`).join('');
+    const foot = el.querySelector('#arcFoot'); foot.parentNode.insertBefore(box, foot.nextSibling);
+    const send = (t, k) => { try { dispatchEvent(new KeyboardEvent(t, { code: k, key: k === 'Space' ? ' ' : k, bubbles: true })); } catch (e) { } };
+    const held = new Map();
+    box.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; e.preventDefault(); held.set(e.pointerId, b); b.classList.add('on'); try { box.setPointerCapture(e.pointerId); } catch (er) { } send('keydown', b.dataset.k); });
+    const up = (e) => { const b = held.get(e.pointerId); if (!b) return; held.delete(e.pointerId); b.classList.remove('on'); send('keyup', b.dataset.k); };
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) box.addEventListener(t, up);
   },
   // =============== animated combine scenes (drawn above the drill) ===============
   // A side-view athlete built from joints; each drill drives the pose from the drill's own state.
@@ -214,7 +234,7 @@ const ARCADE = {
       hud: () => `${Math.min(r + 1, rounds)}/${rounds}`,
       step(dt, g, foot) {
         x += dir * spd * dt; if (x > 1) { x = 1; dir = -1; } if (x < 0) { x = 0; dir = 1; }
-        foot.textContent = 'SPACE to ' + (def.label || 'set') + (def.ladder ? ' · ' + (25 + hits.filter((h) => h > 0.4).length * 5) + ' yards' : '');
+        foot.textContent = (ARCADE.tc() ? 'TAP to ' : 'SPACE to ') + (def.label || 'set') + (def.ladder ? ' · ' + (25 + hits.filter((h) => h > 0.4).length * 5) + ' yards' : '');
         const X0 = 60, W = 600, Y = 130;
         g.fillStyle = '#1c2740'; g.fillRect(X0, Y, W, 34);
         g.fillStyle = '#3ddc84'; g.fillRect(X0 + zone.a * W, Y, zone.w * W, 34);
@@ -264,7 +284,7 @@ const ARCADE = {
     return {
       hud: () => `${Math.min(i + 1, n)}/${n}`,
       step(dt, g, foot) {
-        left -= dt; foot.textContent = 'Press the key shown';
+        left -= dt; foot.textContent = ARCADE.tc() ? 'Tap the button shown' : 'Press the key shown';
         g.fillStyle = flash > 0 ? (ok ? '#3ddc84' : '#ff4d6d') : '#1c2740'; flash -= dt;
         g.beginPath(); g.roundRect ? g.roundRect(300, 70, 120, 120, 16) : g.rect(300, 70, 120, 120); g.fill();
         g.fillStyle = '#fff'; g.font = '800 64px Oswald, Impact'; g.textAlign = 'center'; g.fillText(ARCADE.KEYNAME[cur] || cur, 360, 152);
@@ -286,7 +306,7 @@ const ARCADE = {
       hud: () => `${Math.min(done + 1, n)}/${n}`,
       step(dt, g, foot) {
         nextT -= dt; if (nextT <= 0 && spawned < n) { const side = U.chance(0.5) ? -1 : 1; balls.push({ x: side < 0 ? -20 : 740, side, k: U.pick(def.keys), v: (U.rand(260, 380) + spawned * 8) * (def.spd || 1), res: null }); spawned++; nextT = U.rand(0.55, 1.05); }
-        foot.textContent = 'Press J / K / L as the ball reaches the circle';
+        foot.textContent = ARCADE.tc() ? 'Tap J / K / L as the ball reaches the circle' : 'Press J / K / L as the ball reaches the circle';
         g.strokeStyle = '#ffd23f'; g.lineWidth = 4; g.beginPath(); g.arc(360, 150, 34, 0, 6.283); g.stroke();
         for (const b of balls) {
           if (b.res) continue; b.x += -b.side * b.v * dt;
@@ -316,7 +336,7 @@ const ARCADE = {
       dispose: () => { removeEventListener('keydown', down); removeEventListener('keyup', up); },   // v31: an interrupted drill left these listening forever
       hud: () => `${Math.min(r + 1, rounds)}/${rounds}`,
       step(dt, g, foot) {
-        foot.textContent = 'HOLD SPACE to pull — RELEASE in the green to ' + (def.label || 'catch');
+        foot.textContent = (ARCADE.tc() ? 'HOLD the button' : 'HOLD SPACE') + ' to pull — RELEASE in the green to ' + (def.label || 'catch');
         const rate = (def.speed || 0.75) * (1 + r * 0.12); if (phys && armed && !st.rel && !st.over) { held = true; armed = false; }
         if (held) { c += dt * rate * (0.6 + c); if (c >= 1.02) { held = false; st.rel = 'over'; } } else if (!st.rel) c = Math.max(0, c - dt * 1.5);
         st.charge = c; if (typeof window !== 'undefined' && window.__arcTest) { window.__arcSt = st; window.__arcZ = zone.a + zone.w / 2; }
@@ -366,7 +386,7 @@ const ARCADE = {
     return {
       hud: () => `${Math.min(done + 1, n)}/${n}`,
       step(dt, g, foot) {
-        foot.textContent = 'Press ' + keys.map((k) => ARCADE.KEYNAME[k]).join(' / ') + ' as each marker hits the line';
+        foot.textContent = (ARCADE.tc() ? 'Tap ' : 'Press ') + keys.map((k) => ARCADE.tc() && k === 'Space' ? 'the button' : ARCADE.KEYNAME[k]).join(' / ') + ' as each marker hits the line';
         const LX = 160, sp = 260, now = st.t;
         g.fillStyle = '#ffd23f'; g.fillRect(LX - 3, 70, 6, 140);
         for (const nt of notes) {

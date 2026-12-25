@@ -32,8 +32,9 @@ async def main():
                     clipped: q('.bst b,.bb-score,.bp-r b,.bc-r>b,.bb-id b,.bn-mu b').filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.textContent).slice(0,4),
                     overlap: (()=>{ const R=q('.bgrid>div').map(e=>e.getBoundingClientRect()); for(let i=0;i<R.length;i++) for(let j=i+1;j<R.length;j++){ const a=R[i],c=R[j]; if(a.left<c.right-1&&c.left<a.right-1&&a.top<c.bottom-1&&c.top<a.bottom-1) return true; } return false; })(),
                     band: sc[0]===I.us && sc[1]===I.them, tl: last[0]===I.us && last[1]===I.them, focus: document.activeElement && document.activeElement.id === 'cont',
-                    sections: ['YOUR GAME','THIS WEEK','SCORING SUMMARY','AROUND THE PROGRAM','UP NEXT'].every(t=>document.body.innerText.toUpperCase().includes(t)) }; }""", info)
+                    sections: ['YOUR GAME','THIS WEEK','SCORING SUMMARY','AROUND THE PROGRAM','UP NEXT'].every(t=>document.body.textContent.toUpperCase().includes(t)) }; }""", info)
                 await pg.screenshot(path=_os.path.join(OUT, f'post37_{tag}.png'), full_page=True)
+                if await pg.is_visible('.bp-tabs [data-pg="b"]'): await pg.click('.bp-tabs [data-pg="b"]')   # v38: phones show one section per tab
                 await pg.click('.bp-r[data-help="tr"]'); opened = await pg.evaluate("()=>{ const r=document.querySelector('.bp-r[data-help=\"tr\"]'); return r.classList.contains('open') && getComputedStyle(r.querySelector('.bp-help')).display!=='none'; }")
                 await pg.keyboard.press('Enter'); await pg.wait_for_timeout(700)
                 left = await pg.evaluate("()=>!document.querySelector('.bpost') || !document.getElementById('modal').classList.contains('hidden')")   # next screen, or the press conference / coach meeting it leads to

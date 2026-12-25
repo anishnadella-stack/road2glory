@@ -4,9 +4,12 @@
 //  Replays re-draw the actual recorded player/ball states — not a re-simulation.
 // =====================================================================
 const PREFS = {
-  d: { autoReplay: true, announcer: true, camera: 'standard', camO: null, camD: null, hud: 'full', vol: 0.7, models: 'auto' },
+  d: { autoReplay: true, announcer: true, camera: 'standard', camO: null, camD: null, hud: 'full', vol: 0.7, models: 'auto',
+    touch: 'auto', tPass: 'hold', tStickSprint: true, tSize: 'm', tLefty: false, tBuzz: true, tFull: true, tGate: true },   // v38 touch controls
   load() { try { Object.assign(this.d, JSON.parse(localStorage.getItem('rtg_prefs') || '{}')); } catch (e) { } },
-  set(k, v) { this.d[k] = v; try { localStorage.setItem('rtg_prefs', JSON.stringify(this.d)); } catch (e) { } },
+  set(k, v) { this.d[k] = v; try { localStorage.setItem('rtg_prefs', JSON.stringify(this.d)); } catch (e) { }
+    if (typeof TOUCH !== 'undefined' && TOUCH._init && /^(touch|t[A-Z])/.test(k)) TOUCH.apply();
+    if (k === 'models' && typeof RN !== 'undefined' && RN.cv) RN.resize(); },
 };
 PREFS.load();
 // gameplay cameras (v33): the behind-the-play family uses back/h (hzK aims the lens down), the others are placed views

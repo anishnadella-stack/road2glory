@@ -13,7 +13,7 @@
 // =====================================================================
 const MPLINK = {
   PROTO: 4,
-  SIM: 'v37',
+  SIM: 'v38',
   INTERRUPT_MS: 4000, LOST_MS: 45000, LAG_RTT: 450, PING_MS: 1000,
   ver() { return { v: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : '?', proto: this.PROTO, sim: this.SIM }; },
   // is the other side's build safe to play against? { ok, why }

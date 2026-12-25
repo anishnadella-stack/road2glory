@@ -8,14 +8,18 @@ const RN = {
   // behind-the-play camera (forward = (dir, 0), right = (0, dir)), so every older view projects exactly as before
   cam: { x: 0, y: 0, h: 7.5, dir: 1, F: 600, hz: 60, back: 13, yaw: 0, fx: 1, fy: 0, rx: 0, ry: 1 },
   fx: [],
-  init(cv) { this.cv = cv; this.g = cv.getContext('2d'); this.resize(); window.addEventListener('resize', () => this.resize()); },
+  // v38: the field canvas follows the graphics setting (Low 1x, Balanced / phones 1.5x, High 2x)
+  dprMax() { const m = typeof PREFS !== 'undefined' ? PREFS.d.models : 'auto'; return m === 'performance' ? 1 : m === 'balanced' || (m !== 'high' && typeof TOUCH !== 'undefined' && TOUCH.coarse) ? 1.5 : 2; },
+  init(cv) { this.cv = cv; this.g = cv.getContext('2d'); this.resize(); window.addEventListener('resize', () => this.resize()); if (window.visualViewport) visualViewport.addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 200)); },
   resize() {
-    const r = this.cv.getBoundingClientRect(); this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    const r = this.cv.getBoundingClientRect(); this.dpr = Math.min(this.dprMax(), window.devicePixelRatio || 1);
     this.W = Math.max(320, r.width); this.H = Math.max(240, r.height);
     this.cv.width = this.W * this.dpr; this.cv.height = this.H * this.dpr;
     this.g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     if (this.last) this.draw(this.last[0], this.last[1]);
   },
+  // the lens is sized from the screen height, but never narrower than a 1.15:1 screen (portrait phones see the field, not a slice)
+  fH() { return Math.min(this.H, this.W / 1.15); },
   proj(x, y, z) {
     const c = this.cam, dx = x - c.x, dy = y - c.y, d = dx * c.fx + dy * c.fy;
     if (d < 0.7) return null;
@@ -130,7 +134,7 @@ const RN = {
     if (O) { fx = b.x; fy = b.y; back = O.back; h = O.h; if (O.focus) { fx = O.focus[0]; fy = O.focus[1]; } }
     // ball and action stay in frame: widen until the ball (and the man it is going to) fits inside the lens
     if (!O && !cm.place && S.phase !== 'pre') {
-      const halfW = 0.42 * this.W / (this.H * 0.95), chk = [[b.x, b.y, 10]]; if (b.st === 'air' && S.pass && S.pass.target) chk.push([S.pass.target.x, S.pass.target.y, 10]);
+      const halfW = 0.42 * this.W / (this.fH() * 0.95), chk = [[b.x, b.y, 10]]; if (b.st === 'air' && S.pass && S.pass.target) chk.push([S.pass.target.x, S.pass.target.y, 10]);
       if (me && me.team === 'D' && !me.down && !defCam) chk.push([me.x, me.y, 14]);   // a defender always sees himself (non-perspective defensive cameras)
       for (const q of chk) {
         let d = (q[0] - (fx - c.dir * back)) * c.dir;
@@ -141,22 +145,22 @@ const RN = {
     }
     const look = [fx, fy]; this._camLook = look;
     // placement: where the lens is (px, py, ph), which way it points (ang), its focal length and horizon (lens shift)
-    let px, py, ph, ang, F = this.H * 0.95, hz = this.H * 0.07;
+    let px, py, ph, ang, F = this.fH() * 0.95, hz = this.H * 0.07 + (this.H - this.fH()) * 0.42;   // v38: fH keeps a portrait phone's view as wide as a 1.15:1 screen
     const place = (O && O.place) || cm.place;
     if (place === 'broadcast') {   // far sideline, high, panning: offense always moves left to right
       const side = 1, dist = (O && O.dist) || 34, cx = U.lerp(50, fx, 0.82);
-      px = cx; py = side * (PHY.HALFW + dist); ph = (O && O.h) || 19; F = this.H * ((O && O.zoom) || 1.75);
+      px = cx; py = side * (PHY.HALFW + dist); ph = (O && O.h) || 19; F = this.fH() * ((O && O.zoom) || 1.75);
       ang = Math.atan2(fy * 0.4 - py, fx - px); const dl = Math.hypot(fx - px, fy * 0.4 - py); hz = this.H * 0.56 - ph * F / dl;
     } else if (place === 'endzone') {   // downfield, looking back at the line of scrimmage / the ball
       const tgt = S.phase === 'pre' ? S.los : fx, gx = Math.min(Math.max(tgt + 24, me && me.team === 'D' && !me.down ? me.x + 10 : -99), 128);   // a defender stays in front of the lens
-      px = gx; py = U.clamp(fy * 0.5, -12, 12); ph = (O && O.h) || 6.5; ang = Math.atan2(fy - py, tgt - px); F = this.H * 1.05;
+      px = gx; py = U.clamp(fy * 0.5, -12, 12); ph = (O && O.h) || 6.5; ang = Math.atan2(fy - py, tgt - px); F = this.fH() * 1.05;
       const dl = Math.max(4, Math.hypot(tgt - px, fy - py)); hz = this.H * 0.5 - ph * F / dl;
     } else if (place === 'pylon' || place === 'sideline' || place === 'pocket') {   // replay angles that frame one spot
       const sp = (O && O.spot) || [fx, fy], sd = sp[1] >= 0 ? 1 : -1;
       if (place === 'pylon') { const gx = sp[0] >= 50 ? 111.5 : -11.5; px = gx; py = sd * (PHY.HALFW + 1.5); ph = 1.6; }
       else if (place === 'sideline') { px = sp[0] - 4 * (O && O.lead || 1); py = sd * (PHY.HALFW + 7); ph = 1.9; }
       else { const qd = (O && O.qdir) || 1; px = sp[0] - qd * 7; py = sp[1] + 3; ph = 3.2; }
-      ang = Math.atan2(sp[1] - py, sp[0] - px); F = this.H * ((O && O.zoom) || 1.6); const dl = Math.max(3, Math.hypot(sp[0] - px, sp[1] - py)); hz = this.H * 0.5 - (ph - 0.9) * F / dl;
+      ang = Math.atan2(sp[1] - py, sp[0] - px); F = this.fH() * ((O && O.zoom) || 1.6); const dl = Math.max(3, Math.hypot(sp[0] - px, sp[1] - py)); hz = this.H * 0.5 - (ph - 0.9) * F / dl;
     } else {
       px = fx - c.dir * back; py = U.clamp(fy * (defCam ? 0.9 : 0.75), -18, 18); ph = h; ang = c.dir > 0 ? 0 : Math.PI;
       const hk = (O && O.hzK) || preset.hzK; if (hk) { const dl = Math.max(4, back); hz = this.H * hk - h * F / dl; }   // all-22 / skycam: aim the lens down at the action
@@ -1024,30 +1028,34 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
   },
   hud(S) {
     const g = this.g, W = this.W, H = this.H;
+    // v38: on touchscreens the meters move to the top (the thumbs and the controls own the bottom corners); every corner item respects the safe area
+    const TC = typeof TOUCH !== 'undefined' && TOUCH.active, SF = this.safe || { t: 0, l: 0, r: 0, b: 0 };
     // QB power meter
     if (S.qbCharge) {
-      const p = U.clamp(S.qbCharge.t / 0.75, 0, 1); const x = W / 2 - 110, y = H - 120;
+      const p = U.clamp(S.qbCharge.t / 0.75, 0, 1); const x = W / 2 - 110, y = TC ? 74 + SF.t : H - 120;
       g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(x, y, 220, 14); g.fillStyle = p > 0.85 ? '#ff4d6d' : '#ffd23f'; g.fillRect(x, y, 220 * p, 14);
       g.fillStyle = '#fff'; g.font = '600 12px Oswald, sans-serif'; g.textAlign = 'center'; g.fillText(p < 0.35 ? 'TOUCH' : p < 0.8 ? 'FIRM' : 'BULLET', W / 2, y - 8);
     }
     // kick meter
     const kme = RN.meOf(S);
     if (S.kick && kme && ((kme.slot === 'K' && S.kick.stage < 4) || (kme.slot === 'P' && S.kick.stage < 3))) {
-      const k = S.kick, x = W / 2 - 160, y = H - 140, punt = S.kind === 'punt';
+      const k = S.kick, x = W / 2 - 160, y = TC ? 92 + SF.t : H - 140, punt = S.kind === 'punt', ks = Math.min(1, (W - 24) / 340);
+      g.save(); if (ks < 1) { g.translate(W / 2 * (1 - ks), y * (1 - ks)); g.scale(ks, ks); }
       g.fillStyle = 'rgba(0,0,0,0.65)'; g.fillRect(x - 10, y - 34, 340, 92);
       g.fillStyle = '#fff'; g.font = '600 12px Oswald, sans-serif'; g.textAlign = 'left';
-      g.fillText(k.stage === 0 ? (punt ? 'A / D  AIM  ·  W / S  ' + (k.traj > 0.3 ? 'HIGH (HANG)' : k.traj < -0.3 ? 'LOW (LINE DRIVE)' : 'NORMAL') + '  ·  SPACE' : 'A / D  AIM   ·   SPACE  START') : k.stage === 1 ? 'SPACE  SET POWER' : k.stage === 2 ? 'SPACE  SET ACCURACY · SNAP' : 'KICK!', x, y - 16);
+      g.fillText(TC ? (k.stage === 0 ? (punt ? 'STICK  AIM · UP / DOWN  ' + (k.traj > 0.3 ? 'HIGH' : k.traj < -0.3 ? 'LOW' : 'NORMAL') + ' · TAP KICK' : 'STICK  AIM   ·   TAP  KICK') : k.stage === 1 ? 'TAP  POWER' : 'TAP  AIM  ·  IN THE GREEN') : k.stage === 0 ? (punt ? 'A / D  AIM  ·  W / S  ' + (k.traj > 0.3 ? 'HIGH (HANG)' : k.traj < -0.3 ? 'LOW (LINE DRIVE)' : 'NORMAL') + '  ·  SPACE' : 'A / D  AIM   ·   SPACE  START') : k.stage === 1 ? 'SPACE  SET POWER' : k.stage === 2 ? 'SPACE  SET ACCURACY · SNAP' : 'KICK!', x, y - 16);
       g.fillStyle = '#333'; g.fillRect(x, y, 320, 14); g.fillStyle = k.power > 0.96 ? '#ff4d6d' : '#3ddc84'; g.fillRect(x, y, 320 * k.power, 14);
       g.fillStyle = '#333'; g.fillRect(x, y + 26, 320, 14); g.fillStyle = '#3ddc84'; g.fillRect(x + 160 - 18, y + 26, 36, 14);
       g.fillStyle = '#fff'; g.fillRect(x + 160 + k.acc * 158 - 2, y + 22, 4, 22);
+      g.restore();
       // aim arrow on field
       const from = S.kind === 'kickoff' ? S.los : S.kind === 'punt' ? S.los - 13 : S.los - 7;
       this.line3(from, 0, 0.05, from + 30, Math.tan(k.aim) * 30, 0.05, 'rgba(255,210,63,0.9)', 0.12);
     }
     const minimal = typeof PREFS !== 'undefined' && PREFS.d.hud === 'minimal';
     // stadium pulse meter
-    if (S.setup.pulse && !minimal && !S.setup.practice) {
-      const v = S.setup.pulse.v, x = 16, y = 16, lab = v >= 0.8 ? 'DEAFENING' : v >= 0.6 ? 'ROCKING' : v >= 0.4 ? 'LOUD' : v >= 0.2 ? 'BUZZING' : 'QUIET';
+    if (S.setup.pulse && !minimal && !S.setup.practice && !(TC && W < 1100)) {   // (on phones the scorebug's PULSE segment carries it)
+      const v = S.setup.pulse.v, x = 16 + SF.l, y = 16 + SF.t, lab = v >= 0.8 ? 'DEAFENING' : v >= 0.6 ? 'ROCKING' : v >= 0.4 ? 'LOUD' : v >= 0.2 ? 'BUZZING' : 'QUIET';
       g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(x, y, 190, 40);
       g.fillStyle = '#fff'; g.font = '600 11px Oswald, sans-serif'; g.textAlign = 'left'; g.fillText('STADIUM PULSE · ' + lab + (S.setup.pulse.vsUser ? ' (ROAD)' : ' (HOME)'), x + 8, y + 15);
       for (let i = 0; i < 10; i++) { const on = i < Math.round(v * 10) + (v > 0.6 ? Math.round(Math.sin(this.t * 12) * 0.6) : 0); g.fillStyle = on ? (i >= 8 ? '#ff4d6d' : i >= 6 ? '#ff9f1c' : '#ffd23f') : '#333'; g.fillRect(x + 8 + i * 17, y + 22, 14, 10); }
@@ -1087,14 +1095,15 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     }
     // stamina
     if (RN.meOf(S) && S.kind === 'scrimmage' && !minimal && !S.setup.attract) {
-      g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(16, H - 108, 120, 8); g.fillStyle = '#3ddc84'; g.fillRect(16, H - 108, 120 * RN.meOf(S).stamina, 8);
-      g.fillStyle = '#ccc'; g.font = '600 10px Oswald, sans-serif'; g.textAlign = 'left'; g.fillText('STAMINA', 16, H - 114);
+      const sx = 16 + SF.l, sy = TC ? 66 + SF.t : H - 108;
+      g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(sx, sy, 120, 8); g.fillStyle = '#3ddc84'; g.fillRect(sx, sy, 120 * RN.meOf(S).stamina, 8);
+      g.fillStyle = '#ccc'; g.font = '600 10px Oswald, sans-serif'; g.textAlign = 'left'; g.fillText('STAMINA', sx, sy - 6);
     }
     // wind
     if (S.kind !== 'scrimmage') {
       const mph = Math.round(Math.hypot(S.wind.x, S.wind.y) / 0.4889);
-      g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(W - 140, 16, 124, 46); g.fillStyle = '#fff'; g.font = '600 12px Oswald, sans-serif'; g.textAlign = 'left'; g.fillText('WIND ' + mph + ' MPH', W - 130, 34);
-      const a = Math.atan2(S.wind.y * this.cam.dir, S.wind.x * this.cam.dir); g.save(); g.translate(W - 40, 40); g.rotate(a); g.strokeStyle = '#ffd23f'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 10); g.lineTo(0, -10); g.lineTo(-5, -4); g.moveTo(0, -10); g.lineTo(5, -4); g.stroke(); g.restore();
+      g.save(); g.translate(-SF.r, SF.t + (TC ? 50 : 0)); g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(W - 140, 16, 124, 46); g.fillStyle = '#fff'; g.font = '600 12px Oswald, sans-serif'; g.textAlign = 'left'; g.fillText('WIND ' + mph + ' MPH', W - 130, 34);
+      const a = Math.atan2(S.wind.y * this.cam.dir, S.wind.x * this.cam.dir); g.save(); g.translate(W - 40, 40); g.rotate(a); g.strokeStyle = '#ffd23f'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 10); g.lineTo(0, -10); g.lineTo(-5, -4); g.moveTo(0, -10); g.lineTo(5, -4); g.stroke(); g.restore(); g.restore();
     }
   },
 };

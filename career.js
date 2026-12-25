@@ -101,9 +101,12 @@ const CAREER = {
         <button class="t-btn" id="tNew"><i>＋</i><span>NEW CAREER<small>Create a player · HS, college or NFL start</small></span></button>
         <button class="t-btn" id="tReal"><i>★</i><span>PLAY AS A REAL PLAYER<small>Search the database and reprise his role</small></span></button>
         <button class="t-btn" id="tFR"><i>🏆</i><span>FRANCHISE<small>Dynasty · NFL · Connected Universe</small></span></button>
-        <button class="t-btn" id="tMP"><i>⚔</i><span>1V1<small>Play a friend</small></span></button>
-        <button class="t-btn" id="tLoad"><i>☰</i><span>SAVES</span></button>
-        <button class="t-btn" id="tCtrl"><i>⌨</i><span>CONTROLS</span></button>
+        <button class="t-btn" id="tMP"><i>⚔</i><span>1V1 ONLINE<small>Play a friend on any device</small></span></button>
+        <button class="t-btn" id="tQuick"><i>▶</i><span>QUICK PLAY<small>One game against the CPU</small></span></button>
+        <button class="t-btn" id="tPrac"><i>◎</i><span>PRACTICE<small>Learn the controls at any position</small></span></button>
+        <div class="t-mini"><button class="t-btn sm" id="tLoad"><i>☰</i><span>SAVES</span></button>
+        <button class="t-btn sm" id="tSet"><i>⚙</i><span>SETTINGS</span></button>
+        <button class="t-btn sm" id="tCtrl"><i>${typeof TOUCH !== 'undefined' && TOUCH.active ? '✋' : '⌨'}</i><span>CONTROLS</span></button></div>
       </div>
       <div class="t-foot">${U.esc((ACCOUNT.user && ACCOUNT.user.email) || '')} · <a href="#" id="tOut">Sign out</a></div>
     </div>`);
@@ -118,6 +121,22 @@ const CAREER = {
     $('tFR').onclick = () => FRUI.entry();
     if (typeof MP !== 'undefined' && !MP._auto && new URLSearchParams(location.search).get('mp')) { MP._auto = true; MP.autoJoin(); }
     $('tCtrl').onclick = () => UI.controlsModal();
+    $('tSet').onclick = () => UI.settingsModal();
+    $('tQuick').onclick = () => MP.menu({ quick: true });
+    $('tPrac').onclick = () => this.practiceFlow();
+  },
+  // v38: the interactive tutorial at any position with a throwaway player (nothing is saved, no slot is used)
+  practiceFlow() {
+    const P = ['QB', 'HB', 'WR', 'DE', 'LB', 'CB', 'K'].filter((p) => POSITIONS[p] && ARCHETYPES[p]);
+    UI.modal(`<h2>PRACTICE</h2><p class="dim">Pick a position. Each one walks you through its controls on the field${typeof TOUCH !== 'undefined' && TOUCH.active ? ' with the touch buttons' : ''}. Nothing is saved.</p>
+      <div class="prac-pos">${P.map((p) => `<button class="btn big ghost" data-m="p:${p}"><b>${p}</b><small>${U.esc(POSITIONS[p].name)}</small></button>`).join('')}</div>
+      <div class="row end"><button class="btn ghost" data-m="close">Cancel</button></div>`, (m) => {
+      if (!m.startsWith('p:')) return; const pos = m.slice(2); UI.closeModal();
+      if (typeof ATTRACT !== 'undefined') ATTRACT.stop();
+      const C = this.newCareer({ stars: 4, pos, arch: ARCHETYPES[pos][0].id, first: 'Practice', last: 'Player', num: pos === 'QB' ? 7 : pos === 'K' ? 3 : 21, height: "6'2\"", weight: 205, slot: null });
+      Object.defineProperty(C, 'scratch', { value: true });
+      TUTORIAL.start(C, () => this.title());
+    });
   },
   loadScreen() { return SAVEUI.manager(); },
   // before any new career: a slot verified empty in the account and this browser, or the player decides
@@ -457,12 +476,8 @@ const CAREER = {
       <p>Game style</p><div class="row">${opt('style', 'moments', 'Key Moments')}${opt('style', 'full', 'Every Snap')}</div>
       <div class="row"><button class="btn ghost" data-act="controls">Controls</button><button class="btn ghost" data-act="tutorial">Replay interactive tutorial</button></div></div>
       <div class="card"><h4>GAMEPLAY PRESENTATION</h4>
-      ${CAMUI.panel()}
-      <p>Instant replays after big plays</p><div class="row">${pb('autoReplay', true, 'On')}${pb('autoReplay', false, 'Off')}</div>
-      <p>PA announcer / referee mic (browser speech)</p><div class="row">${pb('announcer', true, 'On')}${pb('announcer', false, 'Off')}</div>
-      <p>HUD</p><div class="row">${pb('hud', 'full', 'Full')}${pb('hud', 'minimal', 'Minimal')}</div>
-      <p>Player models${typeof P3D !== 'undefined' && P3D.supported() ? (P3D.soft ? ' · <span class="dim">software graphics detected (Auto uses 2D)</span>' : '') : ' · <span class="dim">3D needs WebGL (using 2D)</span>'}</p><div class="row">${pb('models', 'auto', 'Auto')}${pb('models', 'high', 'High (3D)')}${pb('models', 'performance', 'Performance (3D)')}${pb('models', '2d', 'Classic 2D')}</div>
-      <p>Volume ${Math.round(AUDIO.vol * 100)}%${AUDIO.on ? '' : ' (muted — M)'}</p><div class="row"><button class="btn sm ghost" data-pref="vol:${Math.max(0, AUDIO.vol - 0.1).toFixed(2)}">−</button><button class="btn sm ghost" data-pref="vol:${Math.min(1, AUDIO.vol + 0.1).toFixed(2)}">+</button><button class="btn sm ghost" data-pref="mute:1">${AUDIO.on ? 'Mute' : 'Unmute'}</button></div></div></div>`;
+      ${UI.prefsHTML(pb)}</div>
+      <div class="card"><h4>TOUCH CONTROLS</h4>${TOUCH.settingsHTML(pb)}</div></div>`;
   },
   statLine(pos, s) {
     if (!s) return '';

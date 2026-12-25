@@ -564,7 +564,7 @@ const MATCH = {
       <div class="ps-title"><b>${title}</b><span>${U.esc(sub)}</span>${this.pulseChip()}</div></div>
       ${tabs}<div class="ps-grid" id="psGrid">${cards}</div>
       <div class="ps-log">${M.log.slice(-4).map((l) => '<div>' + U.esc(l) + '</div>').join('')}</div>
-      <div class="ps-actions">${M.clockRunning && (M.to ? M.to.us : 3) > 0 ? `<button data-act="to">TIMEOUT (${M.to ? M.to.us : 3})</button>` : ''}${this.isOffUser() && M.poss === 'us' ? `${M.clockRunning && M.down < 4 ? '<button data-act="spike">⏱ SPIKE</button>' : ''}<button data-act="chew" class="${M.chew ? 'on' : ''}">CHEW CLOCK ${M.chew ? 'ON' : 'OFF'}</button><button data-act="hurry" class="${M.hurry ? 'on' : ''}">NO-HUDDLE ${M.hurry ? 'ON' : 'OFF'}</button>` : ''}${this.lastRec ? '<button data-act="replay">REPLAY LAST PLAY</button>' : ''}<button data-act="snap">SIM SNAP</button><button data-act="drive">SIM DRIVE</button><button data-act="game">SIM TO END</button><button data-act="pause">MENU (ESC)</button></div>`;
+      <div class="ps-actions">${M.clockRunning && (M.to ? M.to.us : 3) > 0 ? `<button data-act="to">TIMEOUT (${M.to ? M.to.us : 3})</button>` : ''}${this.isOffUser() && M.poss === 'us' ? `${M.clockRunning && M.down < 4 ? '<button data-act="spike">⏱ SPIKE</button>' : ''}<button data-act="chew" class="${M.chew ? 'on' : ''}">CHEW CLOCK ${M.chew ? 'ON' : 'OFF'}</button><button data-act="hurry" class="${M.hurry ? 'on' : ''}">NO-HUDDLE ${M.hurry ? 'ON' : 'OFF'}</button>` : ''}${this.lastRec ? '<button data-act="replay">REPLAY LAST PLAY</button>' : ''}<button data-act="snap">SIM SNAP</button><button data-act="drive">SIM DRIVE</button><button data-act="game">SIM TO END</button><button data-act="pause">${(typeof TOUCH !== 'undefined' && TOUCH.active) ? 'MENU' : 'MENU (ESC)'}</button></div>`;
     el.classList.remove('hidden');
     el.onclick = (e) => {
       const b = e.target.closest('button'); if (!b) return;
@@ -756,7 +756,7 @@ const MATCH = {
     this.M.moments++;
     this.S = createPlay(this.setupFor('scrimmage', play, defCall));
     RN.hype = Math.max(RN.hype, this.S.setup.pulse.v * 0.7);
-    this.flash(this.isDefUser() ? (DEF_CALLS.find((d) => d.id === this.S.setup.defCall) || {}).name + ' · ' + this.assignText() : play.name + (this.pos() === 'QB' ? (play.type === 'pass' ? ' · SPACE to snap · 1-5 throw' : ' · SPACE to snap') : ''));
+    this.flash(this.isDefUser() ? (DEF_CALLS.find((d) => d.id === this.S.setup.defCall) || {}).name + ' · ' + this.assignText() : play.name + (this.pos() === 'QB' ? (typeof TOUCH !== 'undefined' && TOUCH.active ? '' : play.type === 'pass' ? ' · SPACE to snap · 1-5 throw' : ' · SPACE to snap') : ''));
     this.run();
   },
   defCardsHTML() {
@@ -787,7 +787,7 @@ const MATCH = {
     this.hidePanels(); this.renderBug(); this.saveMid();
     if (kind === 'fg') this.M.moments++;
     this.S = createPlay(this.setupFor(kind, null, null));
-    this.flash(kind === 'kickoff' ? 'KICKOFF' : kind === 'punt' ? 'PUNT · A/D AIM · W/S TRAJECTORY · SPACE' : kind === 'pat' ? 'PAT ATTEMPT' : 'FIELD GOAL · ' + (117 - this.M.ballOn) + ' YARDS');
+    this.flash(kind === 'kickoff' ? 'KICKOFF' : kind === 'punt' ? (typeof TOUCH !== 'undefined' && TOUCH.active ? 'PUNT' : 'PUNT · A/D AIM · W/S TRAJECTORY · SPACE') : kind === 'pat' ? 'PAT ATTEMPT' : 'FIELD GOAL · ' + (117 - this.M.ballOn) + ' YARDS');
     this.run();
   },
 

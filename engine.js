@@ -415,7 +415,10 @@ function switchDefender(S, p) {
   if (!best) return;
   p.isUser = false; best.isUser = true; best.ctl = p.ctl; best.camDir = p.camDir; S.user2 = best; S.msgs.push('SWITCH');
 }
+// v38: the play the human is controlling right now (touch controls read it to show the buttons that fit the moment)
+const LIVE = { S: null, at: 0 };
 function stepPlay(S, dt, inp) {
+  if (typeof IN !== 'undefined' && inp === IN) { LIVE.S = S; LIVE.at = Date.now(); }
   S.t += dt; S._inp = inp; steer.W = S.setup.weather || null; steer.ret = S.kind === 'kickoff' || S.kind === 'punt';
   steer.Y = null;
   if (S.yac && S.carrier === S.caught && S.carrier) {
@@ -960,6 +963,12 @@ function aiQB(S, p, dt) {
   else if (play.pa && te < 0.7) { tx = S.los - 5.4; ty = S.by + 0.6; }
   const pressure = nearestOpp(S, p);
   if (pressure.d < 2.4) S.ev.pressure = true;
+  if (S.grasp && S.grasp.c === p && !p.isUser && !S.thrown && !S.grasp.ai) {   // v38: the CPU passer in the grasp: throw it or eat it
+    S.grasp.ai = true; const goFor = U.chance(0.3 + 0.35 * nr(p.R.AWR) + (S.setup.gameday ? 0.1 : 0));
+    if (goFor) { const L = (play.read || []).concat(play.routes && play.routes.RB && play.routes.RB !== 'block' ? ['RB'] : []).map((sl) => S_get(S, sl, 'O')).filter((r) => r && !r.down);
+      let best = null, bo = -9; for (const r of L) { const o = openness(S, p, r); if (o > bo) { bo = o; best = r; } }
+      if (best) { throwPass(S, p, best, 0.6, [0, 0]); return [0, 0, false]; } }
+  }
   // AI throw decision (not used when user is QB)
   const hs = Math.max(0, diffHs(S)), hold = (S.deUser ? 0.6 * (1 - 0.65 * hs) : 0) + (S.setup.qbHold || 0);   // qbHold: pass-rush drills give the rusher time to win the rep
   if (!p.isUser && !S.thrown && te > play.drop + hold) {
@@ -1343,6 +1352,7 @@ function tackles(S, dt) {
   const c = S.carrier; if (!c || c.down) return;
   if (S.tush && !S.tush.done && c.slot === 'QB') return;
   if (S.wrap) { wrapStep(S, dt); return; }   // v34: a pile is being resolved
+  if (S.grasp) { graspStep(S, dt); return; }   // v38: a passer in the grasp still gets a moment to throw
   // bobble: a ball jarred loose in the carrier's hands — secured after ~0.6 s unless someone gets to it first
   if (c.bob != null) { if (S.t - c.bob > 0.6) { c.bob = null; if (c.isUser) S.msgs.push('SECURED IT'); } else { c.vx *= 0.985; c.vy *= 0.985; } }
   const touching = [];
@@ -1410,6 +1420,7 @@ function tackles(S, dt) {
       // v34 gang tackles: an arm / ankle / drag tackle on a carrier with momentum becomes a pile resolved by force
       // (more tacklers join, the carrier drives, forward progress decides the spot); big hits and dives stop him at once
       if (S.kind === 'scrimmage' && !c.inAir && ['drag', 'low', 'gang', 'arm', 'wrap'].includes(kind) && Math.hypot(c.vx, c.vy) > 2.2 && !(c.slot === 'QB' && !S.thrown && c.x < S.los) && wrapStart(S, c, touching, d, mc, md)) return;
+      if (graspOK(S, c, d, closing)) { graspStart(S, c, d, touching); return; }   // v38: the sack isn't over until he's down — he can still try to throw
       S.ev.tackler = d; S.ev.assists = touching.filter((x) => x !== d);
       S.tk = { d, x: c.x, behind: front < -0.35, speed: Math.hypot(c.vx, c.vy), closing, hit: d.move === 'hit', kind, defenseless: !!(S.yac && c === S.caught && S.t - S.yac.t < 0.35) };
       if (U.chance(fum)) { fumble(S, c, d); return; }
@@ -1551,6 +1562,55 @@ function wrapEnd(S, loose) {
   endPlay(S, 'tackle', W.bestX);   // forward progress
 }
 
+// ---------------------------------------------------------------------------------------------------- v38: in the grasp
+// A passer who is caught behind the line (not a blindside shot) is held for a moment before he goes down. In that window
+// he can still throw — you by releasing a receiver, the CPU by its read — but a ball thrown in the grasp is a gamble:
+// the arm is hit (more error and wobble, less velocity, so more incompletions, ducks and picks) and the ball can be
+// knocked loose before the arm comes forward (a fumble). Nothing thrown: it's a sack when the window closes.
+function graspOK(S, c, d, closing) {
+  if (S.grasp || S.graspDone || S.kind !== 'scrimmage' || c.slot !== 'QB' || S.thrown || c.x >= S.los + 0.2 || !S.play) return false;
+  if (!(S.play.type === 'pass' || (S.tr && S.tr.passer === c))) return false;
+  if (d.move === 'hit' && closing > 4) return false;   // a full-speed hit stick: down at once (it can still jar the ball out)
+  return true;
+}
+function graspStart(S, c, d, touching) {
+  const str = nr(c.R.STR != null ? c.R.STR : 60), dur = (0.3 + 0.22 * str + (hasAb(c, 'escape') ? 0.08 : 0)) / Math.max(1, touching.length * 0.75);
+  S.grasp = { c, d, t0: S.t, dur, n: touching.length, px: c.x, py: c.y }; d.tackleCD = 9; d.vx = c.vx; d.vy = c.vy; c.vx *= 0.25; c.vy *= 0.25;
+  S.msgs.push(c.isUser ? 'IN THE GRASP — GET IT OUT!' : 'IN THE GRASP'); sfx(S, 'tackle', { x: c.x, v: 0.35 });
+}
+function graspStep(S, dt) {
+  const G = S.grasp, c = G.c, d = G.d;
+  if (S.thrown || S.carrier !== c || c.down || d.down) {   // got it off (or the ball came out): he takes the hit after the release
+    S.grasp = null; S.graspDone = true; d.tackleCD = 0.5;
+    if (S.thrown && !c.down) { fall(c, 'back', 1.1); fall(d, 'stomach', 1.0); }
+    return;
+  }
+  c.x = U.lerp(c.x, G.px, 0.6); c.y = U.lerp(c.y, G.py, 0.6); c.vx *= 0.3; c.vy *= 0.3;   // held: he can't run out of it
+  const a = Math.atan2(d.y - c.y, d.x - c.x), r = c.rad + d.rad; d.x = c.x + Math.cos(a) * r; d.y = c.y + Math.sin(a) * r; d.vx = c.vx; d.vy = c.vy; d.pushT = S.t;
+  for (const q of S.P) if (q.team !== c.team && q !== d && !q.down && !q.eng && U.dist(q, c) < c.rad + q.rad + 0.4) { G.dur = Math.min(G.dur, S.t - G.t0 + 0.06); break; }   // a second man arriving ends it
+  if (S.t - G.t0 < G.dur) return;
+  // nothing thrown: sack
+  S.grasp = null; S.graspDone = true;
+  S.ev.tackler = d; S.ev.assists = S.P.filter((q) => q.team !== c.team && q !== d && !q.down && U.dist(q, c) < 1.6);
+  S.tk = { d, x: c.x, behind: false, speed: Math.hypot(c.vx, c.vy), closing: 2, hit: false, kind: 'wrap' };
+  const fum = 0.02 * (1.25 - nr(c.R.CAR != null ? c.R.CAR : 60)) * (S.setup.weather ? S.setup.weather.fum || 1 : 1);
+  if (U.chance(fum)) { fumble(S, c, d, 'STRIP SACK!'); return; }
+  fall(c, 'back', 9, 'tackled'); fall(d, 'stomach', 1.2); c.vx = c.vy = 0;
+  sfx(S, 'sack', { x: c.x, v: 0.9, us: c.isUser || d.isUser });
+  endPlay(S, 'tackle', c.x);
+}
+// a throw made in the grasp: returns 'fumble' when the ball is knocked loose before the arm comes forward, else the
+// extra error (degrees) and the velocity factor for throwPass
+function graspThrow(S, qb) {
+  const G = S.grasp; if (!G || G.c !== qb) return null;
+  const k = U.clamp((S.t - G.t0) / Math.max(0.05, G.dur), 0, 1), str = nr(qb.R.STR != null ? qb.R.STR : 60), tup = nr(qb.R.TUP != null ? qb.R.TUP : 60);
+  const pf = (0.07 + 0.16 * k) * (1.3 - 0.5 * str) * (G.n > 1 ? 1.5 : 1) * (S.setup.weather ? S.setup.weather.fum || 1 : 1);
+  S.ev.graspThrow = true;
+  if (U.chance(pf)) { S.grasp = null; S.graspDone = true; fumble(S, qb, G.d, 'BALL KNOCKED LOOSE!'); return 'fumble'; }
+  S.msgs.push(k < 0.4 ? 'GETS IT OFF!' : 'FLINGS IT AS HE GOES DOWN');
+  return { err: 4 + 9 * k * (1.25 - 0.5 * tup), vel: 0.72 + 0.18 * str - 0.12 * k };
+}
+
 function fumble(S, c, d, msg) {
   sfx(S, 'tackle', { x: c.x, v: 1.1 }); sfx(S, 'roar', { v: 0.9 });
   S.msgs.push(msg || 'FUMBLE!'); c.fumT = S.t; c.bob = null; S.ev.fumbleBy = c; S.ev.forcedBy = d; S.fumEv = { t: S.t, x: c.x, y: c.y, p: c, team: c.team };
@@ -1578,6 +1638,7 @@ function simulateFlight(x, y, z, vx, vy, vz, zt, wind, maxT = 6) {
 // how good pass defense is against the user's throws (difficulty, plus the defense keying on a play you keep calling)
 function passD(S) { return ((S.diff && S.diff.pd) || 1) * (1 + 0.6 * (S.setup.keyed || 0)); }
 function throwPass(S, qb, tgt, power, lead) {
+  const GT = graspThrow(S, qb); if (GT === 'fumble') return;   // v38
   const R = qb.R, vmax = 15.6 + 11.4 * nr(R.THP) + 1.0 * nr(R.STR || 60);
   const z0 = 2.0, zt = PHY.CATCH_Z;
   let aim = { x: tgt.x, y: tgt.y }, T = 0.6, sol = null;
@@ -1620,12 +1681,14 @@ function throwPass(S, qb, tgt, power, lead) {
   const PU = S.setup.pulse; // stadium pulse rattles the road QB
   if (PU && PU.v > 0.2) { const comp = 1 - 0.35 * nr(qb.R.AWR); if (qb.isUser && PU.vsUser) err *= 1 + (PU.v - 0.2) * 1.3 * comp; else if (!qb.isUser && !PU.vsUser && qb.team !== S.user?.team) err *= 1 + (PU.v - 0.2) * 0.9; }
   if (power > 0.9) err += 0.5;
+  if (GT) err += GT.err;
   if (S.setup.gameday) err *= qb.isUser ? 1.15 : 1.08; // big-stage nerves
   if (qb.isUser) { // difficulty + scouting: deep balls are the hardest throws in football
     const pd = passD(S), deep = D >= 28 ? 1 : D >= 18 ? 0.45 : 0;
     err = err * (1 + 0.25 * (pd - 1)) + deep * (0.45 + 0.9 * (pd - 1)) + (S.setup.keyed || 0) * 1.2 * deep;
   }
   const yaw = U.gauss() * err * Math.PI / 180, spdErr = 1 + U.gauss() * err * 0.006;
+  if (GT) { vx *= GT.vel; vy *= GT.vel; vz *= 0.85 + 0.15 * GT.vel; }   // a hit arm: the ball comes out short and fluttering
   const c = Math.cos(yaw), s = Math.sin(yaw);
   [vx, vy] = [vx * c - vy * s, vx * s + vy * c]; vx *= spdErr; vy *= spdErr; vz *= spdErr;
   const b = S.ball; b.wobble = U.clamp((err - 1.4) / 5, 0, 1); b.st = 'air'; b.holder = null; b.x = qb.x + qb.face[0] * 0.3; b.y = qb.y + qb.face[1] * 0.3; b.z = z0; b.vx = vx; b.vy = vy; b.vz = vz;

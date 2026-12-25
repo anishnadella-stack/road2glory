@@ -4,9 +4,19 @@
 <script>window.RTG_BUILD = {"flat": 1, "parts": {"player.glb": 2, "player_lod1.glb": 0}, "gz": {"player.glb": 2, "player_lod1.glb": 1}};</script>
 <meta charset="utf-8">
 <title>Road to Glory: Gridiron — Stage 1 (High School)</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a1020">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Road to Glory">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="rtg.css">
+<link rel="stylesheet" href="mobile.css">
 </head>
 <body>
 <div id="app"></div>
@@ -63,6 +73,7 @@
 <script src="render.js"></script>
 <script src="attract.js"></script>
 <script src="input.js"></script>
+<script src="touch.js"></script>
 <script src="audio.js"></script>
 <script src="replay.js"></script>
 <script src="auth.js"></script>
@@ -102,6 +113,7 @@
 <script src="fr_ui2.js"></script>
 <script src="perfhud.js"></script>
 <script src="main.js"></script>
+<script>if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
 <div id="gameVer" aria-hidden="true"></div><script>document.getElementById("gameVer").textContent = GAME_VERSION;</script>
 </body>
 </html>

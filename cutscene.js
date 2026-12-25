@@ -70,7 +70,7 @@ const CUTSCENE = {
     const C = CAREER.C, T = o.team || this.team(C); this._me = C.player.num;
     const lines = o.lines || [], el = document.getElementById('modal');
     el.innerHTML = `<div class="mbox cs"><div class="cs-stage">${this.scene(o.kind || 'office', T)}<div class="cs-title"><span>${U.esc(o.kicker || 'STORY')}</span><b>${o.title}</b></div></div>
-      <div class="cs-dialog"><div class="cs-who" id="csWho"></div><div class="cs-text" id="csText"></div><div class="cs-next" id="csNext">▶ click / Space</div></div><div class="choices" id="csCh"></div></div>`;
+      <div class="cs-dialog"><div class="cs-who" id="csWho"></div><div class="cs-text" id="csText"></div><div class="cs-next" id="csNext">${(typeof TOUCH !== 'undefined' && TOUCH.active) ? '▶ tap' : '▶ click / Space'}</div></div><div class="choices" id="csCh"></div></div>`;
     el.classList.remove('hidden');
     let li = 0, typing = 0;
     const who = el.querySelector('#csWho'), txt = el.querySelector('#csText'), ch = el.querySelector('#csCh'), nx = el.querySelector('#csNext');

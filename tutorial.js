@@ -6,6 +6,19 @@
 // =====================================================================
 const TUTORIAL = {
   K: (k) => `<kbd>${k}</kbd>`,
+  // v38: on a touchscreen the same steps name the on-screen buttons instead of keys
+  TK: { off: { Space: 'HURDLE', R: 'SPIN', F: 'STIFF ARM', '↑': 'TRUCK', X: 'PROTECT', Z: 'PITCH', B: 'CALL FOR IT', '↓': 'CATCH', C: 'SLIDE', G: 'THROW AWAY', V: 'AUDIBLE', Shift: 'SPRINT', '←': 'JUKE', '→': 'JUKE' },
+    QB: { Space: 'SNAP' }, def: { Space: 'DIVE', '↑': 'TACKLE', R: 'STRIP', '↓': 'PLAY BALL', '←': 'SWIM', '→': 'BULL', Shift: 'SPRINT' }, K: { Space: 'KICK' } },
+  touchText(t, pos) {
+    const d = ['DE', 'LB', 'CB'].includes(pos), M = Object.assign({}, d ? this.TK.def : this.TK.off, pos === 'QB' ? this.TK.QB : {}, pos === 'K' ? this.TK.K : {});
+    return t.replace(/(<b>)?hold(<\/b>)? <kbd>H<\/kbd> and press <kbd>1<\/kbd>–<kbd>5<\/kbd>/, 'tap <kbd>HOT ROUTE</kbd>, then tap a receiver')
+      .replace(/<b>Hold<\/b> <kbd>1<\/kbd>/, '<b>Hold</b> receiver <kbd>1</kbd> (or touch his badge)')
+      .replace(/<kbd>W<\/kbd><kbd>A<\/kbd><kbd>S<\/kbd><kbd>D<\/kbd>/g, 'the <kbd>stick</kbd>').replace(/\(the <kbd>stick<\/kbd>\)/g, '(the <kbd>stick</kbd>)')
+      .replace(/[Pp]ress <kbd>A<\/kbd> \/ <kbd>D<\/kbd>/g, 'push the <kbd>stick</kbd> left / right').replace(/<kbd>A<\/kbd> \/ <kbd>D<\/kbd>/g, 'the <kbd>stick</kbd> left / right').replace(/<kbd>W<\/kbd>/g, 'the <kbd>stick</kbd> forward')
+      .replace(/<kbd>←<\/kbd> (or|\/) <kbd>→<\/kbd>/g, '<kbd>JUKE</kbd>')
+      .replace(/<kbd>([^<]+)<\/kbd>/g, (m, k) => M[k] ? `<kbd>${M[k]}</kbd>` : m)
+      .replace(/a number until the meter/, 'a receiver button until the meter').replace(/hold a direction/, 'hold the stick');
+  },
   stepsFor(pos) {
     const K = this.K, moved = (S, d) => S.user && S.snapT != null && Math.hypot(S.user.x - S.user.startX, S.user.y - S.user.startY) > d;
     const carry = { play: 'run' };
@@ -131,9 +144,10 @@ const TUTORIAL = {
   render(ok) {
     const st = this.steps[this.i]; if (!st) return;
     document.getElementById('tutor').innerHTML = `<div class="tu-head"><span>INTERACTIVE TUTORIAL · ${POSITIONS[this.C.player.pos].name.toUpperCase()}</span><b>STEP ${this.i + 1} / ${this.steps.length}</b></div>
-      <div class="tu-text ${ok ? 'ok' : ''}">${ok ? '✓ ' : ''}${st.text}</div>
+      <div class="tu-text ${ok ? 'ok' : ''}">${ok ? '✓ ' : ''}${typeof TOUCH !== 'undefined' && TOUCH.active ? this.touchText(st.text, this.C.player.pos) : st.text}</div>
       <div class="tu-dots">${this.steps.map((_, j) => `<i class="${j < this.i ? 'done' : j === this.i ? 'cur' : ''}"></i>`).join('')}</div>
-      <div class="tu-foot">${this.K('Enter')} skip this step · ${this.K('Esc')} leave the tutorial</div>`;
+      <div class="tu-foot">${typeof TOUCH !== 'undefined' && TOUCH.active ? '<button class="btn sm ghost" data-tu="skip">Skip step</button> <button class="btn sm ghost" data-tu="exit">Leave tutorial</button>' : `${this.K('Enter')} skip this step · ${this.K('Esc')} leave the tutorial`}</div>`;
+    const tu = document.getElementById('tutor'); tu.onclick = (e) => { const b = e.target.closest('[data-tu]'); if (b) IN.tTap(b.dataset.tu === 'skip' ? 'Enter' : 'Escape'); };
   },
   finish() {
     cancelAnimationFrame(this.raf);

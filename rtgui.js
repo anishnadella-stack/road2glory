@@ -384,7 +384,7 @@ const RTGUI = {
   hud(MT) {
     const M = MT.M, C = MT.C; if (!M || !C || M.simGame) return;
     let el = document.getElementById('objHud'); const host = document.getElementById('match'); if (!host) return;
-    if (!el) { el = document.createElement('div'); el.id = 'objHud'; host.appendChild(el); el.onclick = () => el.classList.toggle('min'); if (typeof TOUCH !== 'undefined' && TOUCH.active) el.classList.add('min'); }   // v38: tucked away on phones (tap to open)
+    if (!el) { el = document.createElement('div'); el.id = 'objHud'; ((typeof RN !== 'undefined' && RN.hudCol && RN.hudCol()) || host).appendChild(el); el.onclick = () => el.classList.toggle('min'); if (typeof TOUCH !== 'undefined' && TOUCH.active) el.classList.add('min'); }   // v38: tucked away on phones (tap to open)
     if (!M.obj || !M.obj.length) { el.classList.add('hidden'); } else {
       el.classList.remove('hidden'); const st = M.stats || {};
       el.innerHTML = `<b>OBJECTIVES</b>${M.obj.map((o) => { const v = this.objVal(C, o, st), d = this.objDone(C, o, st); return `<div class="${d ? 'done' : ''}"><i>${d ? '✓' : '◇'}</i><span>${this.esc(o.t)}</span><em>${this.objFmt(o, v)}</em></div>`; }).join('')}`;

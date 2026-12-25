@@ -70,6 +70,7 @@ TESTS = [
     # browser (Playwright) — run against server.py on a free port
     ('render',        'browser', 'browser/render_regress.py', ['{port}'], 'browser', 600, [r'RENDER REGRESSION PASS'], []),
     ('scenes',        'browser', 'browser/scenes40.py', ['{port}'], 'browser', 900, [r'SCENES40 PASS'], []),
+    ('audit',         'browser', 'browser/audit42.py', ['{port}', '--quick'], 'browser', 2400, [r'AUDIT42 PASS'], []),   # v42 mobile/desktop parity audit (full: run it without --quick)
     ('week-browser',  'browser', 'browser/week41.py', ['{port}'], 'browser', 1500, [r'WEEK41 PASS'], []),   # v41 week flow on desktop / tablet / phones, reload persistence   # v40 stadium / field / lighting scenes
     ('identity',      'browser', 'browser/identity.py', [], 'browser', 600, [r'errors \[\]'], []),
     ('names',         'browser', 'browser/names.py', [], 'browser', 900, [], [r'ERR']),

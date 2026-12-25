@@ -436,6 +436,18 @@ const RN = {
     if (!S.replaying) this.hud(S);
     if (this._g0) { this.g = this._g0; this._g0 = null; }
   },
+  hudCol() {   // the left HUD column inside the match screen (objectives + stamina); created on demand
+    const host = document.getElementById('match'); if (!host) return null;
+    let c = document.getElementById('hudL'); if (!c) { c = document.createElement('div'); c.id = 'hudL'; host.appendChild(c); }
+    return c;
+  },
+  stamHud(v) {
+    const col = this.cv && this.cv.id === 'field' ? this.hudCol() : null; let el = document.getElementById('stamHud');
+    if (v == null || !col) { if (el) el.classList.add('hidden'); return; }
+    if (!el) { el = document.createElement('div'); el.id = 'stamHud'; el.innerHTML = '<small>STAMINA</small><div><i></i></div><b></b>'; col.insertBefore(el, col.firstChild); }
+    const p = Math.round(U.clamp(v, 0, 1) * 100); el.classList.remove('hidden');
+    if (el._p !== p) { el._p = p; el.querySelector('i').style.width = p + '%'; el.querySelector('b').textContent = p; el.classList.toggle('low', p < 40); }
+  },
   drawRoute(p, col) {
     let px = p.x, py = p.y; const g = this.g; g.setLineDash([6, 5]);
     const sh = this.shake; // stadium pulse: route art jitters for the road QB
@@ -1089,11 +1101,9 @@ const RN = {
       }
     }
     // stamina
-    if (RN.meOf(S) && S.kind === 'scrimmage' && !minimal && !S.setup.attract) {
-      const sx = 16 + SF.l, sy = TC ? 66 + SF.t : H - 108;
-      g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(sx, sy, 120, 8); g.fillStyle = '#3ddc84'; g.fillRect(sx, sy, 120 * RN.meOf(S).stamina, 8);
-      g.fillStyle = '#ccc'; g.font = '600 10px Oswald, sans-serif'; g.textAlign = 'left'; g.fillText('STAMINA', sx, sy - 6);
-    }
+    // v42: stamina is a DOM element in the same left HUD column as the objectives (#hudL), so the two stack and can
+    // never overlap at any screen size (it used to be painted on the canvas underneath the objectives box)
+    this.stamHud(RN.meOf(S) && S.kind === 'scrimmage' && !minimal && !S.setup.attract && !S.replaying ? RN.meOf(S).stamina : null);
     // wind
     if (S.kind !== 'scrimmage') {
       const mph = Math.round(Math.hypot(S.wind.x, S.wind.y) / 0.4889);

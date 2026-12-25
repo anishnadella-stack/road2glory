@@ -65,7 +65,7 @@ input,select,textarea{font-size:max(16px,1em)}            /* iOS zooms the page 
 #tc .q3{right:calc(68px*var(--tcs));bottom:calc(163px*var(--tcs))}
 #tc .q4{right:calc(0px*var(--tcs));bottom:calc(176px*var(--tcs))}
 #tc.pass .p6{right:calc(30px*var(--tcs));bottom:calc(30px*var(--tcs))}
-#tc.pass .p7{right:calc(214px*var(--tcs));bottom:calc(120px*var(--tcs))}
+#tc.pass .p7{right:calc(236px*var(--tcs));bottom:calc(128px*var(--tcs))}   /* v42: clear of receiver 2 */
 /* stick on the right */
 html.tc-lefty #tc .tc-zone{left:auto;right:0}
 html.tc-lefty #tc .tc-ghost{left:auto;right:calc(46px + var(--sar))}
@@ -85,7 +85,7 @@ html.touchui #flash{top:20%;font-size:clamp(16px,5vw,26px)}
 html.touchui #banner{max-width:92vw}
 html.touchui #scorebug{transform:translateX(-50%) scale(var(--bugk,1));transform-origin:top center}
 html.touchui #scorebug.bug-left{left:calc(8px + var(--sal));transform:scale(var(--bugk,1));transform-origin:top left}
-html.touchui #presnap:not(.hidden)~#objHud,html.touchui #pause:not(.hidden)~#objHud{display:none}
+html.touchui #presnap:not(.hidden)~#objHud,html.touchui #pause:not(.hidden)~#objHud,html.touchui #presnap:not(.hidden)~#hudL #objHud,html.touchui #pause:not(.hidden)~#hudL #objHud{display:none}
 
 /* ---------------------------------------------------------------------------------------------------- play calling / pause */
 @media (max-width:760px),(max-height:500px){
@@ -309,3 +309,32 @@ html.touchui #tutor{z-index:25;top:calc(54px + var(--sat));left:calc(8px + var(-
 html.touchui #tutor .tu-text{font-size:13px;line-height:1.35}
 html.touchui #tutor .tu-foot .btn{min-height:34px;padding:4px 10px}
 @media (orientation:landscape) and (max-height:500px){html.touchui #tutor{width:min(330px,38vw);max-height:42vh}}
+
+/* ---------------------------------------------------------------------------------------------------- v42 touch targets
+   On touch screens every tappable control is at least ~36 px tall (sub-tabs, segmented controls, franchise tabs, filters,
+   small icon buttons). Desktop sizes are unchanged. */
+html.touchui .rsub button{min-height:38px;padding:8px 15px}
+html.touchui .seg button{min-height:38px;min-width:38px}
+html.touchui .fr-tabs button{min-height:42px}
+html.touchui .lk-edit{width:30px;height:30px;line-height:28px;font-size:14px;right:-8px;bottom:-6px}
+html.touchui .lk-edit.big{width:34px;height:34px;line-height:32px}
+html.touchui .btn.xs{min-height:34px;padding-top:6px;padding-bottom:6px}
+html.touchui .ls-bar button{min-height:38px}
+/* v42: the 3D-renderer notice never sits on top of an open dialog (it was covering modal buttons on short screens),
+   and on phones it moves to the top edge, clear of the bottom-row controls */
+body:has(#modal:not(.hidden)) .p3d-note,body:has(.pen-card:not(.hidden)) .p3d-note{display:none!important}
+@media (max-height:500px) and (orientation:landscape){.p3d-note{top:calc(6px + var(--sat));bottom:auto}}
+#tc .tc-row .tc-b{min-height:34px;min-width:50px}   /* v42: situational buttons stay tappable on the smallest landscape phones */
+/* v42: play banners stay on screen on short landscape phones (long play descriptions wrapped off the bottom) */
+@media (max-height:500px){
+  .banner{top:max(24%,calc(88px + var(--sat,0px)));padding:0 4vw}.banner .b-main{font-size:clamp(18px,7vh,30px);line-height:1.1;padding:6px 40px}.banner.big .b-main{font-size:clamp(28px,12vh,50px)}.b-grade{margin-top:3px}.b-grade b{font-size:16px}
+}
+html.touchui .chal button,html.touchui .chal .btn{min-height:36px}
+/* v42: on the shortest landscape phones the situational button row reaches the top-right corner, so the objectives
+   chip moves to the top-left, under the stamina bar */
+@media (max-height:360px){html.touchui #hudL #objHud,html.touchui #objHud{right:auto;left:calc(12px + var(--sal));top:calc(92px + var(--sat))}}
+@media (max-height:360px){.banner{top:calc(90px + var(--sat,0px));left:0;right:0;margin:0 auto;width:56vw;padding:0}.banner .b-main{font-size:18px;padding:5px 18px}.banner.big .b-main{font-size:28px}}
+/* v42: long title-button labels wrap instead of being cut off on short landscape phones */
+@media (max-height:500px) and (orientation:landscape){.title-screen .t-btn span{min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.15}.title-screen .t-btn{letter-spacing:.04em}}
+/* v42: the HUD column never shows through the play-call panel or the pause menu */
+#presnap:not(.hidden)~#hudL,#pause:not(.hidden)~#hudL{display:none!important}

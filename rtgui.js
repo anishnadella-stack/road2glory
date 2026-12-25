@@ -373,7 +373,10 @@ const RTGUI = {
       <div class="rtags">${g.tags.map(([t, k]) => this.tag(t, k)).join('')}</div>${stakes.map((x) => `<p class="rstake">${this.esc(x)}</p>`).join('')}
       <div class="rpre-obj"><h5>GAME OBJECTIVES <small>+1 SP each · all three: +2 coach trust</small></h5>${C.week.obj.map((x) => `<div class="robj">◇ ${this.esc(x.t)}</div>`).join('')}</div>
       <p class="dim small">${role === 'starter' ? 'You start.' : role === 'backup' ? 'You are a backup: you will see rotation snaps and garbage time.' : 'You will not play in this game.'} Energy ${Math.round(C.life.energy)} → stamina ${Math.round(U.clamp(C.life.energy / 100, 0.55, 1) * 100)}%.</p>
-      <div class="row mact"><button class="btn gold big" data-m="go">KICK OFF</button><button class="btn ghost" data-m="close">Back</button></div></div>`, (m) => { if (m === 'go') { UI.closeModal(); go(); } });
+      <div class="row mact"><button class="btn gold big" data-m="go">KICK OFF</button><button class="btn ghost" data-m="close">Back</button></div></div>`, (m) => { if (m === 'go') { UI.closeModal();
+        // v38: the first game on a touchscreen offers the touch tutorial (as this player) before kickoff
+        if (typeof TOUCH !== 'undefined' && TOUCH.gameTut(C, go, () => TUTORIAL.start(C, () => this.pregame(C, go)))) return;
+        go(); } });
   },
   // in-game: compact objectives (bottom-left, never over the field's centre) and a non-blocking drive ticker
   hud(MT) {

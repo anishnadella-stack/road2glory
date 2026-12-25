@@ -26,7 +26,7 @@ OVER = """()=>{ const o=[]; for (const e of document.querySelectorAll('#app *, #
   return { wide: document.documentElement.scrollWidth>innerWidth+2, off: o.slice(0,5), small: small.slice(0,5) }; }"""
 async def newpage(b, vw, vh, store=None, prefs="{models:'2d', autoReplay:false, tFull:false}"):
     ctx = await b.new_context(viewport={'width': vw, 'height': vh}, is_mobile=vw < 1100, has_touch=True, device_scale_factor=2)
-    init = f"localStorage.setItem('rtg_prefs', JSON.stringify({prefs}));"
+    init = f"localStorage.setItem('rtg_prefs', JSON.stringify({prefs})); localStorage.setItem('rtg_touch_tut','done');"   # the first-launch tutorial offer has its own test (mtut38.py)
     if store: init += f"if(!sessionStorage.getItem('stubdb')){{sessionStorage.setItem('stubdb', {json.dumps(json.dumps(store['db']))}); sessionStorage.setItem('stubcur', {json.dumps(json.dumps(store['cur']))});}}"
     await ctx.add_init_script(init)
     pg = await ctx.new_page(); pg.on('pageerror', lambda e: errs.append(f'{vw}x{vh} ' + str(e)[:240])); pg.on('console', lambda m: errs.append(f'{vw}x{vh} console: ' + m.text[:200]) if m.type == 'error' and 'favicon' not in m.text else None)
@@ -41,7 +41,9 @@ class Fingers:   # several simultaneous touches through the DevTools protocol (w
     async def _send(s, t, pts=None): await s.cdp.send('Input.dispatchTouchEvent', {'type': t, 'touchPoints': [{'x': x, 'y': y, 'id': i} for i, (x, y) in (pts if pts is not None else s.pts).items()]})
     async def down(s, i, x, y): s.pts[i] = (x, y); await s._send('touchStart')
     async def move(s, i, x, y): s.pts[i] = (x, y); await s._send('touchMove')
-    async def up(s, i): s.pts.pop(i, None); await s._send('touchEnd')
+    async def up(s, i):   # CDP: the points listed in touchEnd are the ones that lift (the others stay down)
+        pt = s.pts.pop(i, None)
+        if pt: await s._send('touchEnd', {i: pt})
     async def cancel(s): s.pts = {}; await s._send('touchCancel', {})
 async def center(pg, sel):
     return await pg.evaluate("(s)=>{ const e=document.querySelector(s); if(!e) return null; if (!e.closest('#tc')) e.scrollIntoView({block:'nearest'}); const r=e.getBoundingClientRect(); return r.width ? [r.left+r.width/2, r.top+r.height/2] : null; }", sel)
@@ -109,6 +111,7 @@ async def drive(pg, F, secs, seen, until=None, vw=844, vh=390, prefer=None):
             await pg.wait_for_timeout(200)
         n += 1
         if not F.pts:
+            await pg.wait_for_timeout(90)   # a quick tap holds its keys ~70 ms by design
             h = await pg.evaluate("()=>IN.held().filter(k=>IN.tDown[k])")
             if h: stuck.append(h)
     return n, stuck

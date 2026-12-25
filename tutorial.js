@@ -8,16 +8,16 @@ const TUTORIAL = {
   K: (k) => `<kbd>${k}</kbd>`,
   // v38: on a touchscreen the same steps name the on-screen buttons instead of keys
   TK: { off: { Space: 'HURDLE', R: 'SPIN', F: 'STIFF ARM', '↑': 'TRUCK', X: 'PROTECT', Z: 'PITCH', B: 'CALL FOR IT', '↓': 'CATCH', C: 'SLIDE', G: 'THROW AWAY', V: 'AUDIBLE', Shift: 'SPRINT', '←': 'JUKE', '→': 'JUKE' },
-    QB: { Space: 'SNAP' }, def: { Space: 'DIVE', '↑': 'TACKLE', R: 'STRIP', '↓': 'PLAY BALL', '←': 'SWIM', '→': 'BULL', Shift: 'SPRINT' }, K: { Space: 'KICK' } },
+    QB: { Space: 'SNAP' }, OL: { Space: 'PUNCH' }, def: { Space: 'DIVE', '↑': 'TACKLE', R: 'STRIP', '↓': 'PLAY BALL', '←': 'SWIM', '→': 'BULL', Shift: 'SPRINT' }, K: { Space: 'KICK' } },
   touchText(t, pos) {
-    const d = ['DE', 'LB', 'CB'].includes(pos), M = Object.assign({}, d ? this.TK.def : this.TK.off, pos === 'QB' ? this.TK.QB : {}, pos === 'K' ? this.TK.K : {});
+    const d = ['DE', 'LB', 'CB'].includes(pos), M = Object.assign({}, d ? this.TK.def : this.TK.off, pos === 'QB' ? this.TK.QB : {}, pos === 'K' ? this.TK.K : {}, pos === 'OL' ? this.TK.OL : {});
     return t.replace(/(<b>)?hold(<\/b>)? <kbd>H<\/kbd> and press <kbd>1<\/kbd>–<kbd>5<\/kbd>/, 'tap <kbd>HOT ROUTE</kbd>, then tap a receiver')
       .replace(/<b>Hold<\/b> <kbd>1<\/kbd>/, '<b>Hold</b> receiver <kbd>1</kbd> (or touch his badge)')
       .replace(/<kbd>W<\/kbd><kbd>A<\/kbd><kbd>S<\/kbd><kbd>D<\/kbd>/g, 'the <kbd>stick</kbd>').replace(/\(the <kbd>stick<\/kbd>\)/g, '(the <kbd>stick</kbd>)')
       .replace(/[Pp]ress <kbd>A<\/kbd> \/ <kbd>D<\/kbd>/g, 'push the <kbd>stick</kbd> left / right').replace(/<kbd>A<\/kbd> \/ <kbd>D<\/kbd>/g, 'the <kbd>stick</kbd> left / right').replace(/<kbd>W<\/kbd>/g, 'the <kbd>stick</kbd> forward')
       .replace(/<kbd>←<\/kbd> (or|\/) <kbd>→<\/kbd>/g, '<kbd>JUKE</kbd>')
       .replace(/<kbd>([^<]+)<\/kbd>/g, (m, k) => M[k] ? `<kbd>${M[k]}</kbd>` : m)
-      .replace(/a number until the meter/, 'a receiver button until the meter').replace(/hold a direction/, 'hold the stick');
+      .replace(/press <kbd>CALL FOR IT<\/kbd> when you're the trailer/, 'tap <kbd>TRAILER</kbd> when you\'re the trailer').replace(/<kbd>SPRINT<\/kbd>/, '<kbd>SPRINT</kbd> (or push the stick to its edge)').replace(/a number until the meter/, 'a receiver button until the meter').replace(/hold a direction \(the <kbd>stick<\/kbd>\)/, 'hold the <kbd>stick</kbd> sideways').replace(/hold a direction/, 'hold the stick');
   },
   stepsFor(pos) {
     const K = this.K, moved = (S, d) => S.user && S.snapT != null && Math.hypot(S.user.x - S.user.startX, S.user.y - S.user.startY) > d;
@@ -43,7 +43,7 @@ const TUTORIAL = {
       { play: 'wrpass', text: `As the ball arrives press ${K('↓')} to catch it.`, check: (S) => S.caught === S.user },
       { play: 'wrpass', text: `After the catch you're a ball carrier: press ${K('←')} / ${K('→')} to juke.`, check: (S) => S.carrier === S.user && S.user.move === 'juke' },
       { play: 'wrpass', text: `Hold ${K('Shift')} after the catch to turbo away.`, check: (S) => S.carrier === S.user && S.user.turbo },
-      Object.assign({}, common.lateral, { play: 'wrpass', check: (S) => (S.laterals || 0) > 0 && S.latFrom === S.user }),
+      Object.assign({}, common.lateral, { play: 'wrpass', check: (S) => (S.laterals || 0) > 0 && (S.latFrom === S.user || (S.latTo === S.user && S.carrier === S.user)) }),
     ];
     if (pos === 'QB') return [
       { play: 'pass', text: `You're under center for a pass. Press ${K('Space')} to <b>snap</b> the ball.`, check: (S) => S.phase === 'live' },
@@ -60,14 +60,19 @@ const TUTORIAL = {
       { play: 'run', pre: true, text: `Before the snap, press ${K('A')} / ${K('D')} to <b>shade</b> your alignment. Don't cross the line early — that's offside.`, check: (S, T) => S.user && Math.abs(S.user.y - T.y0) > 0.5 },
       { play: 'pass', text: `Explode off the ball: move forward (${K('W')}) the instant the ball is snapped for a <b>great get-off</b>.`, check: (S) => S.user.gotOff },
       { play: 'pass', text: `When a blocker engages you, press ${K('←')} for a <b>finesse</b> move or ${K('→')} for a <b>power</b> move.`, check: (S) => !!S.ev.rushMove },
-      { play: 'run', text: `Make a tackle: run into the ball carrier. ${K('Space')} dives, ${K('↑')} is a hit stick.`, check: (S) => S.ev.tackler === S.user || S.ev.assists.includes(S.user) },
-      { play: 'run', text: `Near the carrier, press ${K('R')} to go for a <b>strip</b>.`, check: (S) => S.user.move === 'strip' },
+      { play: 'run', text: `Make a tackle: run into the ball carrier. ${K('Space')} dives, ${K('↑')} is a hit stick.`, solo: true, check: (S) => S.ev.tackler === S.user || S.ev.assists.includes(S.user) },
+      { play: 'run', solo: true, text: `Near the carrier, press ${K('R')} to go for a <b>strip</b>.`, check: (S) => S.user.move === 'strip' },
     ];
     if (pos === 'LB' || pos === 'CB') return [
       { play: 'pass', pre: true, text: `Before the snap, press ${K('A')} / ${K('D')} to <b>shade</b> your alignment. Your assignment (man or zone) is shown on the play call.`, check: (S, T) => S.user && Math.abs(S.user.y - T.y0) > 0.5 },
       { play: 'pass', text: `After the snap, play your assignment with ${K('W')}${K('A')}${K('S')}${K('D')} — stay between your man and the end zone.`, check: (S) => moved(S, 4) },
       { play: 'pass', text: `When the ball is in the air, press ${K('↓')} to play the ball.`, check: (S) => S.thrown && S.user.uCatch != null },
-      { play: 'run', text: `Make a tackle: run into the ball carrier. ${K('Space')} dives, ${K('↑')} lands a hit stick.`, check: (S) => S.ev.tackler === S.user || S.ev.assists.includes(S.user) },
+      { play: 'run', text: `Make a tackle: run into the ball carrier. ${K('Space')} dives, ${K('↑')} lands a hit stick.`, solo: true, check: (S) => S.ev.tackler === S.user || S.ev.assists.includes(S.user) },
+    ];
+    if (pos === 'OL') return [
+      { play: 'run', text: `Run block: the ball snaps on its own. Steer into the defender with the red ring using ${K('W')}${K('A')}${K('S')}${K('D')} and stay on him.`, check: (S) => S.user && !!S.user.eng },
+      { play: 'pass', text: `Pass protection: when the rusher engages you, press ${K('Space')} to <b>punch</b> — it stuns him and buys your QB time.`, check: (S) => S.user && S.user.punch > 0 && !!S.user.eng },
+      { play: 'pass', text: `Stay square: slide with ${K('A')} / ${K('D')} to mirror him and keep him off the QB until the ball is out.`, check: (S) => S.thrown && S.user && !S.user.down },
     ];
     // kicker
     return [
@@ -91,7 +96,7 @@ const TUTORIAL = {
     MATCH.C = C; const M = MATCH.newMatch(C, Math.min(C.season ? C.season.gi : 0, ((C.season && C.season.schedule) || [1]).length - 1));
     M.weather = { type: 'clear', temp: 70, night: false }; M.wind = { x: 0, y: 0 }; M.windMph = 0; M.rival = false; M.po = false; M.mom = -30;
     MATCH.M = M; this.M = M;
-    this.steps = this.stepsFor(C.player.pos); this.i = 0; this.audibled = false;
+    this.steps = this.touchSteps(C.player.pos, this.stepsFor(C.player.pos)); this.i = 0; this.audibled = false;
     UI.show('match'); IN.active = true;
     if (!RN.cv) RN.init(document.getElementById('field')); else RN.resize();
     RN.crowdKey = null; RN.initAgents(MATCH.fieldInfo()); MATCH.renderBug(); MATCH.hidePanels();
@@ -104,7 +109,7 @@ const TUTORIAL = {
       if (IN.p('Escape')) { IN.flush(); return this.exit(); }
       if (IN.p('Enter')) { IN.flush(); this.advance(true); return; }
       const S = this.S, st = this.steps[this.i];
-      if (S.phase === 'pre' && S.kind === 'scrimmage' && S.userSlot === 'QB' && S.user && IN.p('KeyV')) { this.audible(); return; }
+      if (S.phase === 'pre' && S.kind === 'scrimmage' && S.userSlot === 'QB' && S.user && IN.p('KeyV')) { IN.flush(); this.audible(); return; }   // v38: flush, or the same press re-audibles every frame and the step never checks
       acc += dt; let first = true;
       while (acc >= PHY.DT) { stepPlay(this.S, PHY.DT, IN); if (first) { IN.flush(); first = false; } acc -= PHY.DT; if (this.S.over) break; }
       RN.follow(this.S, dt); RN.draw(this.S, MATCH.fieldInfo());
@@ -126,7 +131,10 @@ const TUTORIAL = {
     else play = this.pickPlay(st.play);
     const s = MATCH.setupFor(kind, play, def ? (st.play === 'pass' ? 'C1' : 'C3') : 'C3');
     s.practice = true; s.pulse = { v: 0, vsUser: false };
-    this.S = createPlay(s); this.msgShown = 0; this.y0 = this.S.user ? this.S.user.y : 0; this.aim0 = this.S.kick ? this.S.kick.aim : 0;
+    if (st.solo) s.soloTackle = true;   // v38: tackling steps — the other defenders pursue but leave the tackle to you, so you can actually try it
+    this.S = createPlay(s);
+    if (/^(wrpass|rbpass)$/.test(st.play) && this.S.user) this.S.setup.forceTarget = this.S.user.slot;   // v38: catching steps — the ball comes to you, so there is something to catch
+    this.msgShown = 0; this.y0 = this.S.user ? this.S.user.y : 0; this.aim0 = this.S.kick ? this.S.kick.aim : 0;
     if (!['QB'].includes(C.player.pos) && kind === 'scrimmage') this.S.snapAt = st.pre ? 3.2 : 1.1;
     RN.follow(this.S, 0, true); this.render(false);
   },
@@ -134,6 +142,17 @@ const TUTORIAL = {
     const S = this.S, cur = S.setup.play, same = PLAYS.filter((p) => p.form === cur.form && p !== cur);
     if (!same.length) return; const s = MATCH.setupFor('scrimmage', U.pick(same), S.setup.defCall); s.practice = true; s.pulse = { v: 0, vsUser: false };
     this.S = createPlay(s); this.msgShown = 0; this.audibled = true; MATCH.flash('AUDIBLE · ' + s.play.name.toUpperCase());
+  },
+  // v38: touchscreens get the same steps plus the ones only a touchscreen has (throwing by touching a receiver on the field,
+  // tapping the field to snap). Each one is checked by doing it, like every other step.
+  touchSteps(pos, list) {
+    if (typeof TOUCH === 'undefined' || !TOUCH.active) return list;
+    const out = list.slice();
+    if (pos === 'QB') {
+      out.splice(1, 0, { play: 'pass', touch: true, text: 'Snap it a different way: <b>tap anywhere on the field</b> (SNAP works too — use whichever is easier).', check: (S) => S.phase === 'live' && TOUCH._fieldSnapAt && Date.now() - TOUCH._fieldSnapAt < 8000 });
+      const i = out.findIndex((x) => /BULLET/.test(x.text)); out.splice(i < 0 ? 3 : i + 1, 0, { play: 'pass', touch: true, text: 'Throw without the buttons: <b>touch a receiver\'s coloured badge on the field</b> and let go. Hold longer for more zip.', check: (S) => S.thrown && TOUCH._badgeAt && Date.now() - TOUCH._badgeAt < 8000 });
+    }
+    return out;
   },
   advance(skip) {
     this.i++; this.audibled = false;
@@ -151,7 +170,8 @@ const TUTORIAL = {
   },
   finish() {
     cancelAnimationFrame(this.raf);
-    const C = this.C, first = !C.tutorialDone; C.tutorialDone = true; if (first) C.player.sp += 2;
+    const C = this.C, first = !C.tutorialDone; C.tutorialDone = true; if (first && !C.scratch) C.player.sp += 2;
+    if (typeof TOUCH !== 'undefined' && TOUCH.active) TOUCH.tut('done');   // v38: this device has been through the touch tutorial
     document.getElementById('tutor').classList.add('hidden');
     UI.modal(`<div class="story"><div class="kicker">TUTORIAL COMPLETE</div><h2>YOU'RE READY</h2><p>You can replay the tutorial any time from <b>Save / Settings</b>, and every control is listed under <b>Controls</b>.${first ? ' <b>+2 skill points</b> for finishing.' : ''}</p><div class="choices"><button class="btn gold" data-m="ok">LET'S GO</button></div></div>`, () => { UI.closeModal(); this.exit(); });
   },

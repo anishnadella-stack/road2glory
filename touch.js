@@ -79,6 +79,29 @@ const TOUCH = {
     if (!rf || document.fullscreenElement) return lock();
     try { const p = rf.call(de, { navigationUI: 'hide' }); if (p && p.then) p.then(lock).catch(() => { }); else lock(); } catch (e) { }
   },
+  // ---------------------------------------------------------------- v38: first time on a touchscreen → offer the tutorial
+  // Stored per device (not per account): the controls are different here even for a player with years of saves.
+  tut(v) { try { if (v !== undefined) localStorage.setItem('rtg_touch_tut', v); return localStorage.getItem('rtg_touch_tut'); } catch (e) { return v || null; } },
+  wantTut() { return this.active && !this.tut() && !this._tutAsked; },
+  // title screen: first launch on this device
+  offerTut(onPlay) {
+    if (!this.wantTut()) return false; this._tutAsked = true;
+    UI.modal(`<div class="story"><div class="kicker">FIRST TIME ON THIS DEVICE</div><h2>LEARN THE TOUCH CONTROLS</h2>
+      <p>On a touchscreen you play with a stick under your left thumb and buttons that change with the play. The interactive tutorial puts you on the field to try each one — snap, throw, run, tackle or kick — and moves on when you've done it.</p>
+      <p class="dim">Takes about two minutes. It's in <b>Practice</b> on the title screen any time.</p>
+      <div class="row mact"><button class="btn gold big" data-m="go">START THE TUTORIAL</button><button class="btn ghost" data-m="later">Later</button><button class="btn ghost" data-m="no">I know the controls</button></div></div>`,
+      (m) => { if (m === 'go') { UI.closeModal(); onPlay(); } else if (m === 'later') UI.closeModal(); else if (m === 'no') { this.tut('skip'); UI.closeModal(); } });
+    return true;
+  },
+  // first live game on this device (if the title offer was put off): learn as your own player, or play
+  gameTut(C, play, learn) {
+    if (!this.active || this.tut() || this._gameAsked) return false; this._gameAsked = true;
+    UI.modal(`<div class="story"><div class="kicker">FIRST GAME ON THIS DEVICE</div><h2>TRY THE CONTROLS FIRST?</h2>
+      <p>A short interactive tutorial as your ${U.esc((typeof POSITIONS !== 'undefined' && POSITIONS[C.player.pos] && POSITIONS[C.player.pos].name) || C.player.pos)}: every touch button you'll use, on the field, one at a time.</p>
+      <div class="row mact"><button class="btn gold big" data-m="learn">TUTORIAL FIRST</button><button class="btn ghost" data-m="play">Play now</button><button class="btn ghost" data-m="no">Don't ask again</button></div></div>`,
+      (m) => { UI.closeModal(); if (m === 'learn') learn(); else { if (m === 'no') this.tut('skip'); play(); } });
+    return true;
+  },
   inGame() { const m = document.getElementById('match'); return !!m && !m.classList.contains('hidden'); },
   // ---------------------------------------------------------------- DOM
   build() {
@@ -124,6 +147,7 @@ const TOUCH = {
     }
     if (S.phase === 'pre') {
       if (me.team === 'O' && S.user === me && S.userSlot === 'QB' && S.kind === 'scrimmage') {
+        if (this.hot && this._hotS !== S) this.hot = false;   // a new play starts with the normal pre-snap buttons
         if (this.hot) return { key: 'hot', stick: false, hint: 'Tap a receiver to change his route', btns: this.recvBtns(S, me, true).concat([B('hotx', null, 'DONE', 'p7', { act: 'hot', cls: 'sm' })]) };
         const b = [B('snap', 'Space', 'SNAP', 'p0', { cls: 'pri' }), B('hot', null, 'HOT ROUTE', 'p1', { act: 'hot' })];
         if (!(S.setup && S.setup.mp)) b.push(B('aud', 'KeyV', 'AUDIBLE', 'p2', { tap: true }));
@@ -220,7 +244,7 @@ const TOUCH = {
     const t = e.target, sys = t.closest && t.closest('[data-sys]');
     if (sys) { e.preventDefault(); return this.sys(sys.dataset.sys); }
     const bEl = t.closest && t.closest('[data-b]');
-    const f = { id: e.pointerId, kind: null, x0: e.clientX, y0: e.clientY, src: 'f' + e.pointerId + ':' + (this._n = (this._n || 0) + 1), codes: new Set() };
+    const f = { id: e.pointerId, t0: performance.now(), kind: null, x0: e.clientX, y0: e.clientY, src: 'f' + e.pointerId + ':' + (this._n = (this._n || 0) + 1), codes: new Set() };
     if (bEl) {
       const b = ((this.spec && this.spec.btns) || []).find((x) => x.id === bEl.dataset.b); if (!b) return;
       e.preventDefault(); f.kind = 'btn'; f.btn = b; f.el = bEl; bEl.classList.add('on');
@@ -228,9 +252,9 @@ const TOUCH = {
       this.pressBtn(f, b);
     } else {
       const S = this.play(), r = this.spec && this.spec.pass && S ? this.hitRecv(S, e.clientX, e.clientY) : null;
-      if (r) { e.preventDefault(); const b = this.spec.btns.find((x) => x.recv === r.i); if (!b) return; f.kind = 'btn'; f.btn = b; this.pressBtn(f, b); }
+      if (r) { e.preventDefault(); const b = this.spec.btns.find((x) => x.recv === r.i); if (!b) return; f.kind = 'btn'; f.btn = b; this._badgeAt = Date.now(); this.pressBtn(f, b); }
       else if (this.spec && this.spec.stick && this.inZone(e.clientX, e.clientY)) { e.preventDefault(); f.kind = 'stick'; this.stickStart(f, e.clientX, e.clientY); }
-      else if (this.spec && this.spec.fieldTap) { e.preventDefault(); IN.tTap(this.spec.fieldTap); if (navigator.vibrate && this.pref('tBuzz', true)) try { navigator.vibrate(8); } catch (er) { } return; }   // snap / kick meter: a tap anywhere
+      else if (this.spec && this.spec.fieldTap) { e.preventDefault(); IN.tTap(this.spec.fieldTap); if (this.spec.key.startsWith('qbpre')) this._fieldSnapAt = Date.now(); if (navigator.vibrate && this.pref('tBuzz', true)) try { navigator.vibrate(8); } catch (er) { } return; }   // snap / kick meter: a tap anywhere
       else return;   // let the tap reach the game underneath (play cards, replay bar...)
     }
     try { this.el.setPointerCapture(e.pointerId); } catch (er) { }
@@ -249,6 +273,10 @@ const TOUCH = {
     if (f.kind === 'stick') this.stickEnd();
   },
   releaseFinger(f) {
+    // a very quick tap still holds its keys for ~2 frames, so held-key actions (hot route = H + number, protect, sprint)
+    // register even when the finger is up before the next game step
+    const age = performance.now() - (f.t0 || 0);
+    if (age < 70 && f.codes.size && !f.late) { f.late = true; const src = f.src; setTimeout(() => IN.tReleaseSrc(src), 70 - age); if (f.el) f.el.classList.remove('on'); f.codes.clear(); return; }
     IN.tReleaseSrc(f.src); f.codes.clear();
     if (f.el) f.el.classList.remove('on'); if (f.timer) { clearTimeout(f.timer); f.timer = 0; }
   },
@@ -259,7 +287,7 @@ const TOUCH = {
   },
   press(f, code) { if (!code) return; IN.tPress(code, f.src); f.codes.add(code); },
   pressBtn(f, b) {
-    if (b.act === 'hot') { this.hot = !this.hot; this.key = ''; return; }
+    if (b.act === 'hot') { this.hot = !this.hot; this._hotS = this.play(); this.key = ''; return; }
     if (b.hotRoute) { IN.tPress('KeyH', f.src); this.press(f, b.code); return; }
     if (b.tap) { IN.tTap(b.code); return; }
     if (b.code === 'juke') return this.press(f, this.jukeKey());

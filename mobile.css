@@ -304,3 +304,8 @@ html.touchui .bpost .bg-f .bcont{margin:0!important;min-width:260px;min-height:5
   .p3d-note{flex-wrap:wrap;gap:6px 10px;bottom:calc(8px + var(--sab));max-width:calc(100vw - 16px);font-size:12px;padding:8px 10px}
   .p3d-note span{flex:1 1 100%;order:3}
 }
+/* the tutorial card sits above the touch layer (its Skip / Leave buttons must be tappable) and stays compact */
+html.touchui #tutor{z-index:25;top:calc(54px + var(--sat));left:calc(8px + var(--sal));width:min(380px,46vw);padding:8px 12px;font-size:12.5px;max-height:48vh;overflow:auto}
+html.touchui #tutor .tu-text{font-size:13px;line-height:1.35}
+html.touchui #tutor .tu-foot .btn{min-height:34px;padding:4px 10px}
+@media (orientation:landscape) and (max-height:500px){html.touchui #tutor{width:min(330px,38vw);max-height:42vh}}

@@ -1352,12 +1352,14 @@ function tackles(S, dt) {
   const c = S.carrier; if (!c || c.down) return;
   if (S.tush && !S.tush.done && c.slot === 'QB') return;
   if (S.wrap) { wrapStep(S, dt); return; }   // v34: a pile is being resolved
+  if (S.setup.soloTackle && !c.isUser) { const sp = Math.hypot(c.vx, c.vy), cap = c.maxSpd * 0.68; if (sp > cap) { c.vx *= cap / sp; c.vy *= cap / sp; } }   // v39 tutorial tackle steps: practice tempo, so you can get there
   if (S.grasp) { graspStep(S, dt); return; }   // v38: a passer in the grasp still gets a moment to throw
   // bobble: a ball jarred loose in the carrier's hands — secured after ~0.6 s unless someone gets to it first
   if (c.bob != null) { if (S.t - c.bob > 0.6) { c.bob = null; if (c.isUser) S.msgs.push('SECURED IT'); } else { c.vx *= 0.985; c.vy *= 0.985; } }
   const touching = [];
   for (const d of S.P) {
     if (d.team === c.team || d.down || d.tackleCD > 0) continue;
+    if (S.setup.soloTackle && !d.isUser) { if (U.dist(c, d) < c.rad + d.rad + 0.45) { c.vx *= 0.9; c.vy *= 0.9; d.holdUp = c; } continue; }   // v38 tutorial: the others hold him up, the tackle is yours
     const reach = c.rad + d.rad + 0.42 + (d.move === 'dive' ? 0.9 : 0) + (d.move === 'strip' ? 0.2 : 0);
     if (U.dist(c, d) < reach) touching.push(d);
   }
@@ -1906,6 +1908,7 @@ function lateral(S, c, tgt, o) {
   if ((px - c.x) * dir > 0) px = c.x - dir * 0.15; // must go backward (or flat)
   const b = S.ball; b.st = 'lat'; b.holder = null; b.x = c.x; b.y = c.y; b.z = 1.1; b.vx = (px - c.x) / T; b.vy = (py - c.y) / T; b.vz = 0.5 * PHY.G * T; b.wobble = 0.15;
   S.lat = { from: c, tgt, t0: S.t, T, px, py, tried: new Set(), toss: !!o.toss };
+  S.latTo = tgt;   // v38: who the last pitch went to (the tutorial counts being the trailer)
   if (S.kind === 'scrimmage' && (px - c.x) * dir > 0.4 && (S.thrown || (c.x - S.los) * dir > 0)) maybeFlag(S, 'ifp', c, 6, { spot: c.x });   // pitched forward: that's a (second / illegal) forward pass
   S.carrier = null; c.tossT = S.t;
   if (!o.toss) { S.laterals = (S.laterals || 0) + 1; S.latFrom = S.latFrom || c; S.msgs.push(c.slot === 'QB' && !S.thrown ? 'PITCH!' : 'LATERAL!'); sfx(S, 'roar', { v: 0.5 }); }

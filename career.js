@@ -124,10 +124,12 @@ const CAREER = {
     $('tSet').onclick = () => UI.settingsModal();
     $('tQuick').onclick = () => MP.menu({ quick: true });
     $('tPrac').onclick = () => this.practiceFlow();
+    // v38: first launch on a touchscreen (any account, new or old): offer the touch tutorial — unless another dialog is up
+    if (typeof TOUCH !== 'undefined' && document.getElementById('modal').classList.contains('hidden')) TOUCH.offerTut(() => this.practiceFlow());
   },
   // v38: the interactive tutorial at any position with a throwaway player (nothing is saved, no slot is used)
   practiceFlow() {
-    const P = ['QB', 'HB', 'WR', 'DE', 'LB', 'CB', 'K'].filter((p) => POSITIONS[p] && ARCHETYPES[p]);
+    const P = ['QB', 'HB', 'WR', 'OL', 'DE', 'LB', 'CB', 'K'].filter((p) => POSITIONS[p] && ARCHETYPES[p]);
     UI.modal(`<h2>PRACTICE</h2><p class="dim">Pick a position. Each one walks you through its controls on the field${typeof TOUCH !== 'undefined' && TOUCH.active ? ' with the touch buttons' : ''}. Nothing is saved.</p>
       <div class="prac-pos">${P.map((p) => `<button class="btn big ghost" data-m="p:${p}"><b>${p}</b><small>${U.esc(POSITIONS[p].name)}</small></button>`).join('')}</div>
       <div class="row end"><button class="btn ghost" data-m="close">Cancel</button></div>`, (m) => {

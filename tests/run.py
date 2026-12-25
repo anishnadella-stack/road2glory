@@ -79,6 +79,7 @@ TESTS = [
     ('career-ui-browser', 'browser', 'browser/ui35.py', ['{port}'], 'browser', 900, [r'UI35 PASS'], [r'PAGEERR', r'DEAD ']),
     ('saves-browser', 'browser', 'browser/saves36.py', ['{port}'], 'browser', 600, [r'SAVES36 PASS'], [r'FAIL ']),
     ('postgame-browser','browser', 'browser/post37.py', ['{port}'], 'browser', 900, [r'POST37 PASS'], [r'FAIL ']),
+    ('mobile-tutorial','browser', 'browser/mtut38.py', ['{port}'], 'browser', 2400, [r'MTUT38 PASS'], [r'(?m)^FAIL ']),   # v38 touch tutorial, every position, touches only
     ('mobile',        'browser', 'browser/mobile38.py', ['{port}'], 'browser', 2400, [r'MOBILE38 PASS'], [r'(?m)^FAIL ']),   # v38 phones / tablets: layouts, touch gameplay, PWA, cross-device saves
     ('mp-challenge',  'browser', 'browser/mpchal33.py', ['{port}', 'run'], 'browser', 900, [r'"stateIdentical": true'], [r'PAGEERR']),
 ]

@@ -715,7 +715,7 @@ const MATCH = {
     const cbc = M.usCol, opp = M.oppCol;
     const trust = this.C.life.coachTrust || 50;
     const s = {
-      kind, los: M.ballOn, hashY: M.hashY, play, defCall: defCall || CALLER.defense(M), user: this.userBlock(),
+      kind, career: true, los: M.ballOn, hashY: M.hashY, play, defCall: defCall || CALLER.defense(M), user: this.userBlock(),
       offR: us ? M.ourR : M.oppR, defR: us ? M.oppR : M.ourR, offCol: us ? cbc : opp, defCol: us ? opp : cbc,
       userSide: this.isDefUser() ? 'D' : 'O', firstDownX: M.mark, down: M.down, disc: typeof PEN !== 'undefined' ? { O: PEN.teamDisc(us ? M.usAbbr : M.oppAbbr), D: PEN.teamDisc(us ? M.oppAbbr : M.usAbbr) } : null, wind: M.wind, diff, press: this._press,
       pulse: { v: this.pulse() / 100, vsUser: !M.home }, weather: WEATHER.mods(M.weather), level: M.level,
@@ -816,6 +816,7 @@ const MATCH = {
       while (this.acc >= PHY.DT) { stepPlay(this.S, PHY.DT, IN); if (first) { IN.flush(); first = false; } this.acc -= PHY.DT; if (this.S.over) break; }
       this.clockTick(dt);
       if (this.S.cancelled) return;
+      if (!this.M.simGame) try { BOOTH.live(this.S, this.M); } catch (e) { }   // v46: QB cadence before the snap, yard-line calls on breakaways
       RN.follow(this.S, dt); RN.draw(this.S, this.fieldInfo());
       REPLAY.record(this.S, dt);
       if (this.S.sfx && this.S.sfx.length) { for (const e of this.S.sfx) AUDIO.play(e); this.S.sfx.length = 0; }
@@ -824,7 +825,8 @@ const MATCH = {
       if (this.S.phase === 'dead' && this.S.result && !this.bannerOn) { if (!this.M.simGame) OFFICIALS.call(this.S, this.M.level); this.banner(this.S.result); }
       if (this.S.over) {
         cancelAnimationFrame(this.raf); this.bannerOn = false; const rec = REPLAY.finish(); this.lastRec = rec;
-        const go = () => { if (rec && PREFS.d.autoReplay && !this.M.simGame && REPLAY.worth(this.S.result)) { document.getElementById('banner').classList.add('hidden'); REPLAY.play(this, rec, () => this.playDone()); } else this.playDone(); };
+        const ff = rec && PREFS.d.autoReplay && !this.M.simGame ? REPLAY.foulFocus(rec) : null;
+        const go = () => { if (ff) { document.getElementById('banner').classList.add('hidden'); REPLAY.play(this, rec, () => this.playDone(), { focus: ff }); } else if (rec && PREFS.d.autoReplay && !this.M.simGame && REPLAY.worth(this.S.result)) { document.getElementById('banner').classList.add('hidden'); REPLAY.play(this, rec, () => this.playDone()); } else this.playDone(); };
         const Rz = this.S.result, u = this.S.user, scored = u && Rz && SCOREEV.celebrates(Rz) && (this.S.carrier === u || this.S.caught === u || this.S.intBy === u);
         if (scored && !this.M.simGame) this.celebrate(go); else go();
       }
@@ -925,7 +927,7 @@ const MATCH = {
     const usOff = off === 'us', pts = R.td || R.defTD ? 6 : R.kind === 'fg' && R.good ? 3 : 0;
     const offScoreAfter = M.score[off] + (R.td || (R.kind === 'fg' && R.good) ? pts : 0), defScoreAfter = M.score[def] + (R.defTD ? 6 : 0);
     const goAhead = (R.td || (R.kind === 'fg' && R.good)) ? (M.score[off] <= M.score[def] && offScoreAfter > M.score[def]) : R.defTD ? (M.score[def] <= M.score[off] && defScoreAfter > M.score[off]) : false;
-    const facts = { R, off, def, offName: name(off), defName: name(def), whoName: BOOTH.nameOf(S && (S.caught || S.carrier), carrierIsUser) || who, defWho: BOOTH.nameOf(defP, defIsUser), isUser: carrierIsUser || defIsUser, homeOff, usOff, late: M.q >= 4 && M.clock < 300 || late, goAhead, down: M.down, toGo: M.toGo, wasFourth: M.down === 4 };
+    const facts = { R, off, def, offName: name(off), defName: name(def), whoName: BOOTH.nameOf(S && (S.caught || S.carrier), carrierIsUser) || who, defWho: BOOTH.nameOf(defP, defIsUser), isUser: carrierIsUser || defIsUser, homeOff, usOff, late: M.q >= 4 && M.clock < 300 || late, goAhead, down: M.down, toGo: M.toGo, wasFourth: M.down === 4, tipCatch: !!(S && S.pass && S.pass.tipped && S.caught), contested: !!(S && S.caught && S.catchContest > 0.5), counted: !!(S && S._countdown) };
     if (R.conv) {   // v35: a try is called as a try, never as a touchdown
       const ev = SCOREEV.classify(R), good = ev === 'two_good', theirs = ev === 'def_two';
       (good ? homeOff : theirs ? !homeOff : !homeOff) ? AUDIO.pop(good || theirs ? 1 : 0.7) : AUDIO.groan();

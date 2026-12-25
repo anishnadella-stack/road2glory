@@ -404,7 +404,8 @@ function mpHandoff(S) {
 function catchMeter(S) {
   const P = S.pass; if (!S.thrown || !P || P.away || S.ball.st !== 'air' || S.cm) return;
   const tArr = P.t0 + P.T; if (tArr - S.t > 0.8) return;
-  const tg = P.target, owner = tg && tg.isUser ? tg : P.thrower && P.thrower.isUser && P.thrower.team === (tg && tg.team) ? P.thrower : null;
+  // v46: in career mode a QB only throws it — the catch (and its 50/50 meter) belongs to the receiver
+  const tg = P.target, owner = tg && tg.isUser ? tg : !S.setup.career && P.thrower && P.thrower.isUser && P.thrower.team === (tg && tg.team) ? P.thrower : null;
   if (!tg) return;
   let cd = 99; for (const o of S.P) if (o.team !== tg.team && !o.down) cd = Math.min(cd, Math.hypot(o.x - P.land.x, o.y - P.land.y));
   S.cm = { owner, tg, tArr, t0: S.t, open: cd > 2.6, cd, q: null };
@@ -476,7 +477,7 @@ function stepPlay(S, dt, inp) {
   else if (S.ball.st !== 'snap' && S.ball.st !== 'tee' && S.ball.st !== 'dead') ballPhysics(S, dt, false);
   if (S.setup.mp && S.carrier && !S.carrier.isUser && S.ball.st === 'held') mpHandoff(S);
   catchMeter(S);
-  if (S.carrier && S.phase === 'live' && !(S.setup.practice && S.setup.userSide === 'O')) tackles(S, dt);
+  if (S.carrier && S.phase === 'live') tackles(S, dt);
   if (S.phase === 'live') checkEnd(S);
   // v34: high-school tries and overtime: the ball is dead the moment the defence has it (no return); an interception waits for its in-bounds check
   if (S.phase === 'live' && S.setup.deadOnChange && S.carrier && S.carrier.team === 'D' && !(S.secure && S.t - S.secure.t <= 0.18) && S.kind === 'scrimmage') endPlay(S, 'tackle', S.carrier.x);
@@ -710,7 +711,8 @@ function userCarrier(S, p, dx, dy, sprint, inp) {
   // ball carrier moves (CFB-style)
   if (!p.down && !p.inAir && p.moveCD <= 0) {
     const sp = Math.hypot(p.vx, p.vy), [fx, fy] = sp > 0.5 ? [p.vx / sp, p.vy / sp] : p.face;
-    const jL = inp.p('ArrowLeft') || inp.p('KeyQ'), jR = inp.p('ArrowRight') || inp.p('KeyE');
+    // v46: E dives (anyone, QB included, for the extra yard), V slides / gives himself up; C still dives (legacy)
+    const jL = inp.p('ArrowLeft') || inp.p('KeyQ'), jR = inp.p('ArrowRight');
     if (jL || jR) {
       const side = (jR ? 1 : -1) * (p.camDir || S.camDir); // screen right/left -> world
       const jk = nr(p.R.JKM) * (hasAb(p, 'juke') ? 1.25 : 1);
@@ -727,9 +729,8 @@ function userCarrier(S, p, dx, dy, sprint, inp) {
     else if (inp.p('KeyF')) { p.move = 'stiff'; p.moveT = 0.75; p.moveCD = 0.9; S.msgs.push('STIFF ARM'); S.ev.stiffs = (S.ev.stiffs || 0) + 1; }
     else if (inp.p('ArrowUp') || inp.p('KeyT')) { p.move = 'truck'; p.moveT = 0.5; p.moveCD = 0.9; p.burst = 0.5; S.msgs.push('TRUCK'); }
     else if (inp.p('Space')) { p.move = 'hurdle'; p.moveT = 0.6; p.moveCD = 1.2; p.inAir = true; p.vz = 3.6; p.z = 0.01; S.msgs.push('HURDLE'); }
-    else if (inp.p('KeyC')) {
-      if (p.slot === 'QB') ST.voluntaryDown(S, p);
-      else { p.move = 'dive'; p.moveT = 0.4; p.vx += fx * 2.5; p.vy += fy * 2.5; p.inAir = true; p.vz = 1.2; p.z = 0.01; S.diveEnd = true; }
+    else if (inp.p('KeyE') || inp.p('KeyC')) {
+      { p.move = 'dive'; p.moveT = 0.4; p.vx += fx * 2.5; p.vy += fy * 2.5; p.inAir = true; p.vz = 1.2; p.z = 0.01; S.diveEnd = true; }
     }
   }
   markTrailers(S, p, p.team === 'O' ? 1 : -1);
@@ -786,7 +787,7 @@ function passRushMove(S, p, kind, dx, dy) {
 // --------------------------------------------------------------------
 function aiScrimmage(S, p, dt) {
   if (S.phase !== 'live') return [0, 0, false];
-  if (S.setup.practice && S.setup.userSide === 'O' && p.team === 'D') return [0, 0, false];
+  // v46: position-battle reps are live — the defense covers, rushes, pursues and tackles like in a game (they used to stand still)
   const b = S.ball, car = S.carrier;
   if (p.team === 'O' && S.play && S.play.seq && S.tr && !S.tr.done && p === b.holder) { const r = aiTrick(S, p, dt); if (r) return r; }
   if (p === car && !(p.slot === 'QB' && !S.thrown && !S.runPhase)) return aiCarrier(S, p);
@@ -825,7 +826,7 @@ function aiOffense(S, p, dt) {
     const m = S.mesh, q = qbOf(S);
     const dq = U.dist(p, q);
     if ((dq < 1.3 && S.t - S.snapT > 0.35) || (S.t - S.snapT > 1.4 && (dq < 1.4 || !p.handoff || !(b.holder && b.holder.slot === 'QB')))) {
-      p.meshDone = true;
+      p.meshDone = true; if (p.paFake && !p.handoff) { p.fakeT = S.t; p.fakeDur = 1.5; }   // v46 (render only): he folds over the fake and carries it out
       if (p.handoff && b.holder && b.holder.slot === 'QB') { if (exchangeFails(S, b.holder, p)) return [0, 0, false]; b.holder = p; S.carrier = p; S.runPhase = true; S.handT = S.t; }
     } else if (S.t - S.snapT > 1.4 && p.handoff) return [...toward(p, q.x, q.y, 0.1), true];   // late to the mesh: go get it (the ball is never handed across a gap)
     if (p.x < m.x - 0.2) return [...toward(p, m.x + 0.6, m.y, 0.05), true];

@@ -27,6 +27,46 @@ const CROWD = {
     const rt = c.createBufferSource(); rt.buffer = A.noise; rt.loop = true; const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380; this.room = c.createGain(); this.room.gain.value = 0;
     rt.connect(lp); lp.connect(this.room); this.room.connect(this.out); rt.start();
     this.generate();
+    this.loadRec();
+  },
+  // ---------------- v46: recorded stadium layers ----------------
+  // The body of the crowd is a real stadium recording (a royalty-free Pixabay clip the user supplied): one seamless
+  // "normal crowd" loop plus two full cheers. Two copies of the loop run at slightly different speeds so the 8 s loop
+  // never audibly repeats; cheers are fired on events and the loop dips under them (each cheer carries its own crowd).
+  // If the files can't load, everything falls back to the synthesized crowd below.
+  rec: null, recCheers: [], base: (() => { try { const s = document.currentScript && document.currentScript.src; return s ? s.slice(0, s.lastIndexOf('/') + 1) : ''; } catch (e) { return ''; } })(),
+  loadRec() {
+    const c = this.A.ctx, names = ['crowd_bed', 'crowd_cheer1', 'crowd_cheer2'];
+    const dec = (ab) => new Promise((ok, no) => { const p = c.decodeAudioData(ab, ok, no); if (p && p.then) p.then(ok, no); });
+    const get = (n) => fetch(this.base + 'assets/' + n + '.mp3').then((r) => r.ok ? r : fetch(this.base + n + '.mp3')).then((r) => { if (!r.ok) throw new Error(n); return r.arrayBuffer(); }).then(dec);
+    Promise.all(names.map(get)).then(([bed, c1, c2]) => {
+      this.bedG = c.createGain(); this.bedG.gain.value = 0; this.bedG.connect(this.out);
+      const bs = c.createGain(); bs.gain.value = 0.35; this.bedG.connect(bs); bs.connect(this.send);
+      for (const [rate, off, pan] of [[1, 0, -0.25], [0.963, bed.duration * 0.47, 0.25]]) {
+        const s = c.createBufferSource(); s.buffer = bed; s.loop = true; s.playbackRate.value = rate; const g = c.createGain(); g.gain.value = 0.72;
+        const p = c.createStereoPanner ? c.createStereoPanner() : null; s.connect(g); if (p) { p.pan.value = pan; g.connect(p); p.connect(this.bedG); } else g.connect(this.bedG);
+        s.start(c.currentTime + 0.05, off);
+      }
+      this.recCheers = [c1, c2]; this.rec = true; this.cheerN = 0; this.cheerLive = []; this.dip = 1;
+    }).catch((e) => { console.warn('crowd recording unavailable, using synthesized crowd', e); this.rec = false; });
+  },
+  // play a recorded cheer: gain 0..1.6, optional rate/pan/far/filter (for oohs, groans, boos and the away section)
+  recCheer(v, o = {}) {
+    if (!this.rec || !this.A.on) return null; const c = this.A.ctx, t = c.currentTime + (o.delay || 0);
+    this.cheerLive = this.cheerLive.filter((x) => x.end > c.currentTime);
+    if (!o.layer && this.cheerLive.length >= 2) { const x = this.cheerLive[this.cheerLive.length - 1]; x.g.gain.setTargetAtTime(Math.min(1.3, x.v + v * 0.4) * x.base, c.currentTime, 0.2); return x; }   // no stacking: a cheer already rising just gets louder
+    const buf = o.buf != null ? this.recCheers[o.buf] : this.recCheers[(this.cheerN++) % 2];
+    const s = c.createBufferSource(); s.buffer = buf; const r = o.rate || (0.965 + Math.random() * 0.07); s.playbackRate.setValueAtTime(r, t); if (o.rateTo) s.playbackRate.linearRampToValueAtTime(o.rateTo, t + buf.duration / r);
+    const g = c.createGain(), base = (o.gain || 1) * (this.dens < 0.6 ? 0.62 : 1), gv = U.clamp(v, 0.15, 1.6) * base;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gv, t + (o.attack || 0.18));
+    let node = s; if (o.lp) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.lp; s.connect(f); node = f; }
+    const p = c.createStereoPanner ? c.createStereoPanner() : null; node.connect(g);
+    const dst = o.far ? this.far : this.out; if (p) { p.pan.value = o.pan != null ? o.pan : (Math.random() - 0.5) * 0.3; g.connect(p); p.connect(dst); if (!o.far) p.connect(this.send); } else g.connect(dst);
+    const dur = buf.duration / Math.min(r, o.rateTo || r), end = t + dur, x = { g, v, base, end };
+    s.onended = () => { try { s.disconnect(); g.disconnect(); if (p) p.disconnect(); } catch (e) { } };
+    s.start(t); if (o.cut) { g.gain.setTargetAtTime(0, t + o.cut, 0.35); s.stop(t + o.cut + 2); }
+    if (!o.far && !o.noDip) { this.dip = 0.4; this.dipUntil = Math.max(this.dipUntil || 0, (o.cut ? t + o.cut : end - 0.9)); }   // the loop steps back under the cheer, then returns as the cheer fades
+    this.cheerLive.push(x); return x;
   },
   // ---------------- voice synthesis (offline, into AudioBuffers; spread over idle frames) ----------------
   voice(o) {
@@ -90,16 +130,26 @@ const CROWD = {
   },
   // ---------------- scheduler (AUDIO's 40 ms timer) ----------------
   tick() {
-    if (!this.ready || !this.A || !this.A.ctx) return;
+    if (!this.A || !this.A.ctx || (!this.ready && !this.rec)) return;   // v46: the recorded layers run even while the synth bank is still building
     const c = this.A.ctx, now = c.currentTime, dt = Math.min(0.2, this.lastT ? now - this.lastT : 0.04); this.lastT = now;
     this.amb += (this.ambT - this.amb) * (1 - Math.exp(-dt / 0.8));
     // excitement rises toward its target fast (some fans first, then the bowl), then decays at the event's rate
     if (this.excT > this.exc) this.exc += (this.excT - this.exc) * (1 - Math.exp(-dt / 0.28)); else this.exc *= Math.exp(-dt / this.excDecay);
     if (this.exc >= this.excT * 0.92) this.excT = 0;
     this.app *= Math.exp(-dt / this.appDecay); this.boo *= Math.exp(-dt / 2.6); this.away *= Math.exp(-dt / 2.2);
-    if (this.room) this.room.gain.setTargetAtTime(this.amb > 0.02 ? 0.035 + this.amb * 0.03 : 0, now, 0.5);
+    if (this.room) this.room.gain.setTargetAtTime(!this.rec && this.amb > 0.02 ? 0.035 + this.amb * 0.03 : 0, now, 0.5);
+    if (this.rec && this.bedG) {
+      if (this.dipUntil && now > this.dipUntil) { this.dip = 1; this.dipUntil = 0; }
+      const lvl = this.A.on && this.amb > 0.02 ? (0.32 + 0.62 * Math.min(1.2, this.amb)) * (this.dens < 0.6 ? 0.55 : this.dens) : 0;
+      this.bedG.gain.setTargetAtTime(lvl * this.dip, now, this.dip < 1 ? 0.35 : 0.9);
+    }
     if (!this.A.on || (this.amb < 0.02 && this.exc < 0.02 && this.app < 0.02 && this.boo < 0.02 && this.away < 0.02)) return;
     const D = this.dens, R = (rate) => { const n = rate * dt, k = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0); return k; }, at = () => now + 0.03 + Math.random() * dt;
+    if (this.rec) {   // the recording is the murmur, the yells and the cheers; synth only adds applause, boos and the away section's claps
+      if (this.app > 0.02) for (let i = R(this.app * 70 * D); i > 0; i--) this.grain('clap', at(), 0.05 + 0.05 * Math.random(), Math.random() * 2 - 1, 0.85 + Math.random() * 0.35);
+      if (this.boo > 0.03) for (let i = R(this.boo * 14 * D); i > 0; i--) this.grain('boo', at(), 0.07 + 0.07 * this.boo, Math.random() * 2 - 1);
+      return;
+    }
     for (let i = R((6 + 26 * this.amb) * D); i > 0; i--) this.grain('talk', at(), 0.05 + 0.06 * this.amb, Math.random() * 2 - 1, 0.85 + Math.random() * 0.35);
     for (let i = R((0.25 + 1.6 * this.amb) * D); i > 0; i--) this.grain(Math.random() < 0.5 ? 'woo' : 'hey', at(), 0.1 + 0.1 * this.amb, Math.random() * 2 - 1);
     const e = this.exc;
@@ -110,11 +160,15 @@ const CROWD = {
   },
   // ---------------- public reactions ----------------
   setAmb(v) { this.ambT = U.clamp(v, 0, 1.2); },
-  cheer(v, decay) { v = U.clamp(v, 0, 1.6); this.excT = Math.max(this.excT, this.exc, v); this.excDecay = decay || (1.2 + v * 2.6); this.app = Math.max(this.app, v * 0.75); this.appDecay = 2 + v * 3; this.burstOf('cheer', Math.round(4 + v * 6), 0.25, 0.22, { front: true }); },
-  ooh(v) { this.burstOf('ooh', Math.round(10 + 18 * (v || 1)), 0.35, 0.2); },
-  groan(v) { this.burstOf('aww', Math.round(12 + 18 * (v || 1)), 0.4, 0.2); this.exc *= 0.3; this.excT = 0; },
+  cheer(v, decay) { v = U.clamp(v, 0, 1.6);
+    if (this.rec) { this.recCheer(0.45 + 0.55 * Math.min(1.2, v), { cut: v < 0.5 ? 1.6 : null }); if (v > 1.05) this.recCheer(0.55 * v, { layer: true, delay: 0.7, rate: 0.93, pan: 0.3 }); this.app = Math.max(this.app, v * 0.6); this.appDecay = 2 + v * 3; return; } this.excT = Math.max(this.excT, this.exc, v); this.excDecay = decay || (1.2 + v * 2.6); this.app = Math.max(this.app, v * 0.75); this.appDecay = 2 + v * 3; this.burstOf('cheer', Math.round(4 + v * 6), 0.25, 0.22, { front: true }); },
+  ooh(v) { if (this.rec) { this.recCheer(0.5 * (v || 1), { rate: 0.82, rateTo: 0.9, lp: 1400, cut: 1.1, attack: 0.25, noDip: true }); this.burstOf('ooh', Math.round(5 + 8 * (v || 1)), 0.35, 0.12); return; }
+    this.burstOf('ooh', Math.round(10 + 18 * (v || 1)), 0.35, 0.2); },
+  groan(v) { if (this.rec) { for (const x of this.cheerLive) x.g.gain.setTargetAtTime(0, this.A.ctx.currentTime, 0.3); this.recCheer(0.5 * (v || 1), { rate: 0.8, rateTo: 0.6, lp: 1100, cut: 1.4, attack: 0.15, noDip: true }); this.burstOf('aww', Math.round(6 + 8 * (v || 1)), 0.4, 0.12); this.exc = 0; this.excT = 0; return; }
+    this.burstOf('aww', Math.round(12 + 18 * (v || 1)), 0.4, 0.2); this.exc *= 0.3; this.excT = 0; },
   booNow(v) { this.boo = Math.max(this.boo, v || 1); this.burstOf('boo', 10, 0.5, 0.2); },
-  awayCheer(v) { this.away = Math.max(this.away, U.clamp(v || 1, 0, 1.4)); },
+  awayCheer(v) { if (this.rec) this.recCheer(0.45 * U.clamp(v || 1, 0, 1.4), { far: true, pan: 0.7, cut: 2.2, gain: 0.8 });
+    this.away = Math.max(this.away, U.clamp(v || 1, 0, 1.4)); },
   claps(v) { this.app = Math.max(this.app, v || 0.5); this.appDecay = 1.5; },
   // student section: DEE-FENSE (stomp stomp) x3, with claps on the beat
   chant(n = 3) {
@@ -127,5 +181,6 @@ const CROWD = {
   },
   venue(level, rival) { this.dens = level === 'hs' ? 0.4 : level === 'nfl' ? 0.95 : 1.05; if (rival) this.dens *= 1.1; this.wet = level === 'hs' ? 0.25 : 0.55; if (this.send) this.send.gain.value = this.wet; },
   duck(sec) { if (!this.out) return; const t = this.A.ctx.currentTime; this.out.gain.cancelScheduledValues(t); this.out.gain.setTargetAtTime(0.55, t, 0.08); this.out.gain.setTargetAtTime(1, t + sec, 0.5); },
-  silence() { this.ambT = 0; this.excT = 0; this.exc *= 0.5; this.app *= 0.5; this.boo = 0; this.away = 0; },
+  silence() { if (this.rec && this.cheerLive) for (const x of this.cheerLive) try { x.g.gain.setTargetAtTime(0, this.A.ctx.currentTime, 0.4); } catch (e) { }
+    this.ambT = 0; this.excT = 0; this.exc *= 0.5; this.app *= 0.5; this.boo = 0; this.away = 0; },
 };

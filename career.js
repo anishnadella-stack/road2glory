@@ -400,6 +400,11 @@ const CAREER = {
     if (d.up) return this.doUp(d.up);
     if (d.plan) { const [k, dv] = d.plan.split(':'); const tot = Object.values(C.plan).reduce((a, b2) => a + b2, 0); const nv = C.plan[k] + +dv; if (nv >= 0 && (dv < 0 || tot < RTGUI.L(C).planMax)) C.plan[k] = nv; SAVE.autosave(C); return this.hub('plan'); }
     if (d.visit) { if (C.recruit.visits < 5 && !C.recruit.visitThisWeek) { C.recruit.visitThisWeek = d.visit; UI.toast('Official visit scheduled this week'); SAVE.autosave(C); } return this.hub('recruit'); }
+    if (d.commit && !d._hat && typeof HAT3D !== 'undefined' && HAT3D.ok()) {   // v46: announce it at the table with the hats (a flip if he was committed elsewhere)
+      const prev = C.recruit.committed, top = Object.entries(C.recruit.schools).filter(([, x]) => x.offered).sort((a2, b2) => b2[1].interest - a2[1].interest).slice(0, 4).map(([ab]) => SCHOOLS.find((x) => x.abbr === ab)).filter(Boolean);
+      const fromS = prev ? SCHOOLS.find((x) => x.abbr === prev) : null;
+      return HAT3D.play({ hats: top.map((x) => ({ abbr: x.abbr, name: x.name, c1: x.c1, c2: x.c2 })), pick: d.commit, flipFrom: prev && prev !== d.commit ? prev : null, flipName: fromS && fromS.name, kicker: 'COMMITTED' }, () => { const dd = { commit: d.commit, _hat: '1' }; this.hubClick({ target: { closest: () => ({ dataset: dd }) } }); });
+    }
     if (d.commit) { C.recruit.committed = d.commit; const s = SCHOOLS.find((x) => x.abbr === d.commit); this.news('You committed to ' + s.name + '!'); this.release(`${C.player.first} ${C.player.last} commits to ${s.name}`, `The CBC ${C.player.pos} announced his verbal commitment, choosing the ${s.name} program over ${Object.values(C.recruit.schools).filter((x) => x.offered).length - 1} other offers.`, `"It felt like home from the first visit," ${C.player.last} said.`, 'offer'); UI.toast('Committed to ' + s.name); SAVE.autosave(C); return this.hub('recruit'); }
     if (d.decommit) { const s = SCHOOLS.find((x) => x.abbr === C.recruit.committed); C.recruit.schools[C.recruit.committed].interest -= 15; C.recruit.committed = null; this.news('You decommitted from ' + s.name); SAVE.autosave(C); return this.hub('recruit'); }
     if (d.act === 'play') return this.playGame(false);
@@ -828,11 +833,15 @@ const CAREER = {
       const flip = com && com !== s.abbr;
       C.signed = { abbr: s.abbr, name: s.name, c1: s.c1, c2: s.c2, p: s.p, walkOn: walk };
       this.release(`${C.player.first} ${C.player.last} signs with ${s.name}`, `On Early Signing Day in the CBC gym, the ${U.stars(C.player.stars)} ${C.player.pos} ${walk ? 'accepted a preferred walk-on spot' : 'signed his National Letter of Intent'} with ${s.name}.`, `"This is for my family and everybody at CBC," ${C.player.last} said.`);
-      UI.modal(`<div class="story"><div class="kicker">SIGNING DAY</div><h2>${U.esc(C.player.first)} ${U.esc(C.player.last)} → ${s.name.toUpperCase()}</h2>
+      UI.app().onclick = null;
+      const showCard = () => UI.modal(`<div class="story"><div class="kicker">SIGNING DAY</div><h2>${U.esc(C.player.first)} ${U.esc(C.player.last)} → ${s.name.toUpperCase()}</h2>
         <p>${flip ? 'A flip! The gym gasps as you push the ' + SCHOOLS.find((x) => x.abbr === com).name + ' hat aside. ' : ''}You reach for the ${s.name} hat and pull it on. The CBC gym erupts. ${walk ? 'You sign on as a preferred walk-on — no scholarship yet, but a real shot.' : 'You sign your National Letter of Intent with your parents beside you.'}</p>
         <p class="dim">Class of 2027 · ${U.stars(C.player.stars)} ${C.player.pos} · Final position rank #${this.rank(C)}</p>
         <div class="choices"><button class="btn big" data-m="go">CONTINUE TO SUMMER</button></div></div>`, (m) => { if (m === 'go') { UI.closeModal(); C.phase = 'summer'; SAVE.autosave(C); this.moveIn(); } });
-      UI.app().onclick = null;
+      // v46: the hat ceremony in 3D first (a flip takes the old hat off first), then the signing card
+      const table = offers.slice(0, 4).map((x) => ({ abbr: x.abbr, name: x.name, c1: x.c1, c2: x.c2 }));
+      const fromS = flip ? SCHOOLS.find((x) => x.abbr === com) : null;
+      if (typeof HAT3D !== 'undefined') HAT3D.play({ hats: table, pick: s.abbr, flipFrom: flip ? com : null, flipName: fromS && fromS.name, kicker: walk ? 'PREFERRED WALK-ON' : 'SIGNED' }, () => { UI.render(''); showCard(); }); else showCard();
     };
   },
 

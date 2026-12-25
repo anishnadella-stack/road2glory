@@ -68,6 +68,13 @@ const BOOTH = {
     smackUs: ['He made that defender look like a traffic cone.', 'That one is going on the highlight reel, and the defender is not going to like it.', 'The {def} defense might want to file a missing person report on {n}.', 'Somebody check on that defender. He is fine, just embarrassed.', 'The {def} sideline is staring at their shoes right now.', 'That tackler grabbed a handful of air.', 'You could hear that hit up in the press box!', 'The {def} secondary will be watching that one on film all week.'],
     smackOpp: ['The {off} sideline is letting everyone know about that one.', 'Well, the {off} are not going to let the {def} forget that one.', 'The visiting section is enjoying itself a little too much.', 'Somewhere a coach is drawing that play on a whiteboard, angrily.'],
     quiet: ['You could hear a pin drop in here a minute ago. Not anymore.', 'The student section is losing its mind.', 'Listen to this crowd.', 'The noise in this place right now.', 'You can feel the momentum swinging.'],
+    // v46: signature calls for the plays people replay for years (original lines)
+    tdHuge: ['{y} yards! He went the distance! Nobody was catching him!', 'From one end of this field to the other! {y} yards! Unbelievable!', 'He is gone! Goodbye! {y} yards and he never looked back!', '{n} has {y} yards! Touchdown! Are you kidding me?!'],
+    tdAfterCount: ['Touchdown! {n} goes {y} yards!', 'And he is in! What a run by {n}!', 'Touchdown! The whole stadium is on its feet!'],
+    wow: ['What a play! I cannot believe what I just saw!', 'Off the defender and into his hands! What a play!', 'The ball bounces around and somehow he comes down with it! Unbelievable!'],
+    wowTD: ['WHAT A PLAY! Off a hand, into his arms, and into the end zone! Touchdown!', 'I have never seen anything like it! Tipped, caught, touchdown!'],
+    contestedTD: ['He went up and took it away from him! Touchdown!', 'Highest point, strongest hands! Touchdown {n}!'],
+    pick6Long: ['Picked off and he is GONE! {y} yards the other way!', 'Interception! He is at midfield, the forty, nobody is going to catch him! Pick six!'],
   },
   fill(t, v) { return t.replace(/\{(\w+)\}/g, (_, k) => v[k] != null && v[k] !== '' ? v[k] : (k === 'n' || k === 'd' ? 'he' : '')); },
   pick(cat, v) {
@@ -146,16 +153,70 @@ const BOOTH = {
   },
   // called from MATCH.crowdReact with the facts it has already worked out
   // f: { R, off, def, offName, defName, who, isUser, homeOff, usOff, late, lead }
+  // ---------- v46: live calls during a play ----------
+  // Before the snap the quarterback's cadence comes through the field mics ("Blue 42! Set... Hut!"), timed to the real
+  // snap (the AI's snap time, or the moment a human QB snaps it). During a breakaway the booth counts him down the
+  // field ("the 20... the 10... the 5... he's going all the way!"). Both use the browser speech engine like the rest of
+  // the booth, so they follow the PA/referee-mic setting and never talk over a bigger line.
+  CAD: { colors: ['Blue', 'Green', 'Red', 'White', 'Black', 'Gold', 'Orange', 'Silver'], calls: [['Set', 'Hut!'], ['Ready', 'Set', 'Go!'], ['Down', 'Set', 'Hut!'], ['Set', 'Hut, hut!'], ['Go!']], kill: ['Kill! Kill!', 'Check! Check!', 'Alert! Alert!'] },
+  cadSay(text, oppQB) {
+    if (typeof PREFS !== 'undefined' && PREFS.d.cadence === false) return;
+    const t = this.now(); if (t < this.busyUntil && this.curPri > 1) return;   // a real booth line wins; the field mic just isn't heard
+    this.busyUntil = t + 0.25 + text.split(' ').length * 0.32; this.curPri = 1;
+    AUDIO.cadence(text, oppQB);
+  },
+  live(S, M) {
+    if (!S || !M || S.replaying) return;
+    if (S !== this._lS) { this._lS = S; this._cad = null; this._cnt = null; }
+    if (S.phase === 'pre' && S.kind === 'scrimmage') {
+      const C = this.CAD, usQB = S.user && S.userSlot === 'QB' && S.user.team === 'O', oppQB = S.setup.userSide === 'D';
+      if (!this._cad) { const n = U.randi(10, 89), col = C.colors[U.randi(0, C.colors.length - 1)], seq = C.calls[U.randi(0, C.calls.length - 1)];
+        this._cad = { i: -1, call: `${col} ${n}! ${col} ${n}!`, seq, oppQB, usQB, killAt: 6 + Math.random() * 3 }; }
+      const c = this._cad, at = S.t;
+      if (c.i === -1 && at > 0.35) { c.i = 0; this.cadSay(c.call, c.oppQB); }
+      if (c.usQB) {   // a human QB: the call, then 'set'; he can sit there — after a while he checks it at the line
+        if (c.i === 0 && at > 1.5 && c.seq.length > 1) { c.i = 1; this.cadSay(c.seq[0] + '...', c.oppQB); }
+        if (at > c.killAt && !c.killed) { c.killed = true; this.cadSay(C.kill[U.randi(0, C.kill.length - 1)], c.oppQB); }
+      } else {        // the AI's snap time is known: build the words backwards from it
+        const pre = c.seq.slice(0, -1);
+        for (let k = 0; k < pre.length; k++) if (c.i === k && at > S.snapAt - 0.32 - (pre.length - k) * 0.42) { c.i = k + 1; this.cadSay(pre[k] + '...', c.oppQB); }
+        if (!c.hut && at > S.snapAt - 0.28) { c.hut = true; this.cadSay(c.seq[c.seq.length - 1], c.oppQB); }
+      }
+      return;
+    }
+    if (this._cad && !this._cad.hut && S.phase === 'live' && S.snapT != null && S.t - S.snapT < 0.3) { this._cad.hut = true; this.cadSay(this._cad.usQB ? this._cad.seq[this._cad.seq.length - 1] : 'Hut!', this._cad.oppQB); }
+    // ---- breakaway countdown ----
+    const car = S.carrier; if (S.phase !== 'live' || !car || S.ball.holder !== car || car.down) return;
+    const dir = car.team === 'O' ? 1 : -1, toGoal = dir > 0 ? 100 - car.x : car.x, sp = Math.hypot(car.vx, car.vy), vx = car.vx * dir;
+    const K = this._cnt || (this._cnt = { start: toGoal, said: {}, n: 0 });
+    if (K.done || toGoal > 32 || toGoal < 1) return;
+    let near = 99; for (const o of S.P) if (o.team !== car.team && !o.down) { const ahead = (o.x - car.x) * dir; if (ahead > -2.5) near = Math.min(near, Math.hypot(o.x - car.x, o.y - car.y)); }
+    const breakaway = K.start - toGoal >= 12 && sp > 5.5 && vx > 3.5 && near > 3.2;
+    if (!breakaway && !K.n) return;
+    for (const m of [30, 20, 10, 5]) if (toGoal <= m && toGoal > m - 4 && !K.said[m]) {
+      K.said[m] = 1; if (!breakaway && m !== 5) continue;
+      const last = m === 5;
+      const txt = last ? (near > 4 ? `The ${m}... he's going all the way!` : `The ${m}...!`) : K.n ? `the ${m}...` : `He's at the ${m}... `;
+      if (last) K.done = true;
+      if (this.say(txt, 3, 2)) { K.n++; S._countdown = true; }
+      break;
+    }
+  },
   play(f) {
     const R = f.R, v = { n: f.whoName, d: f.defWho || ('the ' + f.defName + ' defense'), y: R.yards, off: f.offName, def: f.defName }, usOff = f.usOff;
     if (R.td) {
       if (f.goAhead && f.late) return this.line('tdWin', v, 3, 2);
       if (!usOff && !f.isUser) return this.line('tdOpp', v, 3, 1);
+      if (f.tipCatch) return this.line('wowTD', v, 3, 2);
+      if (f.counted) return this.line('tdAfterCount', v, 3, 2);   // the countdown already built it up; the finish is short
+      if (R.yards >= 75) return this.line('tdHuge', v, 3, 2);
+      if (f.contested && U.chance(0.6)) return this.line('contestedTD', v, 3, 2);
       const ok = this.line(R.yards >= 40 ? 'tdLong' : 'td', v, 3, 2);
       if (ok && f.isUser && U.chance(0.35)) setTimeout(() => this.line('smackUs', v, 1, 1), 3200);
       return ok;
     }
-    if (R.defTD) return this.line('pick6', v, 3, 2);
+    if (R.defTD) return this.line(f.counted || Math.abs(R.yards) >= 40 ? 'pick6Long' : 'pick6', v, 3, 2);
+    if (f.tipCatch && R.yards > 0) return this.line('wow', v, 3, 2);
     if (R.turnover) { const pk = /INTERCEPT|PICK/.test(R.desc || ''); if (R.downs) return this.line('fourthStop', v, 3, 2); return this.line(pk ? 'pick' : 'fum', v, 3, f.late ? 2 : 1); }
     if (R.sack) return U.chance(0.75) && this.line('sack', v, 2, 1);
     if (R.safety) return this.line('safety', v, 3, 2);

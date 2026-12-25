@@ -18,7 +18,7 @@ const UI = {
     return `<div class="ctrl-grid">
       <div><h4>Move</h4><table>${row('W A S D', 'Move')}${row('Shift', 'Sprint')}${row('Esc', 'Pause')}</table></div>
       <div><h4>QB</h4><table>${row('Space', 'Snap')}${row('1 – 5', 'Hold + release to throw')}${row('G', 'Throw away')}${row('H + 1–5', 'Hot route')}${row('In the grasp', 'Still throw (risky)')}</table></div>
-      <div><h4>Ball carrier</h4><table>${row('← →', 'Juke')}${row('↑', 'Truck')}${row('R', 'Spin')}${row('Space', 'Hurdle')}${row('F', 'Stiff arm')}${row('Z', 'Lateral')}${row('V', 'Give up: QB slides · returner kneels in end zone · others go down')}${row('C', 'Dive (QB: slide)')}</table></div>
+      <div><h4>Ball carrier</h4><table>${row('← →  (Q)', 'Juke')}${row('↑', 'Truck')}${row('R', 'Spin')}${row('Space', 'Hurdle')}${row('F', 'Stiff arm')}${row('Z', 'Lateral')}${row('E', 'Dive (QB too: dive for the extra yard)')}${row('V', 'Slide (QB) · returner kneels in end zone · others give themselves up')}</table></div>
       <div><h4>Receiver</h4><table>${row('↓', 'Catch')}${row('B', 'Call for ball')}</table></div>
       <div><h4>Defense</h4><table>${row('↑', 'Hit stick')}${row('↓', 'Play the ball')}${row('J / L', 'Go for the pick / swat')}${row('← →', 'Rush moves')}${row('Space', 'Dive')}${row('R', 'Strip')}${row('Tab', 'Switch player (1v1)')}</table></div>
       <div><h4>Kicker / punter</h4><table>${row('A / D', 'Aim')}${row('W / S', 'Punt trajectory (high / low)')}${row('Space ×3', 'Meter: start · power · accuracy')}</table></div>
@@ -32,6 +32,7 @@ const UI = {
       game: `${CAMUI.panel()}
       <p>Instant replays after big plays</p><div class="row">${pb('autoReplay', true, 'On')}${pb('autoReplay', false, 'Off')}</div>
       <p>PA announcer / referee mic (browser speech)</p><div class="row">${pb('announcer', true, 'On')}${pb('announcer', false, 'Off')}</div>
+      <p>QB cadence on the field mic ("Blue 42… Set… Hut!")</p><div class="row">${pb('cadence', true, 'On')}${pb('cadence', false, 'Off')}</div>
       <p>HUD</p><div class="row">${pb('hud', 'full', 'Full')}${pb('hud', 'minimal', 'Minimal')}</div>`,
       gfx: `<div class="gfx-host">${typeof GFX !== 'undefined' ? GFX.settingsHTML() : ''}</div>`,
       audio: AUDIO.settingsHTML(),

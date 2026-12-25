@@ -33,6 +33,15 @@ Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → rec
 **v19:** real 3D players (procedural meshes, 20-bone rig, position physiques, faces, hair, full equipment; Settings → Player models), a League Statistics Center and live award races (NFL + college) built on one shared season database, and league-specific celebrations (the Heisman pose is college/HS only).
 Stage 2: college career — depth chart & coach trust, 12-game schedule, conference title game, 12-team CFP or bowls, AP poll, Heisman watch, awards, NIL, redshirt, transfer portal, and declaring for the NFL Draft (Stage 3 loads that save).
 
+## What's new in v46
+- **Stadium crowd:** the crowd is now built from a real stadium recording (a royalty-free Pixabay clip): a seamless "normal crowd" loop plus full cheers on big plays, with the loop stepping back under each cheer. Oohs, groans and the away section are shaped from the same recording. Applause and boos still come from the synthesized crowd, which is also the fallback if the files can't load.
+- **QB cadence:** "Blue 42! Blue 42! Set… Hut!" on the field mic before every snap, timed to the real snap. The other team's QB sounds farther away. Can be turned off in Settings › Audio.
+- **Booth:** a yard-line countdown on breakaways ("the 20… the 10… the 5… he's going all the way!"), plus original big-play calls for 75+ yard scores, tipped-ball catches, contested touchdowns and long pick-sixes.
+- **Replays:** live-ball flags (pass interference, holding, taunting…) get a slow close-up of the foul itself, tagged with the call and the player's number. A play that ends right at the goal line sometimes gets the pylon cam.
+- **Play action:** the QB reaches the ball into the back's belly, rides the mesh, pulls it and hides it on his hip; the back folds over the fake and carries it out.
+- **Commitment ceremony:** committing (and Signing Day) plays out at a draped table with your finalists' caps. You look them over, maybe tease one, then pick up the cap and pull it on. A flip starts with the old school's cap on your head: you take it off, set it aside, then reach for the new one.
+- **Fixes:** career QBs no longer get the 50/50 catch prompt (the receiver owns the catch). Position-battle reps are live again: the defense covers, rushes, pursues and tackles. **E** = dive, **V** = slide (QB) / give yourself up. Juke right is now → only; Q / ← still juke left.
+
 ## What's new in v45
 - A real-proportioned football helmet (shell, jaw flaps, padding, wrap-around facemask, chin strap) everywhere the player appears; facemask and chin-strap colours in customization.
 - Weight-room lifts happen in a strength facility styled for your level (high school, college, NFL) in gym apparel, with real lift animations and moving equipment; position drills stay on the practice field with throws, catches, kicks and footwork.

@@ -112,7 +112,7 @@ async def run(b, vw, vh, tag, mob, fails):
     await pg.evaluate("()=>{ UI.show('match'); }"); await pg.wait_for_timeout(1500)
     ok(await pg.evaluate("()=>MUSIC.wantMood") == 'game', 'menu music yields to the stadium in a game')
     await pg.evaluate("()=>{ AUDIO.setCrowd(0.5); AUDIO.pop(1.2); }"); await pg.wait_for_timeout(900)
-    ok(await pg.evaluate("()=>CROWD.active") > 10, 'a touchdown reaction is dozens of individual voices')
+    ok(await pg.evaluate("()=>CROWD.rec ? CROWD.cheerLive.length > 0 : CROWD.active > 10"), 'a touchdown reaction fires (recorded cheer, or dozens of synthesized voices as the fallback)')
     await pg.evaluate("()=>{ AUDIO.silenceBeds(); UI.show('app'); CAREER.hub('home'); }"); await pg.wait_for_timeout(1200)
     ok(await pg.evaluate("()=>MUSIC.wantMood") == 'career', 'music returns with the menus')
     ok(not errs, f'no page errors {errs[:3]}')

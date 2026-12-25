@@ -129,6 +129,19 @@ const AUDIO = {
       speechSynthesis.speak(u);
     } catch (e) { }
   },
+  // v46: the quarterback's cadence on the field mics — a different, flatter voice than the booth, quick, and quieter
+  // when it's the other team's QB (you hear him from across the line)
+  cadence(text, far) {
+    if (typeof speechSynthesis === 'undefined' || !this.on || (typeof PREFS !== 'undefined' && !PREFS.d.announcer)) return;
+    try {
+      if (!this._qbVoice) { const vs = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang)); this._qbVoice = vs.find((v) => v !== this._voice && /Fred|Ralph|Bruce|Junior|Google UK English Male|Microsoft David|Mark|Alex/i.test(v.name)) || vs.find((v) => v !== this._voice) || vs[0] || null; }
+      const u = new SpeechSynthesisUtterance(text); if (this._qbVoice) u.voice = this._qbVoice;
+      u.rate = 1.25; u.pitch = 0.75; u.volume = U.clamp(Math.min(1, this.vol + 0.25) * this.chan('sfx') * (far ? 0.55 : 0.9), 0, 1);
+      if (u.volume <= 0.001) return;
+      if (/hut|go!/i.test(text)) speechSynthesis.cancel();   // the snap count is on time even if a word is still trailing
+      speechSynthesis.speak(u);
+    } catch (e) { }
+  },
   whistle(at) {
     const c = this.ctx, o = c.createOscillator(), lfo = c.createOscillator(), lg = c.createGain(), g = c.createGain();
     o.type = 'triangle'; o.frequency.value = 2950; lfo.frequency.value = 34; lg.gain.value = 110; lfo.connect(lg); lg.connect(o.frequency);

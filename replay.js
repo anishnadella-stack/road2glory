@@ -4,7 +4,7 @@
 //  Replays re-draw the actual recorded player/ball states — not a re-simulation.
 // =====================================================================
 const PREFS = {
-  d: { autoReplay: true, announcer: true, camera: 'standard', camO: null, camD: null, hud: 'full', vol: 0.7, models: 'auto',
+  d: { autoReplay: true, announcer: true, cadence: true, camera: 'standard', camO: null, camD: null, hud: 'full', vol: 0.7, models: 'auto',
     touch: 'auto', tPass: 'hold', tStickSprint: true, tSize: 'm', tLefty: false, tBuzz: true, tFull: true, tGate: true },   // v38 touch controls
   load() { try { Object.assign(this.d, JSON.parse(localStorage.getItem('rtg_prefs') || '{}')); } catch (e) { } },
   set(k, v) { this.d[k] = v; try { localStorage.setItem('rtg_prefs', JSON.stringify(this.d)); } catch (e) { }
@@ -66,11 +66,21 @@ const REPLAY = {
     if (S.intBy && !r._int) { r._int = true; this.mark('int', b.x, b.y); }
     if (b.st === 'loose' && !r._loose) { r._loose = true; this.mark('fumble', b.x, b.y); }
     if (S.oobInc && !r._oob) { r._oob = true; this.mark('oobCatch', S.oobInc.p.x, S.oobInc.p.y, { side: true }); }
+    // v46: every flag marks where the foul happened (the fouler's spot at that instant) for a close-up replay
+    if (S.flags && S.flags.length > (r._fl || 0)) { for (let k = r._fl || 0; k < S.flags.length; k++) { const f = S.flags[k], q = S.P.find((p) => p.team === f.by && (f.slot ? p.slot === f.slot : true) && (f.num == null || p.num === f.num)); this.mark('foul', q ? q.x : (f.spot != null ? f.spot : S.los), q ? q.y : 0, { id: f.id, slot: f.slot, num: f.num }); } r._fl = S.flags.length; }
     if (S.over && !r._over) { r._over = true; const c = S.carrier || b; this.mark('whistle', c.x, c.y); }
   },
   finish() { const r = this.rec; this.rec = null; if (!r || r.n <= 10) return null; r.R = r.S.result; return r; },
   stop() { if (!this.raf) return; cancelAnimationFrame(this.raf); this.raf = 0; this.ui(null); RN.camOverride = null; if (this._end) { const e = this._end; this._end = null; e(true); } },
-  worth(R) { return R && (R.td || R.defTD || (R.conv && (R.conv.good || R.conv.def2)) || R.turnover || R.sack || R.safety || (R.yards >= 20 && R.kind === 'scrimmage') || (R.kind === 'fg' && (R.good || R.blocked) && R.dist >= 40)); },
+  worth(R) { return R && (R.td || R.defTD || (R.conv && (R.conv.good || R.conv.def2)) || R.turnover || R.sack || R.safety || (R.yards >= 20 && R.kind === 'scrimmage') || (R.kind === 'fg' && (R.good || R.blocked) && R.dist >= 40) || this.pylonLook(R)); },
+  // v46: now and then a play that ends right at a goal line gets a replay just for the pylon cam (decided once per play)
+  // v46: the close-up for a flag: the foul itself, slowed down, from tight and then the sideline, tagged with the call
+  foulFocus(r) {
+    const e = r && r.ev.find((x) => x.k === 'foul'); if (!e || typeof PEN === 'undefined' || !PEN.CAT[e.id]) return null;
+    const c = PEN.CAT[e.id], pre = c.ph === 'pre' ? 20 : 48, post = c.ph === 'pre' ? 40 : 30;
+    return { k: 'foul', x: e.x, y: e.y, angle: 'TIGHT', angle2: 'SIDELINE', label: '🚩 ' + c.n + (e.num != null ? ' · #' + e.num : ''), pre, post, noPlay: c.ph === 'pre' || !this.worth(r.R) };
+  },
+  pylonLook(R) { if (R.kind !== 'scrimmage' || R.endX == null) return false; if (R._pyl == null) R._pyl = (R.endX < 6 || R.endX > 94) && Math.random() < 0.3; return R._pyl; },
   apply(r, i) {
     const S = r.S, f = this.at(r, Math.max(0, Math.min(r.n - 1, Math.round(i)))), P = S.P;
     for (let k = 0; k < P.length; k++) { const p = P[k], o = k * 10; p.x = f[o]; p.y = f[o + 1]; p.z = f[o + 2]; p.vx = f[o + 3]; p.vy = f[o + 4]; p.anim = f[o + 5]; p.down = f[o + 6] > 0; if (p.down) p.pose = ['back', 'stomach', 'side', 'sit', 'knee', 'partial'][Math.round(f[o + 6]) - 1] || 'side'; p.face = [f[o + 7], f[o + 8]]; p.eng = f[o + 9] > 0 ? p.eng || {} : null; }
@@ -88,8 +98,8 @@ const REPLAY = {
     const R = r.R || {}, n = r.n, s0 = Math.max(0, (r.snapI || 0) - 10), end = n - 1, E = (k) => this.ev(r, k), around = (e, pre, post) => [Math.max(s0, e.i - pre), Math.min(end, e.i + post)];
     const L = [];
     if (focus) {   // replay review: the moment in question, twice, slow, from the angle that settles it
-      const e = (focus.k && E(focus.k)) || E('whistle') || { i: end, x: focus.x, y: focus.y }, [a, b] = around(e, 24, 18), spot = [focus.x != null ? focus.x : e.x, focus.y != null ? focus.y : e.y];
-      L.push({ from: s0, to: Math.min(end, e.i + 6), ang: this.angle('BROADCAST'), speed: 1, tag: 'THE PLAY' });
+      const e = (focus.k && E(focus.k)) || E('whistle') || { i: end, x: focus.x, y: focus.y }, [a, b] = around(e, focus.pre || 24, focus.post || 18), spot = [focus.x != null ? focus.x : e.x, focus.y != null ? focus.y : e.y];
+      if (!focus.noPlay) L.push({ from: s0, to: Math.min(end, e.i + 6), ang: this.angle('BROADCAST'), speed: 1, tag: 'THE PLAY' });
       L.push({ from: a, to: b, ang: Object.assign({}, this.angle(focus.angle || 'SIDELINE'), { spot }), speed: 0.3, tag: focus.label || 'REVIEW' });
       L.push({ from: a, to: b, ang: Object.assign({}, this.angle(focus.angle2 || 'TIGHT'), { spot }), speed: 0.22, tag: focus.label || 'REVIEW' });
       return L;
@@ -113,6 +123,12 @@ const REPLAY = {
     } else {
       L.push({ from: s0, to: end, ang: this.angle('BROADCAST'), speed: 1 }); const [a, b] = around(W, 30, 15); L.push({ from: a, to: b, ang: this.angle('TIGHT'), speed: 0.5 });
     }
+    // v46: the pylon cam isn't only for scores — a play that finishes near a goal line (stopped short, a sideline
+    // tightrope, a goal-line stand) sometimes gets the low pylon look too; a long score sometimes gets a second one
+    if (!R.td && !R.defTD && !R.conv && (W.x < 9 || W.x > 91) && Math.random() < 0.45)
+      { const [a, b] = around(W, 32, 14); L.push({ from: a, to: b, ang: Object.assign({}, this.angle('PYLON'), { spot: [W.x, W.y] }), speed: 0.4, tag: 'PYLON CAM' }); }
+    else if ((R.td || R.defTD) && R.yards >= 25 && Math.random() < 0.35)
+      { const [a, b] = around(W, 22, 10); L.push({ from: a, to: b, ang: Object.assign({}, this.angle('PYLON'), { spot: [W.x, -W.y || 0.01], zoom: 2.2 }), speed: 0.3, tag: 'PYLON CAM' }); }
     return L;
   },
   // on-screen controls: one compact bar (timeline with event ticks, play/pause, speed, angle, done)

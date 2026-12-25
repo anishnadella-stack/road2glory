@@ -168,10 +168,10 @@ const TOUCH = {
     if (car === me) {
       const b = [Object.assign({}, sprint, { slot: 'p0', cls: 'pri spr' }), B('juke', 'juke', 'JUKE', 'p1'), B('spin', 'KeyR', 'SPIN', 'p2'), B('stiff', 'KeyF', 'STIFF ARM', 'p3'), B('truck', 'KeyT', 'TRUCK', 'p4'), B('hurdle', 'Space', 'HURDLE', 'p5')];
       if (S.kind === 'scrimmage' && S.play && S.play.option && me.slot === 'QB' && !S.optionDone) b[5] = B('give', 'Digit5', 'GIVE', 'p5', { sub: 'read option' });   // the mesh read: hand it off or keep
-      const row = [B('protect', 'KeyX', 'PROTECT', 'r', { hold: true }), B('dive', 'KeyC', me.slot === 'QB' ? 'SLIDE' : 'DIVE', 'r')];
+      const row = [B('protect', 'KeyX', 'PROTECT', 'r', { hold: true }), B('dive', 'KeyE', 'DIVE', 'r')];
       let trail = null; try { trail = typeof trailerFor === 'function' && S.kind !== 'fg' && S.kind !== 'pat' ? trailerFor(S, me) : null; } catch (e) { trail = null; }
       if (trail) row.push(B('pitch', 'KeyZ', 'PITCH', 'r'));
-      if (S.kind === 'kickoff' || S.kind === 'punt' || me.slot === 'QB') row.push(B('down', 'KeyV', me.slot === 'QB' ? 'GIVE UP' : 'KNEEL', 'r'));
+      if (S.kind === 'kickoff' || S.kind === 'punt' || me.slot === 'QB') row.push(B('down', 'KeyV', me.slot === 'QB' ? 'SLIDE' : 'KNEEL', 'r'));
       return { key: 'run' + b[5].id + row.map((x) => x.id).join(), stick: true, btns: b.concat(row) };
     }
     const air = S.ball && S.ball.st === 'air';
@@ -300,10 +300,10 @@ const TOUCH = {
   },
   // juke toward the stick's side; with the stick centred, away from the nearest defender
   jukeKey() {
-    const s = this.stickV; if (s && Math.abs(s.x) > 0.3) return s.x < 0 ? 'KeyQ' : 'KeyE';
-    const S = this.play(), me = S && this.me(S); if (!me) return 'KeyE';
+    const s = this.stickV; if (s && Math.abs(s.x) > 0.3) return s.x < 0 ? 'ArrowLeft' : 'ArrowRight';
+    const S = this.play(), me = S && this.me(S); if (!me) return 'ArrowRight';
     let best = null, bd = 9; for (const o of S.P) if (o.team !== me.team && !o.down) { const d = Math.hypot(o.x - me.x, o.y - me.y); if (d < bd) { bd = d; best = o; } }
-    if (!best) return 'KeyE'; const cd = me.camDir || S.camDir || 1; return Math.sign(me.y - best.y || 1) * cd > 0 ? 'KeyE' : 'KeyQ';
+    if (!best) return 'ArrowRight'; const cd = me.camDir || S.camDir || 1; return Math.sign(me.y - best.y || 1) * cd > 0 ? 'ArrowRight' : 'ArrowLeft';
   },
   sys(k) {
     // pause / camera go through real key events: every mode (match, 1v1, practice, tutorial, franchise) listens for these keys

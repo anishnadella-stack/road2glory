@@ -118,6 +118,7 @@ const RN = {
     }
     else { fx = b.x; fy = b.y; }
     if (S.kind === 'kickoff' && S.kick && S.kick.stage >= 4) { back = 16; h = 9; }
+    if (O && O.spot && !O.place) { fx = O.spot[0]; fy = O.spot[1]; }   // v46: a replay close-up (a foul, a review) frames its spot, not the ball
     // defense cam: keep YOUR defender and the ball both in frame — higher and further back, centred between them
     const du = me && me.team === 'D' ? me : null;
     let defCam = !!kb;

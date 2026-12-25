@@ -125,8 +125,13 @@ const A3 = {
     if (S.ball.st === 'air' && S.pass && !S.pass.away && p.slot !== 'QB' && !p.down) { const L = S.pass.land, tl = S.pass.t0 + S.pass.T - S.t; if (tl < 0.75 && Math.hypot(L.x - p.x, L.y - p.y) < 2.8) { catchT = 1; if (Math.hypot(S.ball.x - p.x, S.ball.y - p.y) < 1.7) ballT = S.ball; } }
     const holds = S.ball.holder === p && S.ball.st !== 'air';
     if (holds && p.slot !== 'QB' && !(p.bob != null)) tuckT = 1;
-    if (p.fakeT != null && S.t - p.fakeT < 0.9 && !holds) tuckT = 1;   // sells the fake: arms wrapped around a ball he doesn't have
+    if (p.fakeT != null && S.t - p.fakeT < (p.fakeDur || 0.9) && !holds) tuckT = 1;   // sells the fake: arms wrapped around a ball he doesn't have   // sells the fake: arms wrapped around a ball he doesn't have
     const qbHold = holds && p.slot === 'QB' && !S.thrown && live;
+    // v46: play action, all of it — the QB opens, reaches the ball into the back's belly with both hands (riding the
+    // mesh), pulls it out and hides it on his hip, then sets; the back opens a pocket, folds over and carries out the fake
+    const paT = p.slot === 'QB' && holds && live && !S.thrown && S.play && S.play.pa && S.snapT != null ? S.t - S.snapT : null;
+    const paRB = paT != null && paT < 2.2 ? S.P.find((q) => q.team === p.team && q.paFake) : null;
+    const meshRB = !holds && live && p.slot === 'RB' && (p.paFake || p.handoff) && !p.meshDone && S.snapT != null && S.t - S.snapT > 0.12 ? S.P.find((q) => q.team === p.team && q.slot === 'QB') : null;
     // ---- smoothed parameters ----
     const crouch = this.sm(ch, 'crouch', crouchT, 7, dt), block = this.sm(ch, 'block', blockT, 9, dt), catchW = this.sm(ch, 'catchW', catchT, 12, dt), tuck = this.sm(ch, 'tuck', tuckT, 10, dt);
     // ---- gait phase: advance by distance, cycle = two steps ----
@@ -301,6 +306,17 @@ const A3 = {
         T = dd.length() > Lr ? dd.setLength(Lr).add(SH) : tgt; ikW = catchW; pole.set(-0.25, 0.35 * sg, -1);
       }
       if (qbHold && !(S.qbCharge && bh)) { T = this.v(0.28, 0.05 * sg, CH.z + 0.08); ikW = 0.9; }
+      if (paRB) {   // the ride: out to the belly (0.15-0.4 s), ride it (to 0.72 s), pull and hide on the hip (to 1.05 s)
+        // synced to the back, not the clock: the ball goes out as he closes, rides through the mesh, comes out after it
+        const dd = Math.hypot(paRB.x - p.x, paRB.y - p.y), km = paRB.meshDone && paRB.fakeT != null ? S.t - paRB.fakeT : -1;
+        const out = km < 0 ? this.ease((2.5 - dd) / 1.1) : km < 0.12 ? 1 : 0, pull = km >= 0.12 ? this.ease((km - 0.12) / 0.34) : 0, bz = (paRB.hin || 70) / 36 * 0.56;
+        if (out > 0) reachTo(paRB.x, paRB.y, bz + (bh ? 0 : 0.1), out * (bh ? 1 : 0.85));
+        else if (pull > 0 && pull < 1) { if (bh) { T = this.v(-0.02, 0.24 * sg, CH.z - 0.5); ikW = Math.sin(Math.PI * pull) * 0.95 + (1 - pull) * 0.05; } else { T = this.v(0.2, 0.1 * sg, CH.z - 0.2); ikW = Math.sin(Math.PI * pull) * 0.7; } }
+      }
+      if (meshRB) {   // the handoff pocket: near-QB arm up across the chest, the other across the belly
+        const ql = this.toLocal(this.v(), meshRB.x, meshRB.y, 0, X), top = sg * ql.y >= 0;
+        T = top ? this.v(0.3, -0.12 * sg, CH.z + 0.02) : this.v(0.32, -0.08 * sg, CH.z - 0.38); ikW = 0.9; pole.set(-0.2, 0.9 * sg, top ? 0.1 : -0.6).applyQuaternion(qChest);
+      }
       if (T && ikW > 0.01) { this.ik(SH, T, pole, C.lU, C.lF, iu, ifa); ua.lerp(iu, ikW).normalize(); fa.lerp(ifa, ikW).normalize(); }
       // 3) authored poses (chest frame), blended in over ~0.1 s
       let oU = null, oF = null; const V = (x, y, z) => this.v(x, y, z), Vb = (x, y, z) => this.v(x, lefty ? -y : y, z);   // Vb: a ball-arm pose, mirrored for a lefty

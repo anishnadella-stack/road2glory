@@ -78,7 +78,7 @@ const BOOTH = {
   // ---------- delivery ----------
   // pri 3 = big moments (interrupt), 2 = play calls, 1 = colour/situational (only into silence)
   say(text, pri, hype, cat) {
-    if (!text || !this.M) return false;
+    if (!text || !this.M || (typeof MATCH !== 'undefined' && MATCH.M && MATCH.M !== this.M)) return false;   // a delayed colour line never plays after its game
     const t = this.now(); pri = pri || 2;
     if (cat && this.cool[cat] && t < this.cool[cat]) return false;
     if (t < this.busyUntil && (pri < this.curPri || (pri === this.curPri && pri < 3))) return false;   // never talks over itself (a new big moment cuts the old line off cleanly)

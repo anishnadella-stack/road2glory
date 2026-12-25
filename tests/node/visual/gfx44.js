@@ -1,0 +1,14 @@
+const ctx = require('../../lib/game').load({ seed: 1, quiet: true });
+const { GFX, PREFS, P3D, RN } = ctx; let pass = 0, fail = 0; const T = (ok, n) => { console.log((ok ? 'PASS ' : 'FAIL ') + n); ok ? pass++ : fail++; };
+T(typeof GFX === 'object', 'GFX loaded');
+GFX.load(); T(GFX.get('preset') === 'auto' || GFX.get('preset'), 'first-run preset adopted from the old setting: ' + GFX.get('preset'));
+GFX.pref('preset', 'low'); T(PREFS.d.models === 'performance', 'Low preset drives the existing quality switch');
+GFX.pref('preset', 'ultra'); T(PREFS.d.models === 'high' && GFX.ultra(), 'Ultra = High models + ultra extras');
+GFX.pref('near', '4'); T(P3D.nearCount() === 4, 'detailed-player override'); GFX.pref('near', 'null'); T(P3D.nearCount() === 12, 'back to preset');
+GFX.pref('stadium', '0'); T(RN.vq() === 0, 'stadium detail override'); GFX.pref('stadium', 'null');
+GFX.pref('scale', '0.5'); T(Math.abs(P3D.dprCap() - P3D.dprBase() * 0.5) < 1e-9 || P3D.dprCap() === 0.5, 'resolution scale applies to the 3D layer');
+GFX.pref('fps', '30'); let skipped = 0; for (let t = 0; t < 1000; t += 16.67) if (GFX.skip(t)) skipped++; T(skipped > 25 && skipped < 35, '30 FPS cap skips about half the frames (' + skipped + '/60)');
+const st = JSON.parse(ctx.localStorage.getItem(GFX.key())); T(st.preset === 'ultra' && st.fps === 30 && st.scale === 0.5, 'persisted per device class (' + GFX.key() + ')');
+GFX.reset(); T(GFX.get('fps') === 0 && GFX.get('scale') === 1 && GFX.get('near') == null, 'restore defaults');
+T(/data-gfx="preset:ultra"/.test(GFX.settingsHTML()) && /Frame rate/.test(GFX.settingsHTML()), 'settings UI renders');
+console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

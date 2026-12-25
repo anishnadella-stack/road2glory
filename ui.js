@@ -31,7 +31,7 @@ const UI = {
       <p>Instant replays after big plays</p><div class="row">${pb('autoReplay', true, 'On')}${pb('autoReplay', false, 'Off')}</div>
       <p>PA announcer / referee mic (browser speech)</p><div class="row">${pb('announcer', true, 'On')}${pb('announcer', false, 'Off')}</div>
       <p>HUD</p><div class="row">${pb('hud', 'full', 'Full')}${pb('hud', 'minimal', 'Minimal')}</div>
-      <p>Graphics quality${typeof P3D !== 'undefined' && P3D.supported() ? (P3D.soft ? ' · <span class="dim">software graphics detected (Auto uses 2D)</span>' : '') : ' · <span class="dim">3D needs WebGL (using 2D)</span>'}</p><div class="row">${pb('models', 'auto', 'Auto')}${pb('models', 'high', 'High')}${pb('models', 'balanced', 'Balanced')}${pb('models', 'performance', 'Low')}${pb('models', '2d', 'Classic 2D')}</div>
+      <div class="gfx-host">${typeof GFX !== 'undefined' ? GFX.settingsHTML() : ''}</div>
       ${AUDIO.settingsHTML()}`;
   },
   settingsModal() {

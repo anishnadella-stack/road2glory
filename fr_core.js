@@ -75,19 +75,20 @@ const FR = {
   // auto depth: best available (not injured / suspended) by OVR; user-set order is respected for the user's team
   depth(t) {
     const out = {}, R = this.roster(t.id), avail = (p) => !(p.inj && p.inj.w > 0) && !(p.sus > 0) && !p.port;
+    const by = {}; for (const p of R) (by[p.pos] || (by[p.pos] = [])).push(p);   // v44: one pass over the roster (same order as filtering per position)
     for (const pos of FRD.POS) {
-      let L = R.filter((p) => p.pos === pos);
+      let L = by[pos] || [];
       const manual = t.dc && t.dc[pos] ? t.dc[pos].map((i) => this.P(i)).filter((p) => p && p.team === t.id && p.pos === pos) : null;
       if (manual && manual.length) { const rest = L.filter((p) => !manual.includes(p)).sort((a, b) => b.ovr - a.ovr); L = manual.concat(rest); }
       else L.sort((a, b) => (b.ovr + (b.yr === 1 && t.id[0] === 'C' ? -2 : 0)) - (a.ovr + (a.yr === 1 && t.id[0] === 'C' ? -2 : 0)));
-      out[pos] = L.filter(avail).concat(L.filter((p) => !avail(p)));
+      const a = [], b = []; for (const p of L) (avail(p) ? a : b).push(p); out[pos] = a.concat(b);
     }
     return out;
   },
-  starters(t) { const D = this.depth(t), out = []; for (const pos in FRD.STARTERS) out.push(...D[pos].slice(0, FRD.STARTERS[pos])); return out; },
+  starters(t, D0) { const D = D0 || this.depth(t), out = []; for (const pos in FRD.STARTERS) out.push(...D[pos].slice(0, FRD.STARTERS[pos])); return out; },
   // unit ratings used by the simulator and engine
-  unitR(t) {
-    const D = this.depth(t), av = (pos, n, w) => { const L = D[pos].slice(0, n); if (!L.length) return 45; return L.reduce((a, p, i) => a + this.effOvr(p) * (w ? w[i] || 1 : 1), 0) / L.reduce((a, p, i) => a + (w ? w[i] || 1 : 1), 0); };
+  unitR(t, D0) {
+    const D = D0 || this.depth(t), av = (pos, n, w) => { const L = D[pos].slice(0, n); if (!L.length) return 45; return L.reduce((a, p, i) => a + this.effOvr(p) * (w ? w[i] || 1 : 1), 0) / L.reduce((a, p, i) => a + (w ? w[i] || 1 : 1), 0); };
     const co = this.Co(t.hc), oc = this.Co(t.oc), dc = this.Co(t.dc_), cb = ((co ? co.ovr : 70) - 70) * 0.06;
     const u = {
       qb: av('QB', 1), rb: av('HB', 2, [3, 1]), wr: av('WR', 3, [1.3, 1, 0.8]), te: av('TE', 1), ol: (av('OT', 2) * 2 + av('OG', 2) * 2 + av('C', 1)) / 5,

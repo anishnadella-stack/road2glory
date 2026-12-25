@@ -804,6 +804,7 @@ const MATCH = {
     RN.follow(this.S, 0, true); IN.flush(); REPLAY.begin(this.S); this._chantT = 0; RN.crowdBase = U.clamp((this.M.home ? 1 : -1) * (this.M.gmom || 0), 0, 1) * 0.35;   // the home crowd rides its team's momentum
     const loop = (now) => {
       this.raf = requestAnimationFrame(loop);
+      if (typeof GFX !== 'undefined') { if (GFX.skip(now)) return; GFX.tick(now); }   // v44: optional draw cap; the skipped time is simulated next frame with the same fixed step
       let dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
       if (IN.p('Escape')) { IN.flush(); this.pause(); }
       if (IN.p('KeyO')) CAMUI.cycle((RN.meOf(this.S) || { team: 'O' }).team);

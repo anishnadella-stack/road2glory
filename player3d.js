@@ -66,11 +66,11 @@ const P3D = {
   },
   // shadow quality follows the model quality: on for High and the first two Auto steps, off for Performance / slow machines
   shadows(h, c) {
-    const m = this.mode(), on = m === 'high' || m === 'balanced' || (m === 'auto' && this.gov.q <= 1), sun = h.sun;
+    const m = this.mode(), so = typeof GFX !== 'undefined' ? GFX.shadowOverride() : null, on = so ? so !== 'off' : (m === 'high' || m === 'balanced' || (m === 'auto' && this.gov.q <= 1)), sun = h.sun;
     if (sun.castShadow !== on) { sun.castShadow = on; h.catcher.visible = on; }
     if (!h.proxyLayer) { h.proxyLayer = 1; sun.shadow.camera.layers.enable(PM.SHADOW_LAYER); }   // v34: shadow proxies of the full-detail men
     if (!on) return;
-    const ms = m === 'high' || (m === 'auto' && this.gov.q === 0 && !this.mobile()) ? 2048 : 1024;   // v33: adaptive shadow-map resolution
+    const ms = so === 'hi' || (typeof GFX !== 'undefined' && GFX.ultra() && !so) ? 4096 : m === 'high' || (m === 'auto' && this.gov.q === 0 && !this.mobile()) ? 2048 : 1024;   // v33: adaptive shadow-map resolution
     if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
     const fx = c.x + c.fx * 16, fz = c.y + c.fy * 16;   // three (x, z) = game (x, y)
     sun.target.position.set(fx, 0, fz); sun.position.set(fx - 30, 60, fz + 25); sun.target.updateMatrixWorld();
@@ -90,14 +90,15 @@ const P3D = {
     if (!h.scene.fog) h.scene.fog = new THREE.Fog(F, 55, 600); else h.scene.fog.color.setHex(F);
     h.scene.fog.far = W.type === 'fog' && !roofed ? 220 : key.startsWith('dome') ? 900 : 600;
   },
-  nearCount() { const m = this.mode(); if (m === 'high') return 12; if (m === 'balanced') return 8; if (m === 'performance') return 0; return [12, 8, 4, 0][this.gov.q]; },
-  dprCap() { const m = this.mode(); return m === 'performance' || (m === 'auto' && this.gov.q >= 3) ? 1 : m === 'balanced' || (m === 'auto' && (this.mobile() || this.gov.q >= 2)) ? 1.5 : 2; },
+  nearCount() { const o = typeof GFX !== 'undefined' ? GFX.nearOverride() : null; if (o != null) return o; const m = this.mode(); if (m === 'high') return 12; if (m === 'balanced') return 8; if (m === 'performance') return 0; return [12, 8, 4, 0][this.gov.q]; },
+  dprCap() { return Math.max(0.5, this.dprBase() * (typeof GFX !== 'undefined' ? GFX.scale() : 1)); },
+  dprBase() { const m = this.mode(); if (typeof GFX !== 'undefined' && GFX.ultra()) return Math.min(2.5, Math.max(2, window.devicePixelRatio || 1)); return m === 'performance' || (m === 'auto' && this.gov.q >= 3) ? 1 : m === 'balanced' || (m === 'auto' && (this.mobile() || this.gov.q >= 2)) ? 1.5 : 2; },
   // ONE WebGL renderer (one GL context) for the whole app. Its canvas is attached to whichever host is drawing; every
   // host has its own scene, camera, characters and 2D overlay. (A renderer per screen leaked: three.js keeps each
   // renderer's dispose listeners on the shared team materials and template geometry, so dead renderers stayed reachable.)
   renderer() {
     if (this.R) return this.R;
-    const R = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
+    const R = new THREE.WebGLRenderer({ alpha: true, antialias: typeof GFX === 'undefined' || GFX.get('aa') !== false, powerPreference: 'high-performance' });
     R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 0.9;   // v27: 1.05 washed saturated uniforms (crimson read as pink) under ACES R.setClearColor(0x000000, 0);
     R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.shadowMap.autoUpdate = true;   // real player shadows (sun only)
     // v31: three.js checks every shader program synchronously (getProgramInfoLog) which stalls the first frame of each new

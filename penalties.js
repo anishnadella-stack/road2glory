@@ -82,7 +82,7 @@ PEN.on = (id, level) => { const c = PEN.CAT[id]; return !!c && (!c.levels || c.l
 // ------------------------------------------------------------------ tendencies
 PEN.hash = (s) => { let h = 2166136261; s = String(s || ''); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 1000) / 1000; };
 // a team's discipline (stable per program; 0.8 disciplined … 1.25 sloppy)
-PEN.teamDisc = (abbr) => 0.8 + 0.45 * PEN.hash('disc' + abbr);
+PEN._disc = {}; PEN.teamDisc = (abbr) => { const v = PEN._disc[abbr]; return v != null ? v : (PEN._disc[abbr] = 0.8 + 0.45 * PEN.hash('disc' + abbr)); };   // v44: pure, memoized
 // a player's tendency for a given foul: awareness lowers procedural/holding fouls, hit power and aggression raise personal fouls
 PEN.playerF = (p, id) => {
   if (!p || !p.R) return 1;
@@ -294,8 +294,9 @@ PEN.SIM = [
 // returns fouls for a simulated snap; r = { pass, comp, yards, turnover, td, sack } (offense-relative)
 PEN.simFouls = (o) => {
   const lvl = PEN.lv(o.level), sc = PEN.LEVEL_RATE[lvl] * PEN.RATE_SCALE, out = [];
-  for (const [id, p, when] of PEN.SIM) {
-    if (when === 'pass' && !o.pass) continue; if (when === 'run' && o.pass) continue; if (!PEN.on(id, o.level)) continue;
+  const LIST = (PEN._simL || (PEN._simL = {}))[lvl] || (PEN._simL[lvl] = PEN.SIM.filter(([id]) => PEN.on(id, o.level)));   // v44: level filter cached (no randomness involved)
+  for (const [id, p, when] of LIST) {
+    if (when === 'pass' && !o.pass) continue; if (when === 'run' && o.pass) continue;
     const c = PEN.CAT[id], side = c.side === 'any' ? (Math.random() < 0.5 ? 'O' : 'D') : c.side, disc = (o.disc && o.disc[side]) || 1;
     if (Math.random() >= p * sc * disc * (c.ph === 'live' ? (o.live || 1) : 1) / (when === 'pass' ? 0.57 : when === 'run' ? 0.43 : 1)) continue;
     const f = { id, by: side, num: null, post: c.ph === 'post' };

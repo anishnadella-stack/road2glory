@@ -24,13 +24,14 @@ const ROOFS = {
 Object.assign(RN, {
   // ---- quality ----
   vq() {
+    const so = typeof GFX !== 'undefined' ? GFX.stadiumOverride() : null; if (so != null) return so;
     const P = typeof P3D !== 'undefined' ? P3D : null, m = P ? P.mode() : 'balanced';
     if (m === 'performance' || m === '2d' || (m === 'auto' && P.gov.q >= 2)) return 0;
     if (m === 'high' || (m === 'auto' && P.gov.q === 0 && !P.mobile())) return 2;
     return 1;
   },
   // soft light sprite (cached), drawn additively: centre colour c0 at alpha a0, a mid ring a1
-  _glowSpr(c, a0, a1) { const k = c + a0 + a1, G = this._glows || (this._glows = {}); if (G[k]) return G[k]; const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  _glowSpr(c, a0, a1) { if (typeof GFX !== 'undefined' && !GFX.fxOn()) return this._blankSpr || (this._blankSpr = document.createElement('canvas')); const k = c + a0 + a1, G = this._glows || (this._glows = {}); if (G[k]) return G[k]; const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
     gr.addColorStop(0, `rgba(${c},${a0})`); gr.addColorStop(0.3, `rgba(${c},${a1})`); gr.addColorStop(1, `rgba(${c},0)`); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return (G[k] = cv); },
   // ---- style ----
   stadiumStyle(M) {
@@ -131,7 +132,7 @@ Object.assign(RN, {
   // crowd surface with the living-crowd flicker: tiles swap between calm and cheering frames (more of them as hype rises)
   crowdSurf(M, kind, F, u0, u1, v0, v1) {
     const T = this.crowdTex(M, kind), hype = Math.max(this.hype || 0, this.crowdBase || 0), t = this.t || 0;
-    return this.texSurf(T.f[0], F, u0, u1, v0, v1, T.U, T.V, { frame: (ti) => { const h = (ti * 2654435761) >>> 0, ph = Math.floor(t * (1.4 + (h % 5) * 0.3) + (h % 97)); return T.f[(h % 100) / 100 < hype * 0.9 + 0.08 && ph % 2 ? 1 : 0]; } });
+    return this.texSurf(T.f[0], F, u0, u1, v0, v1, T.U, T.V, { frame: (ti) => { const h = (ti * 2654435761) >>> 0, ph = Math.floor(t * (1.4 + (h % 5) * 0.3) + (h % 97)); return typeof GFX !== 'undefined' && !GFX.crowdOn() ? T.f[0] : T.f[(h % 100) / 100 < hype * 0.9 + 0.08 && ph % 2 ? 1 : 0]; } });
   },
   // ---- sky / roof ----
   sky40(M, st) {
@@ -330,6 +331,7 @@ Object.assign(RN, {
   },
   // ---- atmosphere: aerial haze toward the horizon (stronger at night and in cloud/rain), and a soft vignette ----
   atmos(M) {
+    if (typeof GFX !== 'undefined' && !GFX.fxOn()) return;
     const st = this._sty(M), w = (M && M.weather) || {}, g = this.g, W = this.W, H = this.H, hz = this.cam.hz;
     const col = st.closed ? (st.roof === 'canopy' && !w.night ? '214,220,226' : '190,182,168') : w.night ? '150,165,195' : w.type === 'clear' || !w.type ? '196,214,236' : '182,188,196';
     const a = st.closed ? 0.14 : w.night ? 0.26 : w.type === 'clear' || !w.type ? 0.2 : 0.3;

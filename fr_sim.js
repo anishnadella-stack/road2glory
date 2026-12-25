@@ -10,13 +10,13 @@ const FRSIM = {
   PASS_RATE: { 'Air Raid': 0.62, Spread: 0.56, 'West Coast': 0.56, 'Pro Style': 0.52, 'Power Run': 0.43, Option: 0.38 },
   newGame(home, away, o = {}) {
     const nfl = home.id[0] === 'N';
-    const side = (t) => ({ t, u: FR.unitR(t), D: FR.depth(t), sc: 0, to: 3, ts: { pf: 0, pa: 0, yds: 0, pyds: 0, ryds: 0, plays: 0, to: 0, top: 0, c3: 0, a3: 0, c4: 0, a4: 0, rz: 0, rzt: 0, pen: 0, peny: 0, fd: 0, sacks: 0 }, used: new Set() });
+    const side = (t, D = FR.depth(t)) => ({ t, u: FR.unitR(t, D), D, sc: 0, to: 3, ts: { pf: 0, pa: 0, yds: 0, pyds: 0, ryds: 0, plays: 0, to: 0, top: 0, c3: 0, a3: 0, c4: 0, a4: 0, rz: 0, rzt: 0, pen: 0, peny: 0, fd: 0, sacks: 0 }, used: new Set() });
     const G = { id: FR.nid('g'), nfl, H: side(home), A: side(away), q: 1, clock: 900, poss: null, ballOn: 25, down: 1, toGo: 10, log: [], drives: [], post: !!o.post, neutral: !!o.neutral, over: false, ot: 0, wx: o.wx || FRSIM.weather(home), kickoffBy: null, otPoss: 0, ps: {} };
     G.H.side = 'H'; G.A.side = 'A';
     const hfa = G.neutral ? 0 : (nfl ? 1.2 : 2.2);
     G.H.u.off += hfa; G.H.u.def += hfa;
     // opening kickoff
-    for (const S of [G.H, G.A]) for (const p of FR.starters(S.t)) S.used.add(p.id);
+    for (const S of [G.H, G.A]) for (const p of FR.starters(S.t, S.D)) S.used.add(p.id);
     this.snapshot(G);
     const recv = Math.random() < 0.5 ? G.H : G.A; G.openRecv = recv.side; this.kickoff(G, this.other(G, recv));
     return G;

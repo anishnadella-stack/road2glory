@@ -261,3 +261,12 @@ html.touchui #stamHud{position:absolute;left:calc(12px + var(--sal));top:calc(58
 #boothCap .bc-mic{flex:none;font:800 10px/1 system-ui;letter-spacing:.12em;color:#1a1540;background:#f3c64b;border-radius:5px;padding:5px 6px}
 html.touchui #boothCap{bottom:auto;top:calc(48px + var(--sat,0px));font-size:12px;max-width:62vw}
 #presnap:not(.hidden)~#boothCap,#pause:not(.hidden)~#boothCap{display:none}
+/* v44 graphics & performance settings */
+.gfx-presets{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.gfx-presets .btn.rec{box-shadow:0 0 0 2px rgba(243,198,75,.55)}
+.gfx-adv{margin:4px 0 10px}.gfx-adv summary{cursor:pointer;color:#f3c64b;font-weight:700;font-size:13px;padding:6px 0;min-height:28px}
+.gfx-row{display:grid;grid-template-columns:140px 1fr;gap:4px 10px;align-items:center;padding:5px 0;border-top:1px solid rgba(255,255,255,.06)}
+.gfx-row>div{display:flex;flex-wrap:wrap;gap:4px}.gfx-row>small{grid-column:2;color:#9aa0c4;font-size:11px}
+.gfx-row>span{font-size:13px;color:#d6d9ef}
+@media (max-width:520px){.gfx-row{grid-template-columns:1fr}.gfx-row>small{grid-column:1}}
+#fpsMeter{position:fixed;z-index:200;right:8px;top:calc(8px + var(--sat,0px));background:rgba(8,6,24,.78);color:#7dff9a;font:700 12px/1 ui-monospace,monospace;padding:5px 8px;border-radius:6px;pointer-events:none}

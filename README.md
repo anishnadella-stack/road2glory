@@ -33,6 +33,10 @@ Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → rec
 **v19:** real 3D players (procedural meshes, 20-bone rig, position physiques, faces, hair, full equipment; Settings → Player models), a League Statistics Center and live award races (NFL + college) built on one shared season database, and league-specific celebrations (the Heisman pose is college/HS only).
 Stage 2: college career — depth chart & coach trust, 12-game schedule, conference title game, 12-team CFP or bowls, AP poll, Heisman watch, awards, NIL, redshirt, transfer portal, and declaring for the NFL Draft (Stage 3 loads that save).
 
+## What's new in v44
+- Settings → Graphics & performance: Ultra / High / Medium / Low / Classic 2D / Auto presets with a recommended pick for your device, plus advanced options (shadows, detailed players, stadium detail, crowd animation, effects, anti-aliasing, resolution, frame-rate cap, FPS counter). Saved separately for computers and phones.
+- Franchise and league simulation about 30% faster with identical results.
+
 ## What's new in v43
 - Realistic 3D player renders everywhere (profile, hub, decision scenes), even in Classic 2D mode.
 - Full player customization (Profile → CUSTOMIZE PLAYER, or at creation): face sculpt and presets, skin tone, build, handedness, hair, facial hair, facemask, visor, sleeves, gloves, cleats, tattoos — on a live, rotatable 3D model. Saved in your career.

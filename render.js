@@ -9,7 +9,8 @@ const RN = {
   cam: { x: 0, y: 0, h: 7.5, dir: 1, F: 600, hz: 60, back: 13, yaw: 0, fx: 1, fy: 0, rx: 0, ry: 1 },
   fx: [],
   // v38: the field canvas follows the graphics setting (Low 1x, Balanced / phones 1.5x, High 2x)
-  dprMax() { const m = typeof PREFS !== 'undefined' ? PREFS.d.models : 'auto'; return m === 'performance' ? 1 : m === 'balanced' || (m !== 'high' && typeof TOUCH !== 'undefined' && TOUCH.coarse) ? 1.5 : 2; },
+  dprMax() { return Math.max(0.5, this.dprBase() * (typeof GFX !== 'undefined' ? GFX.scale() : 1)); },
+  dprBase() { const m = typeof PREFS !== 'undefined' ? PREFS.d.models : 'auto'; if (typeof GFX !== 'undefined' && GFX.ultra()) return Math.min(2.5, Math.max(2, window.devicePixelRatio || 1)); return m === 'performance' ? 1 : m === 'balanced' || (m !== 'high' && typeof TOUCH !== 'undefined' && TOUCH.coarse) ? 1.5 : 2; },
   init(cv) { this.cv = cv; this.g = cv.getContext('2d'); this.resize(); window.addEventListener('resize', () => this.resize()); if (window.visualViewport) visualViewport.addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 200)); },
   resize() {
     const r = this.cv.getBoundingClientRect(); this.dpr = Math.min(this.dprMax(), window.devicePixelRatio || 1);

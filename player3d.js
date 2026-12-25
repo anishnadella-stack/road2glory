@@ -79,12 +79,16 @@ const P3D = {
   // darker sky fill, stronger rim), overcast / rain / snow / fog flatten it (more fill, softer and lighter shadows),
   // domes are warm and even. Changed only when the conditions change.
   light(h, M) {
-    const W = (M && M.weather) || {}, V = (M && M.venue) || {}, key = (V.indoor ? 'dome' : W.night ? 'night' : (W.type === 'clear' || !W.type) ? 'day' : 'flat') + (W.type || '');
+    const W = (M && M.weather) || {}, V = (M && M.venue) || {}, roofed = V.indoor || (RN._sty && RN._sty(M).closed), key = (roofed ? 'dome' : W.night ? 'night' : (W.type === 'clear' || !W.type) ? 'day' : 'flat') + (W.type || '');
     if (h.lightKey === key) return; h.lightKey = key;
     const sun = h.sun, hemi = h.hemi || (h.hemi = h.scene.children.find((o) => o.isHemisphereLight)), rim = h.rim || (h.rim = h.scene.children.find((o) => o.isDirectionalLight && o !== sun));
     const L = { day: [0xfff3e0, 1.8, 0xdfeaff, 0x3e5a30, 0.45, 0.7, 0.34, 0.9], night: [0xf2f5ff, 1.55, 0x8fa3c8, 0x2a3d24, 0.32, 1.05, 0.4, 0.86], flat: [0xeef1f5, 1.05, 0xd6dde6, 0x47603a, 0.72, 0.45, 0.17, 0.92], dome: [0xfff0dc, 1.35, 0xf0e6d8, 0x4a5a38, 0.62, 0.6, 0.26, 0.9] }[key.startsWith('dome') ? 'dome' : key.startsWith('night') ? 'night' : key.startsWith('flat') ? 'flat' : 'day'];
     sun.color.setHex(L[0]); sun.intensity = L[1]; if (hemi) { hemi.color.setHex(L[2]); hemi.groundColor.setHex(L[3]); hemi.intensity = L[4]; } if (rim) rim.intensity = L[5];
     if (h.catcher && h.catcher.material) h.catcher.material.opacity = L[6]; if (this.R) this.R.toneMappingExposure = L[7];
+    // v40: aerial perspective that matches the stadium haze on the 2D layer (distant players soften into the air the same way)
+    const F = { day: 0xc4d6ec, night: 0x96a5c3, flat: 0xb6bcc4, dome: 0xbeb6a8 }[key.startsWith('dome') ? 'dome' : key.startsWith('night') ? 'night' : key.startsWith('day') ? 'day' : 'flat'];
+    if (!h.scene.fog) h.scene.fog = new THREE.Fog(F, 55, 600); else h.scene.fog.color.setHex(F);
+    h.scene.fog.far = W.type === 'fog' && !roofed ? 220 : key.startsWith('dome') ? 900 : 600;
   },
   nearCount() { const m = this.mode(); if (m === 'high') return 12; if (m === 'balanced') return 8; if (m === 'performance') return 0; return [12, 8, 4, 0][this.gov.q]; },
   dprCap() { const m = this.mode(); return m === 'performance' || (m === 'auto' && this.gov.q >= 3) ? 1 : m === 'balanced' || (m === 'auto' && (this.mobile() || this.gov.q >= 2)) ? 1.5 : 2; },

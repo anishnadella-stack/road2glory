@@ -1,6 +1,18 @@
-# Road to Glory — Development Handoff (current: v36, Dec 22 2026; sections below are newest first, then the v16 base audit)
+# Road to Glory — Development Handoff (current: v40, Dec 24 2026; sections below are newest first, then the v16 base audit)
 
 This file records the state of the master franchise/career redevelopment prompt: what works now, what is partly done, what is missing, and what the next session should build first. Every item marked **Done** was exercised by an automated browser or Node test (see "Testing").
+
+## v40 (Dec 24, 2026): stadium / field / lighting visual overhaul (visual only)
+- **No gameplay change.** Engine, physics, AI, ratings, career, saves, 1v1 sync (MPLINK.SIM unchanged), controls and touch are untouched. Kicks still use PHY.BAR / POST_HALF; only the drawing changed. Guard: tests/node/visual/stadium40.js fails if any non-renderer file reads the style system.
+- **js/stadium.js (new, loaded after render.js)** extends RN via Object.assign. `RN.stadiumStyle(M)` → key `bowl | multitier | open | modern | partial | dome | retract | canopy | hs | facility` from venue data (`ROOFS` table of public roof facts by team abbr; `V.roof` / `weather.indoor` → roof; a retractable roof is drawn closed only when the game is indoor). Cached by `RN._sty(M)`.
+- **Crowds:** procedural crowd texture (12 yd × 12 rows, calm + cheering frame, 4 mips, team palette, empty seats from `V.fill`) mapped onto deck planes by `RN.texSurf` — one affine **pattern fill per constant-depth strip** (strips subdivide where depth changes fast; mip chosen per strip). Replaces one fillRect per fan; faster than v39.
+- **Architecture:** `stands()` rewritten (same deck dimensions as v39 via `_geo`, so framing is unchanged): end + sideline lower decks, upper decks / end upper deck, `deckDetail` (stairs, cross-aisle, tunnels, rail — all poly3 quads), `ribbon` LED fascias, `suites`, `canopyEdge` (partial / modern), `bleachers` (HS), `board` (bigger, lit), `lights40` (towers + bloom sprites at night). `venueExtras` now only draws the HS press box + poles.
+- **Roofs:** `sky40` (no outdoor sky when `closed`), `roof40`: arched trusses, purlins, retractable centre panels + track girders, ETFE grid for canopies, catwalk light banks with additive glow. `line3` honours `RN._wcap` (caps steel passing over the lens).
+- **Field:** `grass40` (blade/blotch texture, 5 mips, skipped on Low), number arrows, numbers fade out to 95 yd, `posts40` gooseneck posts drawn after the stands (fixes posts hidden behind end decks). Softer 2-layer contact shadows.
+- **Atmosphere:** `atmos` haze band toward the horizon (by roof / night / weather), `vignette` (Medium+). P3D `light()` adds matching `THREE.Fog` and treats roofed stadiums with dome lighting. Precipitation is not drawn under a closed roof (weather effects on play are unchanged).
+- **Quality:** `RN.vq()` 0/1/2 from the graphics setting + governor (Low/2D: no grass texture/vignette, fewer strips and trusses).
+- **Measured** (headless Chromium, SwiftShader software GL, 2 CPU cores; median RN.draw ms incl. 3D, Balanced): desktop 1280×720 open night 12.9 → 10.8, dome 8.6 → 7.7, NFL open 7.7 → 8.2, HS 6.2 → 7.7; phone 844×390 @2x: 11.5 → 6.8, 9.0 → 6.3, 7.6 → 9.8, 5.7 → 11.2. Not measured on physical devices.
+- **Tests:** tests/browser/scenes40.py (12 desktop + 5 phone scenes from fixed cameras; fails if the outdoor sky is drawn under a roof or on page errors; screenshots to tests/.out), tests/node/visual/stadium40.js (style resolution + visual-only guard).
 
 ## v39 (Dec 24, 2026): touch tutorial on first launch per device
 - `TOUCH.tut()` stores `rtg_touch_tut` per device ('done' / 'skip'). `TOUCH.offerTut` on the title (first launch on a touchscreen, any account) → Practice picker → TUTORIAL. `TOUCH.gameTut` on the first KICK OFF if put off → tutorial as the career's own player, then back to the pre-game.

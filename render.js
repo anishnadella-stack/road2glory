@@ -318,7 +318,7 @@ const RN = {
     if (d1 < nearD) { const t = (nearD - d1) / (d2 - d1); x1 += (x2 - x1) * t; y1 += (y2 - y1) * t; z1 += (z2 - z1) * t; }
     if (d2 < nearD) { const t = (nearD - d2) / (d1 - d2); x2 += (x1 - x2) * t; y2 += (y1 - y2) * t; z2 += (z1 - z2) * t; }
     const a = this.proj(x1, y1, z1), b = this.proj(x2, y2, z2); if (!a || !b) return;
-    const g = this.g; g.strokeStyle = col; g.lineWidth = Math.max(1, w * (a.s + b.s) / 2); g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+    const g = this.g; g.strokeStyle = col; g.lineWidth = Math.max(1, Math.min(this._wcap || 1e9, w * (a.s + b.s) / 2)); g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();   // v40: _wcap caps roof steel passing over the lens
   },
   rect3(x1, x2, y1, y2, fill) { this.poly3([[x1, y1, 0], [x2, y1, 0], [x2, y2, 0], [x1, y2, 0]], fill); },
 
@@ -332,14 +332,9 @@ const RN = {
     if (this._g0) { this.g = this._g0; this._g0 = null; }
     let g = this.g; const W = this.W, H = this.H, c = this.cam;
     const indoor = M && M.venue && M.venue.indoor;
+    const sty = this._sty(M);   // v40: stadium style (open bowl, multi-tier, modern, partial cover, dome, retractable, canopy, HS)
     if (indoor) this.domeSky(M);
-    else {
-    // sky / stadium
-WEATHER.sky(g, W, H, c.hz, M && M.weather);
-    this.horizon(M);
-    // lights
-    g.fillStyle = 'rgba(255,255,230,0.08)'; g.beginPath(); g.ellipse(W * 0.2, c.hz - 10, 180, 40, 0, 0, Math.PI * 2); g.ellipse(W * 0.8, c.hz - 10, 180, 40, 0, 0, Math.PI * 2); g.fill();
-    }
+    else { this.sky40(M, sty); if (sty.closed) this.roof40(M, sty); }
     // surrounding turf/track (indoors: turf wall to wall)
     const V = (M && M.venue) || {}, trk = this.trackCol(M), turf = V.turf || ['#2f7a37', '#2a7032'];
     this.rect3(-25, 125, -PHY.HALFW - 10.5, PHY.HALFW + 10.5, indoor ? '#2a6a31' : this.shade(turf[1], -22));
@@ -354,6 +349,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     const ez1 = M ? M.ezCol[0] : '#4f2683', ez2 = M ? M.ezCol[1] : '#4f2683';
     this.rect3(-10, 0, -PHY.HALFW, PHY.HALFW, ez1); this.rect3(100, 110, -PHY.HALFW, PHY.HALFW, ez2);
     if (V.ez === 'checker') for (const x0 of [-10, 100]) for (let i = 0; i < 4; i++) for (let j = 0; j < 20; j++) if ((i + j) % 2) this.rect3(x0 + i * 2.5, x0 + i * 2.5 + 2.5, -PHY.HALFW + j * PHY.HALFW / 10, -PHY.HALFW + (j + 1) * PHY.HALFW / 10, V.ezAlt || '#fff');
+    this.grass40(M);   // v40: blade/blotch grass texture over the mowing stripes
     WEATHER.ground(this, M && M.weather);
     // lines
     const wl = 'rgba(255,255,255,0.85)';
@@ -364,9 +360,12 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     // numbers
     g.textAlign = 'center'; g.textBaseline = 'middle';
     for (let x = 10; x <= 90; x += 10) for (const ny of [-PHY.HALFW + 8, PHY.HALFW - 8]) {
-      const p = this.proj(x, ny, 0); if (!p || p.d > 70) continue;
-      this.txt(g, x <= 50 ? x : 100 - x, p.x, p.y, Math.max(6, 1.9 * p.s), 700, 'rgba(255,255,255,0.75)');
+      const p = this.proj(x, ny, 0); if (!p || p.d > 95) continue;
+      g.globalAlpha = p.d > 75 ? (95 - p.d) / 20 : 1;
+      this.txt(g, x <= 50 ? x : 100 - x, p.x, p.y, Math.max(6, 1.9 * p.s), 700, 'rgba(255,255,255,0.82)');
+      g.globalAlpha = 1;
     }
+    this.numArrows();
     // midfield logo
     this.crest(50, 0, 6.2, M, 80);
     // end zones: team-colour wash, the nickname in outlined block letters, and a crest either side
@@ -383,13 +382,6 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       if (S.setup.firstDownX && S.setup.firstDownX < 100) this.line3(S.setup.firstDownX, -PHY.HALFW, 0.01, S.setup.firstDownX, PHY.HALFW, 0.01, 'rgba(255,220,0,0.95)', 0.14);
     }
     // goal posts (HS width 23'4")
-    for (const gx of [-10, 110]) {
-      const pc = '#f5d000', ph = PHY.POST_HALF;
-      this.line3(gx + c.dir * 0.0, 0, 0, gx, 0, PHY.BAR, pc, 0.18);
-      this.line3(gx, -ph, PHY.BAR, gx, ph, PHY.BAR, pc, 0.14);
-      this.line3(gx, -ph, PHY.BAR, gx, -ph, PHY.BAR + 7, pc, 0.12);
-      this.line3(gx, ph, PHY.BAR, gx, ph, PHY.BAR + 7, pc, 0.12);
-    }
     // routes / assignment pre-snap
     if (S.phase === 'pre' && RN.meOf(S) && S.kind === 'scrimmage') {
       const showFor = RN.meOf(S).slot === 'QB' ? S.P.filter((p) => p.team === 'O' && p.route) : (RN.meOf(S).route ? [RN.meOf(S)] : []);
@@ -408,6 +400,8 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
     }
     // entities depth-sorted (far first)
     if (indoor) this.domeWalls(M); else this.stands(M);
+    this.atmos(M);   // v40: aerial haze over the far field and stands (drawn under the players)
+    this.posts40(M);   // v40: padded gooseneck posts with wind ribbons, drawn over the stands behind them (drawing only; kicks still use PHY.BAR / POST_HALF)
     const ents = S.P.map((p) => ({ k: 'p', o: p, d: this.dep(p.x, p.y) }));
     for (const a of this.agents) ents.push({ k: 'a', o: a, d: this.dep(a.x, a.y) });
     if (!S.noBall) ents.push({ k: 'b', o: S.ball, d: this.dep(S.ball.x, S.ball.y) - 0.05 });
@@ -437,7 +431,8 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
         g.globalAlpha = 1;
       });
     }
-    WEATHER.grade(g, W, H, c.hz, M && M.weather); WEATHER.precip(g, W, H, M && M.weather, this.lastDt || 0.016, S.wind, c.dir);
+    WEATHER.grade(g, W, H, c.hz, M && M.weather); if (!sty.closed && !indoor) WEATHER.precip(g, W, H, M && M.weather, this.lastDt || 0.016, S.wind, c.dir); else WEATHER.parts.length = 0;
+    this.vignette();
     if (!S.replaying) this.hud(S);
     if (this._g0) { this.g = this._g0; this._g0 = null; }
   },
@@ -452,7 +447,8 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
   },
   shadow(p) {
     const s = this.proj(p.x, p.y, 0); if (!s) return; const g = this.g;
-    g.fillStyle = 'rgba(0,0,0,0.32)'; g.beginPath(); g.ellipse(s.x, s.y, (p.down ? 1.1 : 0.55) * s.s, 0.18 * s.s, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(0,0,0,0.16)'; g.beginPath(); g.ellipse(s.x, s.y, (p.down ? 1.3 : 0.75) * s.s, 0.26 * s.s, 0, 0, Math.PI * 2); g.fill();   // v40: soft contact shadow (outer) + core
+    g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(s.x, s.y, (p.down ? 1.0 : 0.45) * s.s, 0.14 * s.s, 0, 0, Math.PI * 2); g.fill();
     if (this._S && this._S.olT === p && this._S.user && this._S.user.role === 'OL' && !this._rp) { g.strokeStyle = 'rgba(255,77,109,0.9)'; g.lineWidth = Math.max(2, 0.08 * s.s); g.beginPath(); g.ellipse(s.x, s.y, 0.75 * s.s, 0.24 * s.s, 0, 0, Math.PI * 2); g.stroke(); }
     if (p.isUser && !this._rp && (!this._mpView || p.ctl === this.view)) {
       const pulse = 1 + Math.sin(this.t * 6) * 0.06;
@@ -836,8 +832,7 @@ WEATHER.sky(g, W, H, c.hz, M && M.weather);
       for (let x = -30; x < W + 30; x += 14) { const i = Math.floor((x + off) / 14), r = 9 + rnd(i) * 13; g.fillStyle = i % 4 ? '#24472b' : '#2d5634'; g.beginPath(); g.arc(x - (off % 14), hz - 2 - rnd(i + 3) * 8, r, 0, 6.283); g.fill(); }
     }
     if (!open) {   // upper-deck crowd band
-      g.fillStyle = '#121826'; g.fillRect(0, hz - 4, W, 30);
-      for (let i = 0; i < 90; i++) { g.fillStyle = (i * 37) % 5 === 0 ? (M ? M.homeCol : '#4f2683') : '#2a3247'; g.fillRect((i * 97) % W, hz - 2 + ((i * 13) % 20), 3, 3); }
+      g.fillStyle = '#121826'; g.fillRect(0, hz - 4, W, 30);   // v40: the decks themselves now rise above the horizon
     }
   },
   // landmarks past the far end: the hillside letters (CBC's white C B C, Mizzou's rock M), Clemson's Hill

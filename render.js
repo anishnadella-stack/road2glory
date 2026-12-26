@@ -346,38 +346,43 @@ const RN = {
       this.rect3(-25, -18, -HW2 - 10.5, HW2 + 10.5, trk); this.rect3(118, 125, -HW2 - 10.5, HW2 + 10.5, trk);
       for (let l = 1; l < 5; l++) { const o = HW2 + 5.5 + l * 1; this.line3(-18, -o, 0.01, 118, -o, 0.01, 'rgba(255,255,255,0.55)', 0.03); this.line3(-18, o, 0.01, 118, o, 0.01, 'rgba(255,255,255,0.55)', 0.03); }
     }
-    // field stripes (5-yard mowing pattern)
-    for (let x = 0; x < 100; x += 5) this.rect3(x, x + 5, -PHY.HALFW, PHY.HALFW, (x / 5) % 2 ? turf[0] : turf[1]);
-    const ez1 = M ? M.ezCol[0] : '#4f2683', ez2 = M ? M.ezCol[1] : '#4f2683';
-    this.rect3(-10, 0, -PHY.HALFW, PHY.HALFW, ez1); this.rect3(100, 110, -PHY.HALFW, PHY.HALFW, ez2);
-    if (V.ez === 'checker') for (const x0 of [-10, 100]) for (let i = 0; i < 4; i++) for (let j = 0; j < 20; j++) if ((i + j) % 2) this.rect3(x0 + i * 2.5, x0 + i * 2.5 + 2.5, -PHY.HALFW + j * PHY.HALFW / 10, -PHY.HALFW + (j + 1) * PHY.HALFW / 10, V.ezAlt || '#fff');
-    this.grass40(M);   // v40: blade/blotch grass texture over the mowing stripes
+    // v49: the playing surface is real 3D (FIELD3D: grass shader, painted markings, wear) when WebGL is available;
+    // the 2D polygons below remain the Classic 2D field and the fallback
+    const F3 = typeof FIELD3D !== 'undefined' && FIELD3D.active(M) && FIELD3D.ground(S, M);
+    if (!F3) {
+      // field stripes (5-yard mowing pattern)
+      for (let x = 0; x < 100; x += 5) this.rect3(x, x + 5, -PHY.HALFW, PHY.HALFW, (x / 5) % 2 ? turf[0] : turf[1]);
+      const ez1 = M ? M.ezCol[0] : '#4f2683', ez2 = M ? M.ezCol[1] : '#4f2683';
+      this.rect3(-10, 0, -PHY.HALFW, PHY.HALFW, ez1); this.rect3(100, 110, -PHY.HALFW, PHY.HALFW, ez2);
+      if (V.ez === 'checker') for (const x0 of [-10, 100]) for (let i = 0; i < 4; i++) for (let j = 0; j < 20; j++) if ((i + j) % 2) this.rect3(x0 + i * 2.5, x0 + i * 2.5 + 2.5, -PHY.HALFW + j * PHY.HALFW / 10, -PHY.HALFW + (j + 1) * PHY.HALFW / 10, V.ezAlt || '#fff');
+      this.grass40(M);   // v40: blade/blotch grass texture over the mowing stripes
+      // lines
+      const wl = 'rgba(255,255,255,0.85)';
+      this.line3(-10, -PHY.HALFW, 0, 110, -PHY.HALFW, 0, wl, 0.12); this.line3(-10, PHY.HALFW, 0, 110, PHY.HALFW, 0, wl, 0.12);
+      for (let x = 0; x <= 100; x += 5) this.line3(x, -PHY.HALFW, 0, x, PHY.HALFW, 0, wl, x % 10 ? 0.07 : 0.1);
+      this.line3(-10, -PHY.HALFW, 0, -10, PHY.HALFW, 0, wl, 0.1); this.line3(110, -PHY.HALFW, 0, 110, PHY.HALFW, 0, wl, 0.1);
+      for (let x = 1; x < 100; x++) if (x % 5) for (const hy of [-PHY.HASH, PHY.HASH, -PHY.HALFW + 0.3, PHY.HALFW - 0.3]) this.line3(x, hy - 0.3, 0, x, hy + 0.3, 0, wl, 0.06);
+      // numbers
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      for (let x = 10; x <= 90; x += 10) for (const ny of [-PHY.HALFW + 8, PHY.HALFW - 8]) {
+        const p = this.proj(x, ny, 0); if (!p || p.d > 95) continue;
+        g.globalAlpha = p.d > 75 ? (95 - p.d) / 20 : 1;
+        this.txt(g, x <= 50 ? x : 100 - x, p.x, p.y, Math.max(6, 1.9 * p.s), 700, 'rgba(255,255,255,0.82)');
+        g.globalAlpha = 1;
+      }
+      this.numArrows();
+      // midfield logo
+      this.crest(50, 0, 6.2, M, 80);
+      // end zones: team-colour wash, the nickname in outlined block letters, and a crest either side
+      for (const [ex, txt] of [[-5, M ? M.ezTxt[0] : 'CADETS'], [105, M ? M.ezTxt[1] : 'CADETS']]) {
+        const p = this.proj(ex, 0, 0); if (!p || p.d > 120) continue;
+        const x0 = ex < 50 ? -10 : 100, x1 = ex < 50 ? 0 : 110, ez = [[x0, -PHY.HALFW, 0], [x1, -PHY.HALFW, 0], [x1, PHY.HALFW, 0], [x0, PHY.HALFW, 0]];
+        if (V.ez !== 'checker') { g.globalAlpha = 0.55; this.poly3(ez, M ? M.homeCol : '#4f2683'); g.globalAlpha = 1; }
+        this.txt(g, txt, p.x, p.y, 3.4 * p.s, 900, V.ezTxtCol || 'rgba(255,255,255,0.92)', V.ezTxtCol ? '#ffffff' : M ? M.homeCol2 : '#c5a253', 0.12);
+        for (const sy of [-19, 19]) this.crest(ex, sy, 2.6, M, 110);
+      }
+    }
     WEATHER.ground(this, M && M.weather);
-    // lines
-    const wl = 'rgba(255,255,255,0.85)';
-    this.line3(-10, -PHY.HALFW, 0, 110, -PHY.HALFW, 0, wl, 0.12); this.line3(-10, PHY.HALFW, 0, 110, PHY.HALFW, 0, wl, 0.12);
-    for (let x = 0; x <= 100; x += 5) this.line3(x, -PHY.HALFW, 0, x, PHY.HALFW, 0, wl, x % 10 ? 0.07 : 0.1);
-    this.line3(-10, -PHY.HALFW, 0, -10, PHY.HALFW, 0, wl, 0.1); this.line3(110, -PHY.HALFW, 0, 110, PHY.HALFW, 0, wl, 0.1);
-    for (let x = 1; x < 100; x++) if (x % 5) for (const hy of [-PHY.HASH, PHY.HASH, -PHY.HALFW + 0.3, PHY.HALFW - 0.3]) this.line3(x, hy - 0.3, 0, x, hy + 0.3, 0, wl, 0.06);
-    // numbers
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    for (let x = 10; x <= 90; x += 10) for (const ny of [-PHY.HALFW + 8, PHY.HALFW - 8]) {
-      const p = this.proj(x, ny, 0); if (!p || p.d > 95) continue;
-      g.globalAlpha = p.d > 75 ? (95 - p.d) / 20 : 1;
-      this.txt(g, x <= 50 ? x : 100 - x, p.x, p.y, Math.max(6, 1.9 * p.s), 700, 'rgba(255,255,255,0.82)');
-      g.globalAlpha = 1;
-    }
-    this.numArrows();
-    // midfield logo
-    this.crest(50, 0, 6.2, M, 80);
-    // end zones: team-colour wash, the nickname in outlined block letters, and a crest either side
-    for (const [ex, txt] of [[-5, M ? M.ezTxt[0] : 'CADETS'], [105, M ? M.ezTxt[1] : 'CADETS']]) {
-      const p = this.proj(ex, 0, 0); if (!p || p.d > 120) continue;
-      const x0 = ex < 50 ? -10 : 100, x1 = ex < 50 ? 0 : 110, ez = [[x0, -PHY.HALFW, 0], [x1, -PHY.HALFW, 0], [x1, PHY.HALFW, 0], [x0, PHY.HALFW, 0]];
-      if (V.ez !== 'checker') { g.globalAlpha = 0.55; this.poly3(ez, M ? M.homeCol : '#4f2683'); g.globalAlpha = 1; }
-      this.txt(g, txt, p.x, p.y, 3.4 * p.s, 900, V.ezTxtCol || 'rgba(255,255,255,0.92)', V.ezTxtCol ? '#ffffff' : M ? M.homeCol2 : '#c5a253', 0.12);
-      for (const sy of [-19, 19]) this.crest(ex, sy, 2.6, M, 110);
-    }
     // scrimmage & first down lines
     if (S.kind === 'scrimmage') {
       this.line3(S.los, -PHY.HALFW, 0.01, S.los, PHY.HALFW, 0.01, 'rgba(60,140,255,0.95)', 0.14);
@@ -403,7 +408,7 @@ const RN = {
     // entities depth-sorted (far first)
     if (indoor) this.domeWalls(M); else this.stands(M);
     this.atmos(M);   // v40: aerial haze over the far field and stands (drawn under the players)
-    this.posts40(M);   // v40: padded gooseneck posts with wind ribbons, drawn over the stands behind them (drawing only; kicks still use PHY.BAR / POST_HALF)
+    if (!(F3 && FIELD3D.props(S, M))) this.posts40(M);   // v49: 3D goalposts, pylons, chain gang, benches (shadows on the turf)   // v40: padded gooseneck posts with wind ribbons, drawn over the stands behind them (drawing only; kicks still use PHY.BAR / POST_HALF)
     const ents = S.P.map((p) => ({ k: 'p', o: p, d: this.dep(p.x, p.y) }));
     for (const a of this.agents) ents.push({ k: 'a', o: a, d: this.dep(a.x, a.y) });
     if (!S.noBall) ents.push({ k: 'b', o: S.ball, d: this.dep(S.ball.x, S.ball.y) - 0.05 });
@@ -793,7 +798,7 @@ const RN = {
       else if (a.kind === 'coach') { tx = U.clamp(bx + (a.hx - 50), 28, 72); ty = a.hy; }
       else if (a.kind === 'photo') { tx = U.clamp(bx + a.off + (live ? 6 : 0), -8, 108); ty = a.hy; spd = live ? a.spd : 2; if (Math.abs(tx - a.x) < 1 && Math.random() < dt * 0.2) a.off = U.rand(-15, 15); }
       else if (a.kind === 'cheer') { tx = a.hx; ty = a.hy; if (a.z <= 0 && Math.random() < dt * (0.25 + this.hype * 3)) a.vz = 2.6 + this.hype * 1.5; }
-      else if (a.kind === 'chain') { tx = a.role === 'los' ? los : a.role === 'fd' ? Math.min(fd, 100) : los; ty = HW + (a.role === 'box' ? 2.3 : 1.5); spd = 4; if (S.kind !== 'scrimmage') tx = a.x; }
+      else if (a.kind === 'chain') { tx = a.role === 'los' ? los : a.role === 'fd' ? Math.min(fd, 100) : los; ty = HW + (a.role === 'box' ? 2.85 : 2.35); spd = 4; if (S.kind !== 'scrimmage') tx = a.x; }
       else if (a.kind === 'ref') {
         const pre = S.phase === 'pre';
         if (pre && a._play !== S) { a._play = S; a.x = los + (a.role === 'BJ' ? 22 : a.role === 'R' ? -12 : a.role === 'U' ? 6 : a.role === 'SJ' || a.role === 'FJ' ? 17 : 0); a.y = a.role === 'HL' ? -HW + 0.6 : a.role === 'LJ' ? HW - 0.6 : U.clamp(a.role === 'SJ' ? -(HW - 6) : a.role === 'FJ' ? HW - 6 : S.by + (a.role === 'R' ? 8 : -2), -HW + 1, HW - 1); }
@@ -913,7 +918,7 @@ const RN = {
     else if (a.kind === 'ref') this.human(s.x, s.y, k, Object.assign(base, { shirt: '#f4f4f4', refStripes: true, pants: '#111', cap: '#fff', socks: '#111', throwK: a.throwK, sig: a.sig, sigT: this.t }));
     else if (a.kind === 'chain') {
       this.human(s.x, s.y, k, Object.assign(base, { shirt: '#ff8a00', pants: '#222' }));
-      const top = this.proj(a.x, a.y, 2.6); if (top) { g.strokeStyle = '#ff8a00'; g.lineWidth = Math.max(1.5, 0.06 * k); g.beginPath(); g.moveTo(top.x + 0.25 * k, top.y); g.lineTo(top.x + 0.25 * k, s.y); g.stroke(); g.fillStyle = a.role === 'box' ? '#ffd23f' : '#ff8a00'; g.fillRect(top.x + 0.05 * k, top.y - 0.25 * k, 0.4 * k, 0.3 * k); }
+      const top = !(typeof FIELD3D !== 'undefined' && FIELD3D.chain && FIELD3D.R && !FIELD3D.failed && FIELD3D.active(this.last && this.last[1])) && this.proj(a.x, a.y, 2.6); if (top) { g.strokeStyle = '#ff8a00'; g.lineWidth = Math.max(1.5, 0.06 * k); g.beginPath(); g.moveTo(top.x + 0.25 * k, top.y); g.lineTo(top.x + 0.25 * k, s.y); g.stroke(); g.fillStyle = a.role === 'box' ? '#ffd23f' : '#ff8a00'; g.fillRect(top.x + 0.05 * k, top.y - 0.25 * k, 0.4 * k, 0.3 * k); }
     }
   },
   // stands with a living crowd

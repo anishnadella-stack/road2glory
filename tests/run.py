@@ -76,6 +76,7 @@ TESTS = [
     ('v46',           'node',    'node/ui/v46.js', [], 'core', 120, [r'0 failed'], []),   # v46 QB 50/50, cadence, countdown, flag close-ups, pylon cam
     ('v45-browser',   'browser', 'browser/v45.py', ['{port}'], 'browser', 1800, [r'V45 PASS'], []),   # v45 helmet, strength facility + drills, settings section, crowd + music
     ('v46-browser',   'browser', 'browser/v46.py', ['{port}'], 'browser', 1800, [r'V46 PASS'], []),   # v46 recorded crowd, commitment hat ceremony
+    ('v49-browser',   'browser', 'browser/v49.py', ['{port}'], 'browser', 1800, [r'V49 PASS'], []),   # v49 field overhaul (FIELD3D)
     ('custom-browser','browser', 'browser/custom43.py', ['{port}'], 'browser', 1500, [r'CUSTOM43 PASS'], []),   # v43 customization screen + audio settings, desktop / tablet / phones
     ('week-browser',  'browser', 'browser/week41.py', ['{port}'], 'browser', 1500, [r'WEEK41 PASS'], []),   # v41 week flow on desktop / tablet / phones, reload persistence   # v40 stadium / field / lighting scenes
     ('identity',      'browser', 'browser/identity.py', [], 'browser', 600, [r'errors \[\]'], []),

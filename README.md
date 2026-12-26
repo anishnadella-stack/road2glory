@@ -33,6 +33,19 @@ Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → rec
 **v19:** real 3D players (procedural meshes, 20-bone rig, position physiques, faces, hair, full equipment; Settings → Player models), a League Statistics Center and live award races (NFL + college) built on one shared season database, and league-specific celebrations (the Heisman pose is college/HS only).
 Stage 2: college career — depth chart & coach trust, 12-game schedule, conference title game, 12-team CFP or bowls, AP poll, Heisman watch, awards, NIL, redshirt, transfer portal, and declaring for the NFL Draft (Stage 3 loads that save).
 
+## What's new in v49 — the field
+- **A real playing surface** (games, practice facilities and field drills): the field is now a 3D ground mesh with a grass shader instead of flat 2D colour stripes. It has:
+  - mowing stripes whose light and dark bands flip with your viewing angle (as real ones do);
+  - natural colour and density variation;
+  - grass blades with depth up close, fading smoothly with distance (no shimmer);
+  - lighting from the stadium sun or lights;
+  - worn turf between the hashes, in the goal mouths and at the line;
+  - divots where players plant hard, cut and go down.
+- Indoor practice facilities get artificial turf with rubber infill.
+- **Painted markings:** yard lines, hashes, inbound ticks, the 6-ft white border, team-area lines, numbers (facing their own sideline, with arrows), the midfield crest and the end zones are painted into one high-resolution, mip-mapped texture. They take on the grass texture and the lighting, so they read as paint, not stickers. Everything sits exactly on the engine's field coordinates.
+- **Equipment:** eight 3D pylons at the end-zone corners (they lean and spring back when a player runs through them); padded gooseneck goalposts with wind ribbons, on the kicking dimensions; the chain gang's rods, the 10-yard chain and the down box showing the current down; team benches, coolers and equipment cases. All of it casts shadows on the turf, and all of it stays outside the field of play.
+- **Graphics presets:** quality scales with the preset (texture size, blade detail, prop shadows, render scale). Classic 2D, and software-only graphics on Auto, keep the previous 2D field.
+
 ## What's new in v48
 - **Throw meter fix:** the meter no longer freezes on screen (and the QB no longer stays in a cocked-arm pose) when the ball leaves his hands without a throw, e.g. a strip-sack, a fumble or the whistle. Holding a receiver key through the snap now throws once the QB has the ball. This applies to games and practice drills.
 - **Commentary queue:** one line at a time, and every line finishes. A touchdown during "He's at the 5…" waits and plays right after it. Big moments go to the front of the queue. Colour lines never wait. Duplicates are skipped, and no more than two lines wait at once. Waiting lines are thrown away when the next play starts, when a flag wipes out a score, or when you leave the game. Countdown calls replace each other, so the latest yard line wins. PA and referee lines use the same queue. The next line starts from the speech engine's real "finished" event, with a timer fallback.

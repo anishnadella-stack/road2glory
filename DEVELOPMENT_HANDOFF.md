@@ -1,6 +1,24 @@
-# Road to Glory — Development Handoff (current: v48, Dec 25 2026; sections below are newest first, then the v16 base audit)
+# Road to Glory — Development Handoff (current: v49, Dec 25 2026; sections below are newest first, then the v16 base audit)
 
 This file records the state of the master franchise/career redevelopment prompt: what works now, what is partly done, what is missing, and what the next session should build first. Every item marked **Done** was exercised by an automated browser or Node test (see "Testing").
+
+## v49 (Dec 25, 2026): field realism overhaul (js/field3d.js, FIELD3D)
+- **Root cause of the flat look:** the field was solid-colour 2D polygons (one flat green per 5-yd stripe) plus a tiling 2D grass pattern and canvas-stroked lines/text, with no material or light response.
+- **Architecture:** a second, offscreen WebGLRenderer, with a camera identical to `P3D.camera` (RN.cam mapping) and a mirrored world group (game coords). The renderer draws twice per frame and each result goes into the 2D canvas with `drawImage`:
+  - `FIELD3D.ground(S, M)` replaces the stripes/lines/numbers/crest/end-zone block in `RN.draw` (before the stands);
+  - `FIELD3D.props(S, M)` replaces `posts40` (after the stands/atmos, before the players).
+  - Everything else (LOS/first-down lines, routes, agents, players, HUD) is unchanged, so layering and gameplay are untouched.
+- **Ground:** a single plane over `ext` (field + border + team areas; inside a track if there is one). `ShaderMaterial` (VS/FS in the file) with:
+  - stripes: view-dependent sheen `V.x·band` plus constant contrast;
+  - colour: macro fbm variation, desaturation ×0.86;
+  - blades: fibre noise faded by `fwidth`, plus a 3-layer parallax blade field when the screen footprint is small (tier ≥ 2);
+  - wear masks: hashes, goal mouths, LOS;
+  - layers: dynamic wear canvas (`wear()` stamps divots on hard decelerations and new downs) and the paint texture (`markTex`, 30 px/yd at tier 3, 18 otherwise; mipmaps + max anisotropy), mottled by the blades;
+  - lighting: Lambert from `uSun` + hemisphere, small spec, no tone mapping (exact team colours), presets day/night/flat/dome.
+- **Props:** 8 pylons (corners, +0.056 yd outside the lines, spring tilt on contact), goalposts (`PHY.BAR`, `POST_HALF`, gooseneck tube, pads, ribbons), chain rods/chain/down card following the 2D chain agents (now standing at HW + 2.35/2.85), benches/coolers/trunks at HW + 6.7 between the 30s. Shadows via `ShadowMaterial` catcher (tier ≥ 2).
+- **Rebuilds:** on `matchKey(M)` change, the markings and wear textures are re-created (fixed-size GPU storage: re-using a texture with a new canvas kept the old image).
+- **Fallbacks and quality:** `active()` is false for Classic 2D, software GL on Auto, and after a fault (logged; the 2D field takes over). `tier()` sets texture/detail/shadows/DPR.
+- **Tests:** tests/browser/v49.py, desktop + phone ('v49-browser'). stadium40 allow-list += field3d.js. Known pre-existing flake: scen32 checks 14/15 (rare unseeded coverage exits; same rate on the v45 engine).
 
 ## v48 (Dec 25, 2026): throw-meter fix, commentary queue, snap timing, animation lifecycle
 - **Throw meter (engine):** `stepPlay` clears `S.qbCharge` when the play isn't live, the pass is thrown, the charger (`qbCharge.by`) lost the ball, is down, or is past the LOS. A held digit starts a charge when none is running (`inp.d`), so a key held through the snap counts.

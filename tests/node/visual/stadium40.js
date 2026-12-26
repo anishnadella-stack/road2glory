@@ -23,7 +23,7 @@ T(S('CBC', 'hs', { rows: 9, shape: 'hs' }).key === 'hs', 'high school field');
 T(S('', 'college', { rows: 3, indoor: true }).key === 'facility', 'practice facility keeps its indoor look');
 T(ctx.RN.stadiumStyle(null).key === 'bowl' || ctx.RN.stadiumStyle(null).key === 'multitier', 'no match info: a safe default');
 // visual-only: only the renderers may touch the style system or the v40 drawing helpers
-const allowed = new Set(['render.js', 'stadium.js', 'player3d.js']), offenders = [];
+const allowed = new Set(['render.js', 'stadium.js', 'player3d.js', 'field3d.js']), offenders = [];   // v49: FIELD3D is a renderer too
 for (const f of fs.readdirSync(JS)) { if (!f.endsWith('.js') || allowed.has(f)) continue; const s = fs.readFileSync(JS + '/' + f, 'utf8'); if (/stadiumStyle|_sty\(|crowdSurf|texSurf|roof40|ROOFS\b/.test(s)) offenders.push(f); }
 T(!offenders.length, 'no gameplay/save/sync file reads the visual style system ' + JSON.stringify(offenders));
 console.log(pass + ' passed, ' + fail + ' failed');

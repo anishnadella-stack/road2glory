@@ -756,7 +756,8 @@ function userCarrier(S, p, dx, dy, sprint, inp) {
     } else if (inp.p('KeyR')) { p.move = 'spin'; p.moveT = 0.55; p.moveCD = 0.9; p.vx *= 0.78; p.vy *= 0.78; p.spinUsed = false; S.msgs.push('SPIN'); }
     else if (inp.p('KeyF')) { p.move = 'stiff'; p.moveT = 0.75; p.moveCD = 0.9; S.msgs.push('STIFF ARM'); S.ev.stiffs = (S.ev.stiffs || 0) + 1; }
     else if (inp.p('ArrowUp') || inp.p('KeyT')) { p.move = 'truck'; p.moveT = 0.5; p.moveCD = 0.9; p.burst = 0.5; S.msgs.push('TRUCK'); }
-    else if (inp.p('Space')) { p.move = 'hurdle'; p.moveT = 0.6; p.moveCD = 1.2; p.inAir = true; p.vz = 3.6; p.z = 0.01; S.msgs.push('HURDLE'); }
+    // v49b: no hurdle for a QB still in the pocket — a second SPACE after the (delayed) snap used to launch him in the air with the ball
+    else if (inp.p('Space') && !(p.slot === 'QB' && S.kind === 'scrimmage' && !S.thrown && p.x < S.los + 0.5)) { p.move = 'hurdle'; p.moveT = 0.6; p.moveCD = 1.2; p.inAir = true; p.vz = 3.6; p.z = 0.01; S.msgs.push('HURDLE'); }
     else if (inp.p('KeyE') || inp.p('KeyC')) carrierDive(S, p, diveNeed(S, p, true));
   }
   markTrailers(S, p, p.team === 'O' ? 1 : -1);

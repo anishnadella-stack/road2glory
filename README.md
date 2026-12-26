@@ -33,6 +33,9 @@ Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → rec
 **v19:** real 3D players (procedural meshes, 20-bone rig, position physiques, faces, hair, full equipment; Settings → Player models), a League Statistics Center and live award races (NFL + college) built on one shared season database, and league-specific celebrations (the Heisman pose is college/HS only).
 Stage 2: college career — depth chart & coach trust, 12-game schedule, conference title game, 12-team CFP or bowls, AP poll, Heisman watch, awards, NIL, redshirt, transfer portal, and declaring for the NFL Draft (Stage 3 loads that save).
 
+## What's new in v50
+- **Fix (position battles and games):** tapping SPACE a second time right after the hike no longer makes the QB hurdle into the air with the ball. Since v48 the ball comes up 0.5 s after the snap call, so a second tap landed just as the shotgun snap reached him. A QB still in the pocket now ignores SPACE; a QB who has scrambled past the line can still hurdle.
+
 ## What's new in v49 — the field
 - **A real playing surface** (games, practice facilities and field drills): the field is now a 3D ground mesh with a grass shader instead of flat 2D colour stripes. It has:
   - mowing stripes whose light and dark bands flip with your viewing angle (as real ones do);

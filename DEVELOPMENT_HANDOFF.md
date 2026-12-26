@@ -1,6 +1,9 @@
-# Road to Glory — Development Handoff (current: v49, Dec 25 2026; sections below are newest first, then the v16 base audit)
+# Road to Glory — Development Handoff (current: v50, Dec 25 2026; sections below are newest first, then the v16 base audit)
 
 This file records the state of the master franchise/career redevelopment prompt: what works now, what is partly done, what is missing, and what the next session should build first. Every item marked **Done** was exercised by an automated browser or Node test (see "Testing").
+
+## v50 (Dec 25, 2026): pocket-QB hurdle fix
+- In `userCarrier`, SPACE → hurdle is skipped for a QB in a scrimmage play who hasn't thrown and is behind LOS + 0.5. The v48 snap delay (0.5 s + shotgun flight ~0.35 s) meant a second tap landed as he caught the snap and launched him with the ball. v46.js gained 2 checks (double-tap timings, scrambler can still hurdle).
 
 ## v49 (Dec 25, 2026): field realism overhaul (js/field3d.js, FIELD3D)
 - **Root cause of the flat look:** the field was solid-colour 2D polygons (one flat green per 5-yd stripe) plus a tiling 2D grass pattern and canvas-stroked lines/text, with no material or light response.

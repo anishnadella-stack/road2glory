@@ -238,4 +238,15 @@ CM.random = sv;
   T(S.deadT < 1.9, `an ordinary tackle isn't delayed (${S.deadT.toFixed(2)} s)`);
   const msrc = fs.readFileSync(__dirname + '/../../../js/match.js', 'utf8'); T(/!this\.bannerOn && \(this\.S\.settled/.test(msrc), 'the result banner waits for the play to settle');
 }
+
+// ---- v50: a second SPACE right after the delayed snap never launches the pocket QB (position-battle passing bug)
+{ const { PRACTICE } = ctx; const C6 = CAREER.C; C6.player.pos = 'QB'; let air = 0, held = 0, n = 0;
+  for (const d2 of [0.2, 0.55, 0.85, 0.9, 0.95, 1.0, 1.3]) { const S = run('createPlay(__v)', PRACTICE.setup(C6, PRACTICE.DRILLS.QB, 21)); const pr = new Set(), I = { d: () => false, p: (k) => pr.has(k), r: () => false };
+    let t1 = null; for (let f = 0; f < 360; f++) { pr.clear(); if (S.t > 0.4 && t1 == null) { pr.add('Space'); t1 = S.t; } if (t1 != null && Math.abs(S.t - t1 - d2) < 0.005) pr.add('Space');
+      run('stepPlay(__v.S, 1/120, __v.I)', { S, I }); if (S.user.inAir || S.user.move === 'hurdle') air++; }
+    n++; if (S.ball.holder === S.user && !S.thrown) held++; }
+  T(air === 0 && held === n, `double-tapping SPACE on the hike: the QB never leaves his feet and keeps the ball (${held}/${n} plays, ${air} airborne frames)`);
+  const S2 = run('createPlay(__v)', PRACTICE.setup(C6, PRACTICE.DRILLS.QB, 22)); const pr = new Set(), I = { d: () => false, p: (k) => pr.has(k), r: () => false };
+  for (let f = 0; f < 200; f++) { pr.clear(); if (f === 50) pr.add('Space'); run('stepPlay(__v.S, 1/120, __v.I)', { S: S2, I }); }
+  S2.user.x = S2.los + 4; S2.user.vx = 6; pr.add('Space'); run('stepPlay(__v.S, 1/120, __v.I)', { S: S2, I }); T(S2.user.move === 'hurdle', 'a scrambling QB past the line can still hurdle'); }
 console.log(`${pass} passed, ${fail} failed`);

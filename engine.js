@@ -717,10 +717,13 @@ function userCarrier(S, p, dx, dy, sprint, inp) {
       // v47b: a key pressed before/through the snap counts once he has the ball (held = pressed when no charge is running)
       if (inp.p(code) || (!S.qbCharge && inp.d(code))) { const tgt = keys[i] && S_get(S, keys[i], 'O'); if (tgt && (tgt.route || trP)) S.qbCharge = { tgt, t: 0, by: p }; }
       if (S.qbCharge && inp.r(code) && S.qbCharge.tgt.slot === keys[i]) {
-        const power = U.clamp(S.qbCharge.t / 0.75, 0, 1);
+        // v51: the meter is ACCURACY, not height — release in the green zone and the ball goes where you aimed; early or
+        // late sprays it (and sails it short / long). The flight is always a normal spiral, its arc set by the distance.
+        const m = U.clamp(S.qbCharge.t / QB_METER.T, 0, 1), g = meterGrade(m);
         const lead = [dx * 2.6, dy * 2.6];
-        S.lastPower = power; S.lastLead = !!(dx || dy);
-        throwPass(S, p, S.qbCharge.tgt, power, lead); S.qbCharge = null; if (trP) trNext(S); return [0, 0, false];
+        S.lastPower = m; S.lastMeter = m; S.lastGrade = g.k; S.lastLead = !!(dx || dy);
+        if (g.k !== 'good') S.msgs.push(g.label);
+        throwPass(S, p, S.qbCharge.tgt, null, lead, { meter: m }); S.qbCharge = null; if (trP) trNext(S); return [0, 0, false];
       }
     }
     if (S.qbCharge) S.qbCharge.t += PHY.DT;
@@ -1705,7 +1708,18 @@ function simulateFlight(x, y, z, vx, vy, vz, zt, wind, maxT = 6) {
 }
 // how good pass defense is against the user's throws (difficulty, plus the defense keying on a play you keep calling)
 function passD(S) { return ((S.diff && S.diff.pd) || 1) * (1 + 0.6 * (S.setup.keyed || 0)); }
-function throwPass(S, qb, tgt, power, lead) {
+// v51: the user's pass meter — fills over T seconds; the green zone is the accurate release
+const QB_METER = { T: 0.9, lo: 0.6, hi: 0.84, perfect: 0.045, mid: 0.72 };
+function meterGrade(m) {
+  const M = QB_METER;
+  if (Math.abs(m - M.mid) <= M.perfect) return { k: 'perfect', miss: 0, label: 'PERFECT RELEASE' };
+  if (m >= M.lo && m <= M.hi) return { k: 'good', miss: 0, label: 'ON TARGET' };
+  return m < M.lo ? { k: 'early', miss: M.lo - m, label: 'EARLY — OFF TARGET' } : { k: 'late', miss: m - M.hi, label: 'LATE — SPRAYED' };
+}
+function throwPass(S, qb, tgt, power, lead, opt) {
+  // v51: a metered (user) throw picks its own arc from the distance: firm on short throws, more air downfield — a normal spiral
+  const meter = opt && opt.meter != null ? meterGrade(opt.meter) : null;
+  if (meter) { const D0 = Math.hypot(tgt.x - qb.x, tgt.y - qb.y); power = U.clamp(0.82 - (D0 - 8) * 0.012, 0.5, 0.82); }
   const GT = graspThrow(S, qb); if (GT === 'fumble') return;   // v38
   const R = qb.R, vmax = 15.6 + 11.4 * nr(R.THP) + 1.0 * nr(R.STR || 60);
   const z0 = 2.0, zt = PHY.CATCH_Z;
@@ -1748,18 +1762,24 @@ function throwPass(S, qb, tgt, power, lead) {
   if (qb.isUser) err *= 1 + (1 - qb.stamina) * 0.4;
   const PU = S.setup.pulse; // stadium pulse rattles the road QB
   if (PU && PU.v > 0.2) { const comp = 1 - 0.35 * nr(qb.R.AWR); if (qb.isUser && PU.vsUser) err *= 1 + (PU.v - 0.2) * 1.3 * comp; else if (!qb.isUser && !PU.vsUser && qb.team !== S.user?.team) err *= 1 + (PU.v - 0.2) * 0.9; }
-  if (power > 0.9) err += 0.5;
+  if (power > 0.9 && !meter) err += 0.5;
   if (GT) err += GT.err;
   if (S.setup.gameday) err *= qb.isUser ? 1.15 : 1.08; // big-stage nerves
   if (qb.isUser) { // difficulty + scouting: deep balls are the hardest throws in football
     const pd = passD(S), deep = D >= 28 ? 1 : D >= 18 ? 0.45 : 0;
     err = err * (1 + 0.25 * (pd - 1)) + deep * (0.45 + 0.9 * (pd - 1)) + (S.setup.keyed || 0) * 1.2 * deep;
   }
+  const wob = U.clamp((err - 1.4) / 5, 0, 1);   // the spin comes from the QB, not the meter: a mistimed release still spirals
+  let spdBias = 0;
+  if (meter) {
+    if (meter.k === 'perfect') err *= 0.72;
+    else if (meter.miss > 0) { err += 2.5 + meter.miss * 38; spdBias = meter.k === 'early' ? -(0.04 + meter.miss * 0.6) : 0.04 + meter.miss * 0.5; }
+  }
   const yaw = U.gauss() * err * Math.PI / 180, spdErr = 1 + U.gauss() * err * 0.006;
   if (GT) { vx *= GT.vel; vy *= GT.vel; vz *= 0.85 + 0.15 * GT.vel; }   // a hit arm: the ball comes out short and fluttering
   const c = Math.cos(yaw), s = Math.sin(yaw);
-  [vx, vy] = [vx * c - vy * s, vx * s + vy * c]; vx *= spdErr; vy *= spdErr; vz *= spdErr;
-  const b = S.ball; b.wobble = U.clamp((err - 1.4) / 5, 0, 1); b.st = 'air'; b.holder = null; b.x = qb.x + qb.face[0] * 0.3; b.y = qb.y + qb.face[1] * 0.3; b.z = z0; b.vx = vx; b.vy = vy; b.vz = vz;
+  [vx, vy] = [vx * c - vy * s, vx * s + vy * c]; vx *= spdErr * (1 + spdBias); vy *= spdErr * (1 + spdBias); vz *= spdErr;   // v51: a mistimed release sails short / long on the same arc
+  const b = S.ball; b.wobble = wob; b.st = 'air'; b.holder = null; b.x = qb.x + qb.face[0] * 0.3; b.y = qb.y + qb.face[1] * 0.3; b.z = z0; b.vx = vx; b.vy = vy; b.vz = vz;
   const land = simulateFlight(b.x, b.y, z0, vx, vy, vz, zt, S.wind);
   S.pass = { target: tgt, t0: S.t, T: land.t, land, thrower: qb, tried: new Set(), prev: {}, startX: S.los };
   if (S.kind === 'scrimmage') {

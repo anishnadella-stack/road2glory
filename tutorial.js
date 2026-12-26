@@ -47,8 +47,8 @@ const TUTORIAL = {
     ];
     if (pos === 'QB') return [
       { play: 'pass', text: `You're under center for a pass. Press ${K('Space')} to <b>snap</b> the ball.`, check: (S) => S.phase === 'live' },
-      { play: 'pass', text: `You drop back automatically. Each receiver has a number over his head. <b>Hold</b> ${K('1')} to charge a throw to receiver ①, then <b>release</b> to throw. A tap is a soft touch pass.`, check: (S) => S.thrown && S.pass && S.pass.target },
-      { play: 'pass', text: `Now a <b>bullet</b>: hold a number until the meter reads BULLET, then release.`, check: (S) => S.thrown && (S.lastPower || 0) > 0.8 },
+      { play: 'pass', text: `You drop back automatically. Each receiver has a number over his head. <b>Hold</b> ${K('1')} to charge a throw to receiver ①, then <b>release</b> to throw.`, check: (S) => S.thrown && S.pass && S.pass.target },
+      { play: 'pass', text: `The meter is your <b>accuracy</b>: hold a number and release it while the marker is in the <b>green zone</b> (the bright notch is perfect). Early or late sprays the ball.`, check: (S) => S.thrown && (S.lastGrade === 'good' || S.lastGrade === 'perfect') },
       { play: 'pass', text: `<b>Lead your receiver</b>: hold a direction (${K('W')}${K('A')}${K('S')}${K('D')}) while you release the throw.`, check: (S) => S.thrown && S.lastLead },
       { play: 'pass', text: `No one open? Press ${K('G')} to <b>throw it away</b> (stay outside the tackle box or it's grounding).`, check: (S) => S.pass && S.pass.away },
       { play: 'pass', pre: true, text: `Before the snap press ${K('V')} to <b>audible</b> to a different play from the same formation.`, check: (S, T) => T.audibled },

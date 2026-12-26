@@ -90,7 +90,16 @@ const RN = {
     const c = this.cam, O = this.camOverride;
     const me = S.setup && S.setup.mp ? S.P.find((p) => p.isUser && p.ctl === (this.view || 'A')) : S.user;
     const cm = O ? { key: 'replay', preset: CAMERAS.standard, persp: false, place: null } : this.camModeOf(S, me), preset = cm.preset;
-    const dir = (S.setup && S.setup.mp && me ? (me.team === 'O' ? 1 : -1) : S.camDir) * (O && O.flip ? -1 : 1); if (dir !== c.dir && !cm.place && !(O && O.place)) snap = true; c.dir = dir;
+    let dir = (S.setup && S.setup.mp && me ? (me.team === 'O' ? 1 : -1) : S.camDir) * (O && O.flip ? -1 : 1);
+    // v51: 180° turnover camera flip — after an interception or a fumble recovery the camera swings around behind the new
+    // offense (and back again if the ball changes hands again), held through the whistle; replays / 1v1 are untouched
+    if (this._tS !== S) { this._tS = S; this._tDir = null; this._flip = null; }
+    if (!O && !(S.setup && S.setup.mp) && S.kind === 'scrimmage' && S.phase !== 'pre') {
+      if (S.carrier) this._tDir = S.carrier.team === 'D' ? -1 : (S.camDir || 1);
+      if (this._tDir != null && this._tDir !== dir) dir = this._tDir;
+      if (dir !== c.dir && c.dir != null && !snap && dt > 0 && !cm.place) { const a0 = c.ang == null ? (c.dir > 0 ? 0 : Math.PI) : c.ang; this._flip = { t: 0, a0, sgn: ((S.carrier ? S.carrier.y : S.ball.y) >= 0 ? -1 : 1) * (c.dir > 0 ? 1 : -1), from: c.dir }; }
+    }
+    if (dir !== c.dir && !cm.place && !(O && O.place) && !this._flip) snap = true; c.dir = dir;
     if (cm.key !== this._camKey) { this._camKey = cm.key; this._ease = 0.9; }   // a camera change glides instead of cutting
     let fx, fy, back = preset.back, h = preset.h;
     const b = S.ball, car = S.carrier;
@@ -168,6 +177,14 @@ const RN = {
       const hk = (O && O.hzK) || preset.hzK; if (hk) { const dl = Math.max(4, back); hz = this.H * hk - h * F / dl; }   // all-22 / skycam: aim the lens down at the action
     }
     this._camT = [px, py, ph, defCam ? this._camSrc : (place || 'std')];
+    if (this._flip && !O) {   // the swing: orbit the action at broadcast distance, rising a little mid-turn, then hand back to the springs
+      const Fl = this._flip; Fl.t += dt || 0; const D = 1.2, e = U.clamp(Fl.t / D, 0, 1), k = e * e * (3 - 2 * e), th = Fl.a0 + Fl.sgn * Math.PI * k;
+      const r = Math.max(6, back), fyc = U.clamp(fy * 0.75, -18, 18);
+      c.x = fx - Math.cos(th) * r; c.y = U.clamp(fyc - Math.sin(th) * r, -(PHY.HALFW + 14), PHY.HALFW + 14); c.h = h + Math.sin(Math.PI * k) * 2.2; c.ang = th; c.F = F; c.hz = hz;
+      c.vx = c.vy = c.vh = c.va = c.vF = c.vz = 0; const T0 = c._t || (c._t = {}); T0.px = px; T0.py = py;
+      if (e >= 1) { this._flip = null; c.ang = ang; }
+      this.setAngle(c.ang); return;
+    }
     // critically damped springs with speed caps on position, height, heading and lens: framing changes (snap, throw,
     // catch, tackle, turnover, camera switch) ease in and out; a big jump in the target briefly softens the spring
     const T = c._t || (c._t = {});
@@ -1046,9 +1063,15 @@ const RN = {
     const TC = typeof TOUCH !== 'undefined' && TOUCH.active, SF = this.safe || { t: 0, l: 0, r: 0, b: 0 };
     // QB power meter
     if (S.qbCharge) {
-      const p = U.clamp(S.qbCharge.t / 0.75, 0, 1); const x = W / 2 - 110, y = TC ? 74 + SF.t : H - 120;
-      g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(x, y, 220, 14); g.fillStyle = p > 0.85 ? '#ff4d6d' : '#ffd23f'; g.fillRect(x, y, 220 * p, 14);
-      g.fillStyle = '#fff'; g.font = '600 12px Oswald, sans-serif'; g.textAlign = 'center'; g.fillText(p < 0.35 ? 'TOUCH' : p < 0.8 ? 'FIRM' : 'BULLET', W / 2, y - 8);
+      // v51: accuracy meter — release in the green zone (the bright notch is a perfect release)
+      const Q = typeof QB_METER !== 'undefined' ? QB_METER : { T: 0.9, lo: 0.6, hi: 0.84, perfect: 0.045, mid: 0.72 };
+      const p = U.clamp(S.qbCharge.t / Q.T, 0, 1), w = 220, x = W / 2 - w / 2, y = TC ? 74 + SF.t : H - 120;
+      g.fillStyle = 'rgba(0,0,0,0.62)'; g.fillRect(x - 2, y - 2, w + 4, 18);
+      g.fillStyle = 'rgba(61,220,132,0.35)'; g.fillRect(x + w * Q.lo, y, w * (Q.hi - Q.lo), 14);
+      g.fillStyle = 'rgba(61,220,132,0.9)'; g.fillRect(x + w * (Q.mid - Q.perfect), y, w * Q.perfect * 2, 14);
+      const inZ = p >= Q.lo && p <= Q.hi; g.fillStyle = inZ ? '#3ddc84' : p > Q.hi ? '#ff4d6d' : '#ffd23f'; g.fillRect(x, y + 4, w * p, 6);
+      g.fillStyle = '#fff'; g.fillRect(x + w * p - 1.5, y - 3, 3, 20);
+      g.font = '600 12px Oswald, sans-serif'; g.textAlign = 'center'; g.fillText(p < Q.lo ? 'ACCURACY · HOLD…' : inZ ? 'RELEASE!' : 'LATE', W / 2, y - 8);
     }
     // kick meter
     const kme = RN.meOf(S);

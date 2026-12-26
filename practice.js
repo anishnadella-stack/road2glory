@@ -81,8 +81,11 @@ const PRACTICE = {
       let last = performance.now(), acc = 0, pres = false, endT = null, blk = null;
       const loop = (now) => {
         const dt = Math.min(0.05, (now - last) / 1000); last = now; acc += dt;
+        let first = true;
         while (acc >= PHY.DT && !S.over && !quit) {
-          stepPlay(S, PHY.DT, IN); acc -= PHY.DT;
+          // v51: clear the just-pressed / just-released keys after the first step, as every other play loop does — without
+          // this a receiver key restarted the throw meter every frame (stuck at 0) and a stale release fired a 0-power lob
+          stepPlay(S, PHY.DT, IN); if (first) { IN.flush(); first = false; } acc -= PHY.DT;
           if (P.pos === 'DE' && !S.thrown && S.phase === 'live') { const q = S.P.find((p) => p.team === 'O' && p.slot === 'QB'); const u = S.user; if (u && u.eng && u.eng.b) blk = u.eng.b; if (q && u && (U.dist(q, u) < 2.4 || (blk && !u.eng && u.x < blk.x - 0.4))) pres = true; }   // a hit, a hurry, or you beat your man (shed him and got past his hip)   // a hit or a hurry counts
         }
         RN.follow(S, dt); RN.draw(S, this.fieldInfo(C));

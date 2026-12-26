@@ -1,6 +1,12 @@
-# Road to Glory — Development Handoff (current: v50, Dec 25 2026; sections below are newest first, then the v16 base audit)
+# Road to Glory — Development Handoff (current: v51, Dec 26 2026; sections below are newest first, then the v16 base audit)
 
 This file records the state of the master franchise/career redevelopment prompt: what works now, what is partly done, what is missing, and what the next session should build first. Every item marked **Done** was exercised by an automated browser or Node test (see "Testing").
+
+## v51 (Dec 26, 2026): battle input flush, accuracy meter, turnover camera flip
+- **practice.js:** `IN.flush()` after the first `stepPlay` each frame, as match/tutorial/mp/fr_play already did. This was the root cause of the stuck meter, the straight-up 0-power lob and the phantom SPACE hurdle in position battles (the v50 pocket-QB guard stays as a realism rule).
+- **Meter (engine):** `QB_METER {T:0.9, lo:0.6, hi:0.84, mid:0.72, perfect:0.045}` and `meterGrade(m)`. A user release calls `throwPass(S, qb, tgt, null, lead, {meter:m})`: power (arc) comes from the distance (0.82 → 0.5), and the meter only adds error (perfect ×0.72; a miss adds 2.5 + 38·miss degrees of sigma plus a horizontal speed bias of −/+ for early/late). Wobble is computed before the meter error. `S.lastMeter/lastGrade`; the HUD shows a green zone plus a perfect notch. Tutorial step: release in the green. AI calls are unchanged.
+- **Camera (RN.follow):** per play, `_tDir` = −1 while team D carries in a scrimmage play (else `S.camDir`). A change starts `_flip`: 1.2 s smoothstep orbit of π around (fx, fy·0.75) at the current back distance, +2.2 yd crane rise, springs bypassed during the swing. Not applied under a camera override (replays) or in mp.
+- **Tests:** tests/browser/v51.py ('v51-browser'): a real-keyboard QB battle (meter fills, no hurdle, spiral, rep 2 fresh charge), accuracy spread with the same arc, flip smoothness/direction/hold/flip-back.
 
 ## v50 (Dec 25, 2026): pocket-QB hurdle fix
 - In `userCarrier`, SPACE → hurdle is skipped for a QB in a scrimmage play who hasn't thrown and is behind LOS + 0.5. The v48 snap delay (0.5 s + shotgun flight ~0.35 s) meant a second tap landed as he caught the snap and launched him with the ball. v46.js gained 2 checks (double-tap timings, scrambler can still hurdle).

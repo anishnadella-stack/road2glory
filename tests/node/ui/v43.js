@@ -4,7 +4,7 @@
 const ctx = require('../../lib/game').load({ seed: 4343, quiet: true });
 const { CAREER, APPEAR, BOOTH, AUDIO, MATCH, PLAYERDB, U } = ctx;
 let pass = 0, fail = 0; const T = (ok, name) => { console.log((ok ? 'PASS ' : 'FAIL ') + name); ok ? pass++ : fail++; };
-const said = []; AUDIO.say = (t) => said.push(String(t));
+const said = []; AUDIO.say = (t) => said.push(String(t)); AUDIO.speakNow = (t) => { said.push(String(t)); return false; };   // v48: the booth speaks through its queue
 const o = PLAYERDB.all()[0]; PLAYERDB.start(o, { keep: true, arch: PLAYERDB.arch(o) }); const C = CAREER.C;
 // ---- APPEAR / look
 const seed = ctx.RTGUI.ap(C.player), base = JSON.stringify(APPEAR.of(seed));
@@ -24,8 +24,8 @@ const lines = new Set(); let rep = 0;
 for (let i = 0; i < 12; i++) { BOOTH.busyUntil = 0; BOOTH.cool = {}; const t = BOOTH.pick('big', { n: 'Smith', y: 20, off: 'Cadets' }); if (lines.has(t)) rep++; lines.add(t); }
 T(rep <= 12 - BOOTH.L.big.length, 'no line repeats until the category is used up (' + rep + ' repeats in 12)');
 said.length = 0; BOOTH.reset(M, C); BOOTH.say('first line here', 2); BOOTH.say('second line', 2); T(said.length === 1, 'never talks over itself at the same priority');
-BOOTH.say('TOUCHDOWN big', 3); T(said.length === 2, 'a big moment cuts in');
-said.length = 0; BOOTH.reset(M, C); BOOTH.line('redzone', {}, 2); BOOTH.busyUntil = 0; BOOTH.line('redzone', {}, 2); T(said.length === 1, 'category cooldown holds a repeat back');
+BOOTH.say('TOUCHDOWN big', 3); T(said.length === 1 && BOOTH.q.length >= 1 && BOOTH.q[0].pri === 3, 'a big moment waits for the line to finish, first in the queue (v48)');
+said.length = 0; BOOTH.reset(M, C); BOOTH.line('redzone', {}, 2); BOOTH.speaking = false; BOOTH.hardEnd = 0; BOOTH.busyUntil = 0; BOOTH.line('redzone', {}, 2); T(said.length === 1, 'category cooldown holds a repeat back');
 M.stats = { rushYds: 87, rushAtt: 12 }; C.player.pos = 'HB'; const g = BOOTH.statFor(M.stats, 'HB'); T(g && g[0] === 87 && g[1] === 'rushing yards', 'stat lines quote the real game numbers');
 T(BOOTH.statFor({ rushYds: 3 }, 'HB') === null, 'no stat line when there is nothing real to say');
 const allT = Object.values(BOOTH.L).flat(); T(allT.length >= 120, 'library has ' + allT.length + ' lines');

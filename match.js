@@ -822,7 +822,8 @@ const MATCH = {
       if (this.S.sfx && this.S.sfx.length) { for (const e of this.S.sfx) AUDIO.play(e); this.S.sfx.length = 0; }
       if (this.S.setup.pulse) AUDIO.pulseMix(this.S.setup.pulse.v, this.S.setup.pulse.vsUser, this.S.phase === 'live', RN.hype * 0.25);
       this.showMsgs();
-      if (this.S.phase === 'dead' && this.S.result && !this.bannerOn) { if (!this.M.simGame) OFFICIALS.call(this.S, this.M.level); this.banner(this.S.result); }
+      // v48: the call (banner + ref signal) waits for the motion to finish — the dive lands, the runner slows
+      if (this.S.phase === 'dead' && this.S.result && !this.bannerOn && (this.S.settled || this.S.settled === undefined)) { if (!this.M.simGame) OFFICIALS.call(this.S, this.M.level); this.banner(this.S.result); }
       if (this.S.over) {
         cancelAnimationFrame(this.raf); this.bannerOn = false; const rec = REPLAY.finish(); this.lastRec = rec;
         const ff = rec && PREFS.d.autoReplay && !this.M.simGame ? REPLAY.foulFocus(rec) : null;
@@ -921,7 +922,7 @@ const MATCH = {
     const late = M.q >= 4 && Math.abs(M.score.us - M.score.them) <= 8, H = late ? 2 : 1, heat = (late ? 1.25 : 1) * (M.rival || M.po ? 1.1 : 1) * (M.gameday ? 1.08 : 1);
     const cheer = (v) => homeOff ? AUDIO.react(v * heat, 'home') : AUDIO.react(v * heat, 'away');
     const sorrow = (v) => homeOff ? AUDIO.react(v * heat, 'homeSad') : AUDIO.react(v * heat, 'awaySad');
-    if (R.type === 'penalty') { const onHome = (R.penYds < 0) === homeOff; onHome ? AUDIO.boo() : AUDIO.pop(0.4); AUDIO.say(R.desc.replace(/🚩|·/g, ',').toLowerCase(), true); return; }
+    if (R.type === 'penalty') { BOOTH.invalidate('score'); const onHome = (R.penYds < 0) === homeOff; onHome ? AUDIO.boo() : AUDIO.pop(0.4); AUDIO.say(R.desc.replace(/🚩|·/g, ',').toLowerCase(), true); return; }
     const S = this.S, u = S && S.user, isU = (p) => !!(p && u && p === u), who = S && S.carrier && S.carrier.name ? S.carrier.name : null;
     const carrierIsUser = !!S && (isU(S.carrier) || isU(S.caught)), defP = S && (S.intBy || (S.ev && S.ev.tackler)), defIsUser = isU(defP);
     const usOff = off === 'us', pts = R.td || R.defTD ? 6 : R.kind === 'fg' && R.good ? 3 : 0;

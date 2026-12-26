@@ -155,7 +155,7 @@ const OFFICIALS = {
     if (typeof AUDIO !== 'undefined' && AUDIO.say) AUDIO.say(who === 'booth' ? 'The play is under further review.' : 'The ruling on the field is being challenged.');
     const card = () => {
       const call = v === 'overturned' ? 'CALL OVERTURNED' : v === 'inconclusive' ? 'CALL STANDS' : 'CALL CONFIRMED';
-      this.announce(call, this.reason(rv, v)); if (typeof AUDIO !== 'undefined' && AUDIO.say) AUDIO.say('After review, ' + (v === 'overturned' ? 'the ruling on the field is reversed.' : 'the ruling on the field stands.'));
+      this.announce(call, this.reason(rv, v)); if (v === 'overturned' && typeof BOOTH !== 'undefined') BOOTH.invalidate('score'); if (typeof AUDIO !== 'undefined' && AUDIO.say) AUDIO.say('After review, ' + (v === 'overturned' ? 'the ruling on the field is reversed.' : 'the ruling on the field stands.'));
       setTimeout(() => { this.hideAnnounce(); done(v); }, 2300);   // eslint-disable-line
     };
     if (rec && typeof REPLAY !== 'undefined') setTimeout(() => REPLAY.play(host, rec, card, { focus: this.focus(rv), locked: false }), 900); else setTimeout(card, 1200);

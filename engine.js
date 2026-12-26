@@ -419,6 +419,8 @@ function switchDefender(S, p) {
 // v38: the play the human is controlling right now (touch controls read it to show the buttons that fit the moment)
 const LIVE = { S: null, at: 0 };
 function stepPlay(S, dt, inp) {
+  // v47b: a throw charge dies with the chance to throw (strip-sack, fumble, scramble past the line, whistle) — the meter and the cocked arm never hang around
+  if (S.qbCharge && (S.phase !== 'live' || S.thrown || !S.qbCharge.by || S.ball.holder !== S.qbCharge.by || S.qbCharge.by.down || S.qbCharge.by.x >= S.los + 0.2)) S.qbCharge = null;
   if (typeof IN !== 'undefined' && inp === IN) { LIVE.S = S; LIVE.at = Date.now(); }
   S.t += dt; S._inp = inp; steer.W = S.setup.weather || null; steer.ret = S.kind === 'kickoff' || S.kind === 'punt';
   steer.Y = null;
@@ -433,15 +435,28 @@ function stepPlay(S, dt, inp) {
   if (S.phase === 'pre') { preSnap(S, dt, inp); return; }
   if (S.phase === 'dead') {
     S.deadT += dt;
+    // v48: the whistle stops the play, not the bodies. Anyone in the air keeps flying (gravity, momentum) and lands before
+    // he goes down; a runner coasts to a stop instead of freezing; a slide finishes its slide. The result is already
+    // decided — this only lets the motion complete, and the presentation (banner, ref signal, next play) waits for it.
+    let busy = false;
     for (const p of S.P) {
-      if (p.slideA && S.t - p.slideT < 1.2) {   // v46: a feet-first slide carries on along the turf and scrubs off its speed (2-3 yd)
-        const sp = Math.hypot(p.vx, p.vy), ns = Math.max(0, sp - p.slideA * dt); if (sp > 0) { p.vx *= ns / sp; p.vy *= ns / sp; } if (ns <= 0) p.slideA = 0;
-      } else { p.vx *= 0.94; p.vy *= 0.94; }
+      if (p.inAir || p.z > 0) {
+        p.vz -= PHY.G * dt; p.z += p.vz * dt; busy = true;
+        if (p.z <= 0) { p.z = 0; p.vz = 0; p.inAir = false; if (p.landFall) { fall(p, p.landFall, 9, 'fall'); p.landFall = null; p.vx *= 0.55; p.vy *= 0.55; p.skid = 1; } }
+      } else if (p.slideA && S.t - p.slideT < 1.2) {   // v46: a feet-first slide carries on along the turf and scrubs off its speed (2-3 yd)
+        const sp = Math.hypot(p.vx, p.vy), ns = Math.max(0, sp - p.slideA * dt); if (sp > 0) { p.vx *= ns / sp; p.vy *= ns / sp; } if (ns <= 0) p.slideA = 0; else busy = true;
+      } else {
+        const sp = Math.hypot(p.vx, p.vy), dec = p.skid ? 11 : p.down ? 30 : 7.5, ns = Math.max(0, sp - dec * dt);   // skid on the belly after a dive, pile-ups stop, runners coast
+        if (sp > 0) { p.vx *= ns / sp; p.vy *= ns / sp; } if (ns <= 0.05) p.skid = 0; else if (p.skid) busy = true;
+      }
       p.x += p.vx * dt; p.y += p.vy * dt;
     }
+    S.animBusy = busy; if (!busy && S.settledT == null) S.settledT = S.deadT;
     if (S.ball.st === 'air' || S.ball.st === 'loose' || S.ball.st === 'kick' || S.ball.st === 'lat') ballPhysics(S, dt, true);
     let hold = 1.7; if (S.flagObjs && S.flagObjs.length) { const last = Math.max(...S.flagObjs.map((f) => f.t0 + f.T)); hold = Math.max(hold, Math.min(3, last - (S.t - S.deadT) + 0.8)); }
-    if (S.deadT > hold) S.over = true;
+    const settled = S.settledT != null || S.deadT > ANIM_CAP;   // never stuck: a motion that won't finish is cut at the cap
+    S.settled = settled;
+    if (S.deadT > hold && settled) S.over = true;
     return;
   }
   for (const p of S.P) {
@@ -521,11 +536,17 @@ function preSnapUser(S, dt, u, inp) {
       setRoute(S, r, nx); S.hot = (S.hot || 0) + 1; S.msgs.push('HOT ROUTE · #' + r.num + ' ' + nx.toUpperCase());
       if (S.play && S.play.read && !S.play.read.includes(r.slot) && nx !== 'block') S.play = Object.assign({}, S.play, { read: [...S.play.read, r.slot] });
     }
-    if (inp.p('Space')) doSnap(S);
+    // v48: SPACE (or the pad / touch SNAP, which send Space) calls the snap — the QB's cadence starts at once, the ball comes up ~0.5 s later.
+    // One call per play: repeated presses don't re-schedule; the offense holds its pre-snap state until the ball moves.
+    if (inp.p('Space') && S.snapCall == null) { S.snapCall = S.t; S.snapDue = S.t + SNAP_DELAY; S.msgs.push('SET… HUT!'); }
+    if (S.snapCall != null && S.t >= S.snapDue) doSnap(S);
   } else if (S.t >= S.snapAt) doSnap(S);
 }
 
+const SNAP_DELAY = 0.5;
+const ANIM_CAP = 2.2;   // v48: longest the presentation waits for a finishing motion   // v48: cadence → snap (input to ball moving)
 function doSnap(S) {
+  if (S.snapT != null || S.phase !== 'pre') return;   // never twice
   S.phase = 'live'; S.snapT = S.t; sfx(S, 'snap', {});
   const qb = S_get(S, 'QB', 'O');
   const play = S.play && S.play.id === S.setup.play.id ? S.play : S.setup.play;
@@ -693,7 +714,8 @@ function userCarrier(S, p, dx, dy, sprint, inp) {
   if (canThrow) {
     for (let i = 0; i < 5; i++) {
       const code = 'Digit' + (i + 1);
-      if (inp.p(code)) { const tgt = keys[i] && S_get(S, keys[i], 'O'); if (tgt && (tgt.route || trP)) S.qbCharge = { tgt, t: 0 }; }
+      // v47b: a key pressed before/through the snap counts once he has the ball (held = pressed when no charge is running)
+      if (inp.p(code) || (!S.qbCharge && inp.d(code))) { const tgt = keys[i] && S_get(S, keys[i], 'O'); if (tgt && (tgt.route || trP)) S.qbCharge = { tgt, t: 0, by: p }; }
       if (S.qbCharge && inp.r(code) && S.qbCharge.tgt.slot === keys[i]) {
         const power = U.clamp(S.qbCharge.t / 0.75, 0, 1);
         const lead = [dx * 2.6, dy * 2.6];
@@ -2316,10 +2338,10 @@ function convertTry(S, R) {
 
 function endPlay(S, type, endX) {
   if (S.phase === 'dead') return;
-  S.phase = 'dead'; S.deadT = 0; sfx(S, 'whistle', {});
+  S.phase = 'dead'; S.deadT = 0; S.settledT = null; S.settled = false; sfx(S, 'whistle', {});
   const c = S.carrier, b = S.ball;
   if (b.st === 'held' && b.holder) { b.st = 'dead'; }
-  if (c && c.move === 'dive' && !c.down) fall(c, 'stomach', 9, 'fall'); // a diving runner ends the play on the turf
+  if (c && c.move === 'dive' && !c.down) { if (c.inAir || c.z > 0.02) c.landFall = 'stomach'; else fall(c, 'stomach', 9, 'fall'); }   // v48: a diver still in the air finishes the dive and goes down when he lands
   const R = { kind: S.kind, type, endX, desc: '', turnover: false, td: false, defTD: false, safety: false, yards: 0, stats: {}, grade: 60 };
   const st = R.stats, u = S.user, uslot = S.userSlot;
   if (S.kind === 'scrimmage') {

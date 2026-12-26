@@ -1,6 +1,6 @@
 'use strict';
 // Small shared helpers
-const GAME_VERSION = 'v47';   // shown on the title screen; bump with every pushed update
+const GAME_VERSION = 'v48';   // shown on the title screen; bump with every pushed update
 const U = {
   clamp: (v, a, b) => (v < a ? a : v > b ? b : v),
   lerp: (a, b, t) => a + (b - a) * t,

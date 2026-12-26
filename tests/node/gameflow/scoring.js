@@ -11,7 +11,7 @@ const els = {};
 const fakeEl = () => ({ innerHTML: '', textContent: '', className: '', style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } }, appendChild() {}, remove() {}, addEventListener() {}, querySelector: () => fakeEl(), querySelectorAll: () => [] });
 const realGet = ctx.document.getElementById;
 ctx.document.getElementById = (id) => (['banner', 'flash'].includes(id) ? (els[id] = els[id] || fakeEl()) : realGet(id));
-const said = []; AUDIO.say = (t) => { said.push(String(t)); }; AUDIO.pop = AUDIO.groan = AUDIO.ooh = () => {};
+const said = []; AUDIO.say = (t) => { said.push(String(t)); }; AUDIO.speakNow = (t) => { said.push(String(t)); return false; };   // v48: booth lines go through BOOTH's queue → speakNow AUDIO.pop = AUDIO.groan = AUDIO.ooh = () => {};
 const realAdvance = MATCH.advance; MATCH.advance = function () {};   // one play at a time: playDone must not run the rest of the game
 MATCH.saveMid = () => {};
 
@@ -41,7 +41,7 @@ function enginePlay(M, how) {
 const statSum = (M, k) => (M.stats && M.stats[k]) || 0;
 // play one result through the career code exactly as the live loop does, and record every consumer's view of it
 function careerPlay(M, S) {
-  MATCH.S = S; const R = S.result; said.length = 0; els.banner = fakeEl();
+  MATCH.S = S; const R = S.result; said.length = 0; els.banner = fakeEl(); { const B = ctx.BOOTH; if (B && B.q) { B.q.length = 0; B.speaking = false; B.hardEnd = 0; B.lastTalk = -99; } }
   MATCH.bannerOn = false; MATCH.banner(R);
   const view = { R, ev: SCOREEV.classify(R), banner: els.banner.innerHTML, bannerCls: els.banner.className, call: said.slice(), celebrate: SCOREEV.celebrates(R) && (S.carrier === S.user || S.caught === S.user || S.intBy === S.user),
     anyCelebrate: SCOREEV.celebrates(R), replayWorth: !!REPLAY.worth(R), mom: MOMENTUM.delta(R, { toGo: 3, down: 1 }) };
@@ -92,7 +92,7 @@ for (const lvl of ['hs', 'college', 'nfl']) {
     T(v.events.join() === 'two_fail' && M.kickoffPending, L + '2PT failed: summary + kickoff'); }
   // 4/5. TD then extra point good / no good
   for (const good of [true, false]) {
-    const M = freshMatch(C); M.poss = 'us'; M.patPending = 'us'; said.length = 0; const R = { kind: 'pat', good, desc: good ? 'EXTRA POINT IS GOOD' : 'NO GOOD', stats: {} };
+    const M = freshMatch(C); M.poss = 'us'; M.patPending = 'us'; said.length = 0; { const B = ctx.BOOTH; if (B && B.q) { B.q.length = 0; B.speaking = false; B.hardEnd = 0; B.lastTalk = -99; } } const R = { kind: 'pat', good, desc: good ? 'EXTRA POINT IS GOOD' : 'NO GOOD', stats: {} };
     els.banner = fakeEl(); MATCH.banner(R); const b = els.banner.innerHTML; const s0 = M.score.us; MATCH.resolveTry('us', 'kick', R);
     T(SCOREEV.classify(R) === (good ? 'xp_good' : 'xp_miss') && M.score.us - s0 === (good ? 1 : 0) && !/TOUCHDOWN/.test(b) && !SCOREEV.celebrates(R) && M.scoring.slice(-1)[0].ev === (good ? 'xp_good' : 'xp_miss'),
       L + 'XP ' + (good ? 'good: +1' : 'missed: +0') + ', no touchdown presentation');

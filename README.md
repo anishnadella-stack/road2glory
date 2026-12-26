@@ -33,6 +33,12 @@ Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → rec
 **v19:** real 3D players (procedural meshes, 20-bone rig, position physiques, faces, hair, full equipment; Settings → Player models), a League Statistics Center and live award races (NFL + college) built on one shared season database, and league-specific celebrations (the Heisman pose is college/HS only).
 Stage 2: college career — depth chart & coach trust, 12-game schedule, conference title game, 12-team CFP or bowls, AP poll, Heisman watch, awards, NIL, redshirt, transfer portal, and declaring for the NFL Draft (Stage 3 loads that save).
 
+## What's new in v48
+- **Throw meter fix:** the meter no longer freezes on screen (and the QB no longer stays in a cocked-arm pose) when the ball leaves his hands without a throw, e.g. a strip-sack, a fumble or the whistle. Holding a receiver key through the snap now throws once the QB has the ball. This applies to games and practice drills.
+- **Commentary queue:** one line at a time, and every line finishes. A touchdown during "He's at the 5…" waits and plays right after it. Big moments go to the front of the queue. Colour lines never wait. Duplicates are skipped, and no more than two lines wait at once. Waiting lines are thrown away when the next play starts, when a flag wipes out a score, or when you leave the game. Countdown calls replace each other, so the latest yard line wins. PA and referee lines use the same queue. The next line starts from the speech engine's real "finished" event, with a timer fallback.
+- **Snap timing:** SPACE (or the pad / touch SNAP) starts the QB's count immediately ("Set… Hut!"), and the ball is snapped 0.5 s later. Repeated presses don't re-schedule or double-snap, and the snap never depends on audio.
+- **Animations finish:** when the whistle blows mid-air (a dive over the goal line, a leap), the player keeps flying, lands, then goes down. Runners coast to a stop instead of freezing, and slides finish. The score registers on the frame it happens; only the banner and ref signal wait for the motion to settle, capped at 2.2 s so a play can't get stuck.
+
 ## What's new in v47
 - **Slide:** a moving QB slides feet first for 2–3 yards: he leans back on one hand with the lead leg out along the turf and the trail leg tucked, then pops up. The ball is still spotted where the slide began, as in the rules. A QB standing still just goes down.
 - **Dive (E):** a real jump: he takes off, lays out flat and lands on his stomach. What kind of dive depends on the moment:

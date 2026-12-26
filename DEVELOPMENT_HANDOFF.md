@@ -1,6 +1,13 @@
-# Road to Glory — Development Handoff (current: v47, Dec 25 2026; sections below are newest first, then the v16 base audit)
+# Road to Glory — Development Handoff (current: v48, Dec 25 2026; sections below are newest first, then the v16 base audit)
 
 This file records the state of the master franchise/career redevelopment prompt: what works now, what is partly done, what is missing, and what the next session should build first. Every item marked **Done** was exercised by an automated browser or Node test (see "Testing").
+
+## v48 (Dec 25, 2026): throw-meter fix, commentary queue, snap timing, animation lifecycle
+- **Throw meter (engine):** `stepPlay` clears `S.qbCharge` when the play isn't live, the pass is thrown, the charger (`qbCharge.by`) lost the ball, is down, or is past the LOS. A held digit starts a charge when none is running (`inp.d`), so a key held through the snap counts.
+- **Booth queue (booth.js):** `say()` starts at once when idle. Otherwise pri ≥ 2 lines are queued (sorted by pri, max 2, deduped by text or category, `supersede` replaces the same tag). `start()` uses `AUDIO.speakNow(..., onEnd)`, a hardEnd fallback, and a 0.28 s gap. `pump()` drops stale lines (another play, or older than 3.5 s / 6 s for pri 3). `newPlay()` runs on each new S in `live()`. `invalidate('score')` runs on penalty results and overturned reviews. `hush()` is the only cut: the snap count, and `AUDIO.silenceBeds` on game exit. `AUDIO.say` in a game routes to `BOOTH.say` (refs: pri 3 for penalties/reviews, else 2). Score lines are tagged 'score'; countdown lines are 'count' with supersede.
+- **Snap (engine preSnap):** user QB SPACE sets `S.snapCall`, and `S.snapDue = t + SNAP_DELAY (0.5)`. `doSnap` refuses a second call. BOOTH sends the count on `snapCall` (it skips the opening call on a quick snap). Touch SNAP and the pad send Space.
+- **Lifecycle (engine dead phase):** airborne players keep integrating z/vz; `landFall` applies the fall pose on landing; belly skid 11 yd/s², runners coast at 7.5 yd/s², down players 30. `S.animBusy`, `S.settledT`, `S.settled` (or `deadT > ANIM_CAP 2.2`). `S.over` needs hold + settled. MATCH shows banner/ref signal only when settled. `endPlay` gives an airborne diver `landFall` instead of an immediate fall.
+- **Tests:** v46.js now 79 checks (meter, queue, snap timing, lifecycle). v43.js and scoring.js updated to the queue semantics.
 
 ## v47 (Dec 25, 2026): real slide and context dives
 - **Slide (special.js voluntaryDown):** a QB moving > 2.2 yd/s slides. Pose 'slide' (celebrate.js CFG slide/slideUp, REC slide; anim3d lie 'slide' leans back with the lead leg out and the trail leg tucked). `p.slideA` decelerates him over 2–3 yd in the dead-ball loop (engine). The spot is still the slide start (endPlay unchanged).

@@ -117,17 +117,24 @@ const AUDIO = {
   chant() { if (this.ctx && this.on && typeof CROWD !== 'undefined') CROWD.chant(3); },   // student section: DEE-FENSE with stomps and claps
   // PA announcer / referee mic via the browser's speech engine (optional)
   // hype: 0 calm, 1 excited, 2 screaming. Picks the most energetic English voice the browser has.
+  // v48: in a game every spoken line (booth, PA, referee) goes through BOOTH's queue so lines never cut each other off;
+  // outside a game (menus, draft night) it speaks directly.
   say(text, ref, hype) {
-    if (typeof speechSynthesis === 'undefined' || !this.on || (typeof PREFS !== 'undefined' && !PREFS.d.announcer)) return;
+    if (typeof BOOTH !== 'undefined' && BOOTH.M && typeof MATCH !== 'undefined' && MATCH.M === BOOTH.M) return BOOTH.say(text, ref ? (/penalty|flag|review|ruling|overturn|stands/i.test(text) ? 3 : 2) : 3, hype, null, { ref });
+    return this.speakNow(text, ref, hype, null, true);
+  },
+  speakNow(text, ref, hype, onEnd, cut) {
+    if (typeof speechSynthesis === 'undefined' || !this.on || (typeof PREFS !== 'undefined' && !PREFS.d.announcer)) return false;
     try {
-      speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text), h = ref ? 0 : (hype == null ? 1 : hype);
+      if (cut) speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text), h = ref ? 0 : (hype == null ? 1 : hype);
       if (!this._voice) { const vs = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang)); this._voice = vs.find((v) => /Daniel|Google US English|Aaron|Alex|Guy|Fred/i.test(v.name)) || vs[0] || null; }
       if (this._voice && !ref) u.voice = this._voice;
       u.rate = ref ? 1.0 : [1.05, 1.18, 1.3][h]; u.pitch = ref ? 0.8 : [1.0, 1.2, 1.4][h]; u.volume = U.clamp((ref ? Math.min(1, this.vol + 0.2) : Math.min(1, this.vol + 0.3)) * this.chan(ref ? 'pa' : 'comm'), 0, 1);
-      if (u.volume <= 0.001) return;
+      if (u.volume <= 0.001) return false;
       if (typeof CROWD !== 'undefined') CROWD.duck(0.6 + String(text).split(' ').length * 0.32);   // commentary stays intelligible over the crowd
-      speechSynthesis.speak(u);
-    } catch (e) { }
+      if (onEnd) { let fired = false; const f = () => { if (!fired) { fired = true; onEnd(); } }; u.onend = f; u.onerror = f; }
+      speechSynthesis.speak(u); return true;
+    } catch (e) { return false; }
   },
   // v46: the quarterback's cadence on the field mics — a different, flatter voice than the booth, quick, and quieter
   // when it's the other team's QB (you hear him from across the line)
@@ -185,7 +192,7 @@ const AUDIO = {
     if (ch === 'pa') this.say('Testing. Ladies and gentlemen, welcome to the stadium.', true);
     if (ch === 'comm') this.say('And that is a preview of your commentary booth.', false, 1);
   },
-  silenceBeds() { this.setCrowd(0); if (typeof CROWD !== 'undefined') CROWD.silence(); this.setRumble(0); this.setHeart(0, 0); },
+  silenceBeds() { if (typeof BOOTH !== 'undefined' && BOOTH.hush) BOOTH.hush('exit'); this.setCrowd(0); if (typeof CROWD !== 'undefined') CROWD.silence(); this.setRumble(0); this.setHeart(0, 0); },
 };
 AUDIO.load();
 addEventListener('pointerdown', () => AUDIO.unlock());

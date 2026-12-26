@@ -9,7 +9,7 @@
 const BOOTH = {
   recent: [], cool: {}, busyUntil: 0, curPri: 0, lastTalk: 0, M: null, C: null, _cap: null, _capT: 0,
   now() { return performance.now() / 1000; },
-  reset(M, C) { if (typeof CROWD !== 'undefined' && M) CROWD.venue(M.level, M.rival || M.po);   // v45: crowd size / reverb per venue
+  reset(M, C) { this.q = []; this.speaking = false; this.cur = null; this.playN = 0; if (typeof CROWD !== 'undefined' && M) CROWD.venue(M.level, M.rival || M.po);   // v45: crowd size / reverb per venue
     this.M = M; this.C = C || null; this.recent = []; this.cool = {}; this.busyUntil = 0; this.curPri = 0; this.lastTalk = this.now(); this.seen = {}; },
   // ---------- names ----------
   POSN: { QB: 'quarterback', HB: 'running back', RB: 'running back', WR: 'receiver', TE: 'tight end', LB: 'linebacker', MLB: 'linebacker', OLB: 'linebacker', CB: 'corner', S: 'safety', FS: 'safety', SS: 'safety', DL: 'defensive lineman', DE: 'edge rusher', DT: 'tackle', K: 'kicker', P: 'punter', OL: 'lineman' },
@@ -85,20 +85,55 @@ const BOOTH = {
   },
   // ---------- delivery ----------
   // pri 3 = big moments (interrupt), 2 = play calls, 1 = colour/situational (only into silence)
-  say(text, pri, hype, cat) {
+  // ---------- v48: one voice, a queue, complete sentences ----------
+  // A line that has started always finishes (speech 'end' event, with a timer fallback if the engine never reports it).
+  // While it plays, new lines wait in a short queue ordered by priority (3 big moments · 2 play-by-play / PA · 1 colour):
+  //  · colour never waits — if the booth is talking it's simply dropped;
+  //  · no duplicates (same text, or the same category already waiting);
+  //  · at most 2 waiting — a big moment pushes out lesser lines rather than building a backlog;
+  //  · every queued line carries its play: when the next play starts (or the game changes, or a flag wipes out a score)
+  //    whatever is still waiting is thrown away, so nothing plays a play late.
+  // Only two things cut a line short, on purpose: the QB's snap count (the field mic owns the moment) and leaving the game.
+  q: [], speaking: false, hardEnd: 0, gapUntil: 0, playN: 0, cur: null,
+  say(text, pri, hype, cat, o) {
     if (!text || !this.M || (typeof MATCH !== 'undefined' && MATCH.M && MATCH.M !== this.M)) return false;   // a delayed colour line never plays after its game
     const t = this.now(); pri = pri || 2;
     if (cat && this.cool[cat] && t < this.cool[cat]) return false;
-    if (t < this.busyUntil && (pri < this.curPri || (pri === this.curPri && pri < 3))) return false;   // never talks over itself (a new big moment cuts the old line off cleanly)
     if (pri === 1 && t - this.lastTalk < 4.5) return false;                         // leave room to breathe
-    const dur = 0.9 + text.split(' ').length * 0.34;
-    this.busyUntil = t + dur; this.curPri = pri; this.lastTalk = t + dur;
-    if (cat) this.cool[cat] = t + ({ big: 6, gameStat: 40, seasonStat: 70, history: 140, smackUs: 50, smackOpp: 60, quiet: 45, fourth: 8, redzone: 30, twoMin: 120, tight: 150, blowout: 240, firstDown: 9, thirdLong: 25 }[cat] || 3);
-    AUDIO.say(text, false, hype == null ? 1 : hype);
-    this.caption(text, dur, pri);
-    return true;
+    const it = { text: String(text), pri, hype, cat, at: t, play: this.playN, ref: !!(o && o.ref), tag: o && o.tag };
+    const coolIt = () => { if (cat) this.cool[cat] = t + ({ big: 6, gameStat: 40, seasonStat: 70, history: 140, smackUs: 50, smackOpp: 60, quiet: 45, fourth: 8, redzone: 30, twoMin: 120, tight: 150, blowout: 240, firstDown: 9, thirdLong: 25 }[cat] || 3); };
+    this.pump();
+    if (!this.busy() && !this.q.length) { coolIt(); this.start(it); return true; }
+    if (pri <= 1) return false;
+    if (o && o.supersede && it.tag) this.q = this.q.filter((x) => x.tag !== it.tag);   // a newer version of the same running call replaces the waiting one (latest yard line wins)
+    if ((this.cur && this.cur.text === it.text) || this.q.some((x) => x.text === it.text || (cat && x.cat === cat))) return false;
+    this.q.push(it); this.q.sort((a, b) => b.pri - a.pri || a.at - b.at); if (this.q.length > 2) this.q.length = 2;
+    if (!this.q.includes(it)) return false;
+    coolIt(); return true;
   },
-  line(cat, v, pri, hype) { const t = this.pick(cat, v || {}); return t ? this.say(t, pri, hype, cat) : false; },
+  busy() { return this.speaking && this.now() < this.hardEnd; },
+  start(it) {
+    const t = this.now(), words = it.text.split(' ').length, dur = 0.5 + words * 0.34 / ([1, 1.12, 1.24][it.hype == null ? 1 : it.hype] || 1);
+    this.cur = it; this.speaking = true; this.hardEnd = t + dur * 1.6 + 1.2; this.busyUntil = t + dur; this.curPri = it.pri; this.lastTalk = t + dur;
+    const tok = (this._tok = (this._tok || 0) + 1), fin = () => { if (tok === this._tok) this.done(); };
+    const spoke = AUDIO.speakNow ? AUDIO.speakNow(it.text, it.ref, it.hype == null ? 1 : it.hype, fin) : false;
+    if (!spoke) { this.hardEnd = t + dur; this._fb = setTimeout(fin, dur * 1000); }   // speech off/unavailable: captions keep the same pacing, the queue never stalls
+    if (!it.ref) this.caption(it.text, dur, it.pri);
+  },
+  done() { if (this._fb) { clearTimeout(this._fb); this._fb = null; } this.speaking = false; this.cur = null; this.gapUntil = this.now() + 0.28; this.pump(); },
+  pump() {
+    if (this.speaking && this.now() >= this.hardEnd) { this.speaking = false; this.cur = null; }   // the engine never told us it finished: move on
+    if (this.speaking || !this.q.length) return;
+    const t = this.now(); if (t < this.gapUntil) { clearTimeout(this._gapT); this._gapT = setTimeout(() => this.pump(), (this.gapUntil - t) * 1000 + 10); return; }
+    while (this.q.length) { const it = this.q.shift(); if (it.play === this.playN && t - it.at < (it.pri >= 3 ? 6 : 3.5)) return this.start(it); }   // stale lines are dropped, never played late
+  },
+  // a new snap / play: anything still waiting belonged to the last one
+  newPlay() { this.playN++; this.q.length = 0; },
+  // a ruling changed what happened (flag on a score, review overturned): drop calls that no longer fit
+  invalidate(tag) { this.q = this.q.filter((x) => tag ? x.tag !== tag : false); },
+  // the explicit interruptions: the QB's cadence owns the field mic, or we're leaving the game
+  hush(why) { this.q.length = 0; if (this.speaking) { this._tok = (this._tok || 0) + 1; this.speaking = false; this.cur = null; if (this._fb) { clearTimeout(this._fb); this._fb = null; } try { speechSynthesis.cancel(); } catch (e) { } } },
+  line(cat, v, pri, hype) { const t = this.pick(cat, v || {}); return t ? this.say(t, pri, hype, cat, /^td|wowTD|contestedTD|pick6/.test(cat) ? { tag: 'score' } : null) : false; },
   caption(text, dur, pri) {
     if (typeof PREFS !== 'undefined' && PREFS.d.captions === false) return;
     const host = document.getElementById('match'); if (!host) return;
@@ -159,24 +194,25 @@ const BOOTH = {
   // field ("the 20... the 10... the 5... he's going all the way!"). Both use the browser speech engine like the rest of
   // the booth, so they follow the PA/referee-mic setting and never talk over a bigger line.
   CAD: { colors: ['Blue', 'Green', 'Red', 'White', 'Black', 'Gold', 'Orange', 'Silver'], calls: [['Set', 'Hut!'], ['Ready', 'Set', 'Go!'], ['Down', 'Set', 'Hut!'], ['Set', 'Hut, hut!'], ['Go!']], kill: ['Kill! Kill!', 'Check! Check!', 'Alert! Alert!'] },
-  cadSay(text, oppQB) {
+  cadSay(text, oppQB, snap) {
     if (typeof PREFS !== 'undefined' && PREFS.d.cadence === false) return;
-    const t = this.now(); if (t < this.busyUntil && this.curPri > 1) return;   // a real booth line wins; the field mic just isn't heard
-    this.busyUntil = t + 0.25 + text.split(' ').length * 0.32; this.curPri = 1;
+    if (snap) this.hush('snap');            // the count itself: field mic over the booth (explicit interruption)
+    else if (this.busy()) return;           // the opening call only goes out over silence
     AUDIO.cadence(text, oppQB);
   },
   live(S, M) {
     if (!S || !M || S.replaying) return;
-    if (S !== this._lS) { this._lS = S; this._cad = null; this._cnt = null; }
+    if (S !== this._lS) { this._lS = S; this._cad = null; this._cnt = null; this.newPlay(); }
+    this.pump();
     if (S.phase === 'pre' && S.kind === 'scrimmage') {
       const C = this.CAD, usQB = S.user && S.userSlot === 'QB' && S.user.team === 'O', oppQB = S.setup.userSide === 'D';
       if (!this._cad) { const n = U.randi(10, 89), col = C.colors[U.randi(0, C.colors.length - 1)], seq = C.calls[U.randi(0, C.calls.length - 1)];
         this._cad = { i: -1, call: `${col} ${n}! ${col} ${n}!`, seq, oppQB, usQB, killAt: 6 + Math.random() * 3 }; }
       const c = this._cad, at = S.t;
-      if (c.i === -1 && at > 0.35) { c.i = 0; this.cadSay(c.call, c.oppQB); }
-      if (c.usQB) {   // a human QB: the call, then 'set'; he can sit there — after a while he checks it at the line
-        if (c.i === 0 && at > 1.5 && c.seq.length > 1) { c.i = 1; this.cadSay(c.seq[0] + '...', c.oppQB); }
-        if (at > c.killAt && !c.killed) { c.killed = true; this.cadSay(C.kill[U.randi(0, C.kill.length - 1)], c.oppQB); }
+      if (c.i === -1 && at > 0.35 && S.snapCall == null) { c.i = 0; this.cadSay(c.call, c.oppQB); }   // a quick snap skips straight to the count
+      if (c.usQB) {   // a human QB: the call while he surveys; SPACE starts the count at once (the ball comes ~0.5 s later)
+        if (S.snapCall != null && !c.hut) { c.hut = true; c.i = 9; this.cadSay(c.seq.length > 1 ? c.seq.slice(0, -1).join('... ') + '... ' + c.seq[c.seq.length - 1] : c.seq[0], c.oppQB, true); }
+        else if (!c.hut && at > c.killAt && !c.killed) { c.killed = true; this.cadSay(C.kill[U.randi(0, C.kill.length - 1)], c.oppQB); }
       } else {        // the AI's snap time is known: build the words backwards from it
         const pre = c.seq.slice(0, -1);
         for (let k = 0; k < pre.length; k++) if (c.i === k && at > S.snapAt - 0.32 - (pre.length - k) * 0.42) { c.i = k + 1; this.cadSay(pre[k] + '...', c.oppQB); }
@@ -184,7 +220,7 @@ const BOOTH = {
       }
       return;
     }
-    if (this._cad && !this._cad.hut && S.phase === 'live' && S.snapT != null && S.t - S.snapT < 0.3) { this._cad.hut = true; this.cadSay(this._cad.usQB ? this._cad.seq[this._cad.seq.length - 1] : 'Hut!', this._cad.oppQB); }
+    if (this._cad && !this._cad.hut && !this._cad.usQB && S.phase === 'live' && S.snapT != null && S.t - S.snapT < 0.3) { this._cad.hut = true; this.cadSay('Hut!', this._cad.oppQB); }
     // ---- breakaway countdown ----
     const car = S.carrier; if (S.phase !== 'live' || !car || S.ball.holder !== car || car.down) return;
     const dir = car.team === 'O' ? 1 : -1, toGoal = dir > 0 ? 100 - car.x : car.x, sp = Math.hypot(car.vx, car.vy), vx = car.vx * dir;
@@ -198,7 +234,7 @@ const BOOTH = {
       const last = m === 5;
       const txt = last ? (near > 4 ? `The ${m}... he's going all the way!` : `The ${m}...!`) : K.n ? `the ${m}...` : `He's at the ${m}... `;
       if (last) K.done = true;
-      if (this.say(txt, 3, 2)) { K.n++; S._countdown = true; }
+      if (this.say(txt, 3, 2, null, { tag: 'count', supersede: true })) { K.n++; S._countdown = true; }
       break;
     }
   },

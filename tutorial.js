@@ -7,7 +7,7 @@
 const TUTORIAL = {
   K: (k) => `<kbd>${k}</kbd>`,
   // v38: on a touchscreen the same steps name the on-screen buttons instead of keys
-  TK: { off: { Space: 'HURDLE', R: 'SPIN', F: 'STIFF ARM', '↑': 'TRUCK', X: 'PROTECT', Z: 'PITCH', B: 'CALL FOR IT', '↓': 'CATCH', C: 'SLIDE', G: 'THROW AWAY', V: 'AUDIBLE', Shift: 'SPRINT', '←': 'JUKE', '→': 'JUKE' },
+  TK: { off: { Space: 'HURDLE', R: 'SPIN', F: 'STIFF ARM', '↑': 'TRUCK', X: 'PROTECT', Z: 'PITCH', B: 'CALL FOR IT', '↓': 'CATCH', C: 'DIVE', G: 'THROW AWAY', V: 'AUDIBLE', Shift: 'SPRINT', '←': 'JUKE', '→': 'JUKE' },
     QB: { Space: 'SNAP' }, OL: { Space: 'PUNCH' }, def: { Space: 'DIVE', '↑': 'TACKLE', R: 'STRIP', '↓': 'PLAY BALL', '←': 'SWIM', '→': 'BULL', Shift: 'SPRINT' }, K: { Space: 'KICK' } },
   touchText(t, pos) {
     const d = ['DE', 'LB', 'CB'].includes(pos), M = Object.assign({}, d ? this.TK.def : this.TK.off, pos === 'QB' ? this.TK.QB : {}, pos === 'K' ? this.TK.K : {}, pos === 'OL' ? this.TK.OL : {});
@@ -16,6 +16,7 @@ const TUTORIAL = {
       .replace(/<kbd>W<\/kbd><kbd>A<\/kbd><kbd>S<\/kbd><kbd>D<\/kbd>/g, 'the <kbd>stick</kbd>').replace(/\(the <kbd>stick<\/kbd>\)/g, '(the <kbd>stick</kbd>)')
       .replace(/[Pp]ress <kbd>A<\/kbd> \/ <kbd>D<\/kbd>/g, 'push the <kbd>stick</kbd> left / right').replace(/<kbd>A<\/kbd> \/ <kbd>D<\/kbd>/g, 'the <kbd>stick</kbd> left / right').replace(/<kbd>W<\/kbd>/g, 'the <kbd>stick</kbd> forward')
       .replace(/<kbd>←<\/kbd> (or|\/) <kbd>→<\/kbd>/g, '<kbd>JUKE</kbd>')
+      .replace(/<kbd>V<\/kbd> to <b>slide<\/b>/, '<kbd>SLIDE</kbd> to <b>slide</b>')   // v52: V slides once he has the ball (audible before the snap)
       .replace(/<kbd>([^<]+)<\/kbd>/g, (m, k) => M[k] ? `<kbd>${M[k]}</kbd>` : m)
       .replace(/press <kbd>CALL FOR IT<\/kbd> when you're the trailer/, 'tap <kbd>TRAILER</kbd> when you\'re the trailer').replace(/<kbd>SPRINT<\/kbd>/, '<kbd>SPRINT</kbd> (or push the stick to its edge)').replace(/a number until the meter/, 'a receiver button until the meter').replace(/hold a direction \(the <kbd>stick<\/kbd>\)/, 'hold the <kbd>stick</kbd> sideways').replace(/hold a direction/, 'hold the stick');
   },
@@ -53,8 +54,8 @@ const TUTORIAL = {
       { play: 'pass', text: `No one open? Press ${K('G')} to <b>throw it away</b> (stay outside the tackle box or it's grounding).`, check: (S) => S.pass && S.pass.away },
       { play: 'pass', pre: true, text: `Before the snap press ${K('V')} to <b>audible</b> to a different play from the same formation.`, check: (S, T) => T.audibled },
       { play: 'pass', pre: true, text: `Hot route: before the snap, <b>hold</b> ${K('H')} and press ${K('1')}–${K('5')} to change that receiver's route.`, check: (S) => (S.hot || 0) > 0 },
-      { play: 'pass', text: `Scramble: after the snap, run past the line of scrimmage, then press ${K('C')} to <b>slide</b> and protect yourself.`, check: (S) => S.result && S.result.type === 'slide' },
-      { play: 'pass', text: `On the move, press ${K('Z')} to <b>pitch</b> to a trailing teammate (it has to go backward, or it's an illegal forward pass).`, check: (S) => (S.laterals || 0) > 0 },
+      { play: 'pass', text: `Scramble: after the snap, run past the line of scrimmage, then press ${K('V')} to <b>slide</b> and protect yourself.`, check: (S) => S.result && S.result.type === 'slide' },
+      { play: 'option', text: `Speed option: take it to the edge with the back trailing you, then press ${K('Z')} to <b>pitch</b> to him (it has to go backward, or it's an illegal forward pass).`, check: (S) => (S.laterals || 0) > 0 },   // v52: a play with a trailer by design (a pass play rarely had one behind the scrambling QB)
     ];
     if (pos === 'DE') return [
       { play: 'run', pre: true, text: `Before the snap, press ${K('A')} / ${K('D')} to <b>shade</b> your alignment. Don't cross the line early — that's offside.`, check: (S, T) => S.user && Math.abs(S.user.y - T.y0) > 0.5 },
@@ -85,6 +86,7 @@ const TUTORIAL = {
   },
   pickPlay(kind) {
     if (kind === 'run') return PLAYS.find((p) => p.type === 'run' && p.carrier === 'RB' && !p.toss && !p.option) || PLAYS[0];
+    if (kind === 'option') return PLAYS.find((p) => p.id === 'speedopt') || PLAYS.find((p) => p.option) || PLAYS[0];
     if (kind === 'rbpass') return PLAYS.find((p) => p.type === 'pass' && p.routes && p.routes.RB && p.routes.RB !== 'block') || PLAYS.find((p) => p.type === 'pass');
     if (kind === 'wrpass') return PLAYS.find((p) => p.type === 'pass' && !p.pa && p.routes && p.routes.X && p.read && p.read[0] === 'X') || PLAYS.find((p) => p.type === 'pass');
     return PLAYS.find((p) => p.type === 'pass' && !p.pa && !p.screen) || PLAYS.find((p) => p.type === 'pass');
@@ -111,8 +113,8 @@ const TUTORIAL = {
       const S = this.S, st = this.steps[this.i];
       if (S.phase === 'pre' && S.kind === 'scrimmage' && S.userSlot === 'QB' && S.user && IN.p('KeyV')) { IN.flush(); this.audible(); return; }   // v38: flush, or the same press re-audibles every frame and the step never checks
       acc += dt; let first = true;
-      while (acc >= PHY.DT) { stepPlay(this.S, PHY.DT, IN); if (first) { IN.flush(); first = false; } acc -= PHY.DT; if (this.S.over) break; }
-      RN.follow(this.S, dt); RN.draw(this.S, MATCH.fieldInfo());
+      while (acc >= PHY.DT) { RN.ipSnap(this.S); stepPlay(this.S, PHY.DT, IN); if (first) { IN.flush(); first = false; } acc -= PHY.DT; if (this.S.over) break; }
+      RN.ipRun(this.S, acc / PHY.DT, () => { RN.follow(this.S, dt); RN.draw(this.S, MATCH.fieldInfo()); });
       if (this.S.sfx && this.S.sfx.length) { for (const e of this.S.sfx) AUDIO.play(e); this.S.sfx.length = 0; }
       while (this.msgShown < this.S.msgs.length) { const m = this.S.msgs[this.msgShown++]; if (m) MATCH.flash(m); }
       if (st && !this.okT && this.S.user && st.check(this.S, this)) { this.okT = 1.1; AUDIO.pop && AUDIO.pop(0.35); this.render(true); }

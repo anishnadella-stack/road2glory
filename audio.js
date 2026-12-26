@@ -80,6 +80,11 @@ const AUDIO = {
   // ---- one-shots ----
   play(e) {
     if (!this.ctx || !this.on) return; const t = this.ctx.currentTime, v = e.v == null ? 0.6 : e.v;
+    // v52: one instance of a sound at a time — a gang tackle or a pile used to stack the same thump / pad pop several times
+    // in one frame (clipping through the compressor); a second whistle or roar inside 120 ms is the same event
+    const L = this._lastT || (this._lastT = {}), gap = e.t === 'tackle' || e.t === 'pop' || e.t === 'catch' ? 0.035 : 0.12;
+    if (L[e.t] != null && t - L[e.t] >= 0 && t - L[e.t] < gap && !(v > (this._lastV && this._lastV[e.t] || 0) + 0.3)) return;
+    L[e.t] = t; (this._lastV || (this._lastV = {}))[e.t] = v;
     switch (e.t) {
       case 'pop': this.burst(t, { f: 1700 + Math.random() * 600, q: 2.5, dur: 0.06, v: 0.25 * v }); this.burst(t, { f: 260, type: 'lowpass', dur: 0.09, v: 0.35 * v }); break; // pads popping
       case 'tackle': this.thump(t, 70 + Math.random() * 15, 0.12, 0.55 * v); this.burst(t, { f: 800 + Math.random() * 300, q: 0.8, dur: 0.14, v: 0.35 * v, wet: 0.2 }); if (v > 1) this.ooh(0.8); break;

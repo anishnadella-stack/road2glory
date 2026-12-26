@@ -11,6 +11,25 @@ const RN = {
   // v38: the field canvas follows the graphics setting (Low 1x, Balanced / phones 1.5x, High 2x)
   dprMax() { return Math.max(0.5, this.dprBase() * (typeof GFX !== 'undefined' ? GFX.scale() : 1)); },
   dprBase() { const m = typeof PREFS !== 'undefined' ? PREFS.d.models : 'auto'; if (typeof GFX !== 'undefined' && GFX.ultra()) return Math.min(2.5, Math.max(2, window.devicePixelRatio || 1)); return m === 'performance' ? 1 : m === 'balanced' || (m !== 'high' && typeof TOUCH !== 'undefined' && TOUCH.coarse) ? 1.5 : 2; },
+  // ---------- v52: render interpolation ----------
+  // The simulation runs at a fixed 120 Hz; a display at 144 / 165 / 75 Hz (or a 60 Hz frame that lands between steps) drew
+  // the last step as is, so motion advanced in uneven jumps (0, 1 or 2 steps per frame). The play loops record each
+  // man's and the ball's position before a step (ipSnap) and draw between the last two steps (ipRun, alpha = leftover
+  // time / step), then put the true positions back before anything else reads them. Drawing only: physics, input,
+  // replays and saves see exactly what they saw before. A jump over 1.5 yd (a re-spot, a new play) is never smeared.
+  _ip: new WeakMap(), _ipSave: [],
+  ipSnap(S) {
+    const m = this._ip, t = S.t, put = (o) => { let a = m.get(o); if (!a) m.set(o, a = [0, 0, 0, -1]); a[0] = o.x; a[1] = o.y; a[2] = o.z || 0; a[3] = t; };
+    for (const p of S.P) put(p); if (S.ball) put(S.ball);
+  },
+  ipRun(S, alpha, fn) {
+    alpha = alpha > 1 ? 1 : alpha; if (!(alpha < 0.999) || this.ipOff) return fn();
+    const m = this._ip, sv = this._ipSave, t = S.t; let n = 0;
+    const lerp1 = (o) => { const a = m.get(o); if (!a || Math.abs(t - a[3] - PHY.DT) > 1e-6) return; const dx = o.x - a[0], dy = o.y - a[1]; if (dx * dx + dy * dy > 2.25) return;
+      const z = o.z || 0; sv[n++] = o; sv[n++] = o.x; sv[n++] = o.y; sv[n++] = o.z; o.x = a[0] + dx * alpha; o.y = a[1] + dy * alpha; if (o.z != null) o.z = a[2] + (z - a[2]) * alpha; };
+    for (const p of S.P) lerp1(p); if (S.ball) lerp1(S.ball);
+    try { return fn(); } finally { for (let i = 0; i < n; i += 4) { const o = sv[i]; o.x = sv[i + 1]; o.y = sv[i + 2]; o.z = sv[i + 3]; sv[i] = null; } }
+  },
   init(cv) { this.cv = cv; this.g = cv.getContext('2d'); this.resize(); window.addEventListener('resize', () => this.resize()); if (window.visualViewport) visualViewport.addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 200)); },
   resize() {
     const r = this.cv.getBoundingClientRect(); this.dpr = Math.min(this.dprMax(), window.devicePixelRatio || 1);
@@ -1064,7 +1083,7 @@ const RN = {
     // QB power meter
     if (S.qbCharge) {
       // v51: accuracy meter — release in the green zone (the bright notch is a perfect release)
-      const Q = typeof QB_METER !== 'undefined' ? QB_METER : { T: 0.9, lo: 0.6, hi: 0.84, perfect: 0.045, mid: 0.72 };
+      const Q = S.qbCharge.z || (typeof QB_METER !== 'undefined' ? QB_METER : { T: 0.9, lo: 0.6, hi: 0.84, perfect: 0.045, mid: 0.72 });   // v52: narrower under pressure / weather
       const p = U.clamp(S.qbCharge.t / Q.T, 0, 1), w = 220, x = W / 2 - w / 2, y = TC ? 74 + SF.t : H - 120;
       g.fillStyle = 'rgba(0,0,0,0.62)'; g.fillRect(x - 2, y - 2, w + 4, 18);
       g.fillStyle = 'rgba(61,220,132,0.35)'; g.fillRect(x + w * Q.lo, y, w * (Q.hi - Q.lo), 14);
@@ -1072,6 +1091,7 @@ const RN = {
       const inZ = p >= Q.lo && p <= Q.hi; g.fillStyle = inZ ? '#3ddc84' : p > Q.hi ? '#ff4d6d' : '#ffd23f'; g.fillRect(x, y + 4, w * p, 6);
       g.fillStyle = '#fff'; g.fillRect(x + w * p - 1.5, y - 3, 3, 20);
       g.font = '600 12px Oswald, sans-serif'; g.textAlign = 'center'; g.fillText(p < Q.lo ? 'ACCURACY · HOLD…' : inZ ? 'RELEASE!' : 'LATE', W / 2, y - 8);
+      if (Q.k != null && Q.k < 0.97) { g.font = '600 10px Oswald, sans-serif'; g.fillStyle = 'rgba(255,210,63,0.95)'; g.fillText((Q.press >= Q.wx ? 'CROWD PRESSURE' : 'WEATHER') + ' · TIGHT WINDOW', W / 2, y + 30); }
     }
     // kick meter
     const kme = RN.meOf(S);

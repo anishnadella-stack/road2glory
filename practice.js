@@ -85,10 +85,10 @@ const PRACTICE = {
         while (acc >= PHY.DT && !S.over && !quit) {
           // v51: clear the just-pressed / just-released keys after the first step, as every other play loop does — without
           // this a receiver key restarted the throw meter every frame (stuck at 0) and a stale release fired a 0-power lob
-          stepPlay(S, PHY.DT, IN); if (first) { IN.flush(); first = false; } acc -= PHY.DT;
+          RN.ipSnap(S); stepPlay(S, PHY.DT, IN); if (first) { IN.flush(); first = false; } acc -= PHY.DT;
           if (P.pos === 'DE' && !S.thrown && S.phase === 'live') { const q = S.P.find((p) => p.team === 'O' && p.slot === 'QB'); const u = S.user; if (u && u.eng && u.eng.b) blk = u.eng.b; if (q && u && (U.dist(q, u) < 2.4 || (blk && !u.eng && u.x < blk.x - 0.4))) pres = true; }   // a hit, a hurry, or you beat your man (shed him and got past his hip)   // a hit or a hurry counts
         }
-        RN.follow(S, dt); RN.draw(S, this.fieldInfo(C));
+        RN.ipRun(S, acc / PHY.DT, () => { RN.follow(S, dt); RN.draw(S, this.fieldInfo(C)); });
         if (S.over || quit) {
           if (endT == null) { endT = now; if (!quit) { const ok = this.judge(D, S, P.pos, pres); marks.push(ok === true); draw(ok ? '✔ ' + (S.result && S.result.desc || 'WIN') : '✘ ' + (S.result && S.result.desc || 'MISS')); } }
           if (now - endT > (quit ? 0 : 1400)) { i++; return rep(); }

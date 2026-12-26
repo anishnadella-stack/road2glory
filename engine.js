@@ -33,7 +33,7 @@ function mkP(slot, role, team, x, y, R, o = {}) {
     stun: 0, fooled: 0, shedCD: 0, tackleCD: 0, moveCD: 0, burst: 0, stamina: o.stamina ?? 1,
     anim: Math.random() * 6, face: team === 'O' ? [1, 0] : [-1, 0], isUser: !!o.user, num: o.num ?? U.randi(2, 99),
     route: null, ri: 0, assign: null, down: false, downT: 0, move: null, moveT: 0, hist: [], col: o.col, col2: o.col2,
-    abil: o.abil || '', eng: null, startX: x, startY: y, reactAt: 0, inAir: false, uni: o.uni, hin: o.hin, name: o.name || (typeof NAME_LAST !== 'undefined' ? U.pick(NAME_LAST) : ''), ap: o.ap, pid: o.pid,
+    abil: o.abil || '', eng: null, startX: x, startY: y, reactAt: 0, inAir: false, uni: o.uni, hin: o.hin, name: o.name || (typeof NAME_LAST !== 'undefined' ? U.pick(NAME_LAST) : ''), ap: o.ap, pid: o.pid, lefty: !!o.lefty,   // v52: the throwing hand reaches the player (presentation only: arm poses, ball hand)
   };
 }
 
@@ -91,13 +91,17 @@ function addP(S, slot, role, team, x, y, base, o = {}) {
   S.P.push(p); return p;
 }
 // real roster names & numbers by slot (setup.rosters.O / .D are { slot: {name, num} })
+// v52: throwing hand (presentation only — 3D arm poses and the ball hand). Left-handed passers on the current rosters;
+// everyone else throws right-handed. A created player's hand comes from his look (match.js).
+const LEFTY_QB = new Set(['tua tagovailoa', 'michael penix', 'dillon gabriel']);
+function lefKey(n) { return String(n || '').toLowerCase().replace(/[.,']/g, '').replace(/\s+(jr|sr|ii|iii|iv)$/, '').trim(); }
 function rosterFor(S, team, slot, isUser) {
   if (isUser || !S.setup.rosters) return {};
   // trick-play looks put the special-teams unit on the field: the punter at QB, the PP at RB, the holder at QB on a fake FG...
   const id = team === 'O' ? S.form && S.form.ident && S.form.ident[slot] : S.dform && S.dform.ident && S.dform.ident[slot];
   const side = team === 'O' ? S.setup.rosters.O : S.setup.rosters.D, r = side && ((id && side[id]) || side[slot]);
   if (!r) return {};
-  const o = { name: r.name, num: r.num }; if (r.ap != null) o.ap = r.ap; if (r.w) o.w = r.w; if (r.hin) o.hin = r.hin; if (r.pid) o.pid = r.pid; if (r.R) o.R = r.R;
+  const o = { name: r.name, num: r.num }; if (LEFTY_QB.has(lefKey(r.name))) o.lefty = true; if (r.ap != null) o.ap = r.ap; if (r.w) o.w = r.w; if (r.hin) o.hin = r.hin; if (r.pid) o.pid = r.pid; if (r.R) o.R = r.R;
   return o;
 }
 const S_get = (S, slot, team) => S.P.find((p) => p.slot === slot && (!team || p.team === team));
@@ -715,15 +719,15 @@ function userCarrier(S, p, dx, dy, sprint, inp) {
     for (let i = 0; i < 5; i++) {
       const code = 'Digit' + (i + 1);
       // v47b: a key pressed before/through the snap counts once he has the ball (held = pressed when no charge is running)
-      if (inp.p(code) || (!S.qbCharge && inp.d(code))) { const tgt = keys[i] && S_get(S, keys[i], 'O'); if (tgt && (tgt.route || trP)) S.qbCharge = { tgt, t: 0, by: p }; }
+      if (inp.p(code) || (!S.qbCharge && inp.d(code))) { const tgt = keys[i] && S_get(S, keys[i], 'O'); if (tgt && (tgt.route || trP)) S.qbCharge = { tgt, t: 0, by: p, z: meterZone(S) }; }
       if (S.qbCharge && inp.r(code) && S.qbCharge.tgt.slot === keys[i]) {
         // v51: the meter is ACCURACY, not height — release in the green zone and the ball goes where you aimed; early or
         // late sprays it (and sails it short / long). The flight is always a normal spiral, its arc set by the distance.
-        const m = U.clamp(S.qbCharge.t / QB_METER.T, 0, 1), g = meterGrade(m);
+        const Z = S.qbCharge.z || meterZone(S), m = U.clamp(S.qbCharge.t / QB_METER.T, 0, 1), g = meterGrade(m, Z);
         const lead = [dx * 2.6, dy * 2.6];
         S.lastPower = m; S.lastMeter = m; S.lastGrade = g.k; S.lastLead = !!(dx || dy);
         if (g.k !== 'good') S.msgs.push(g.label);
-        throwPass(S, p, S.qbCharge.tgt, null, lead, { meter: m }); S.qbCharge = null; if (trP) trNext(S); return [0, 0, false];
+        throwPass(S, p, S.qbCharge.tgt, null, lead, { meter: m, zone: Z }); S.qbCharge = null; if (trP) trNext(S); return [0, 0, false];
       }
     }
     if (S.qbCharge) S.qbCharge.t += PHY.DT;
@@ -1710,15 +1714,25 @@ function simulateFlight(x, y, z, vx, vy, vz, zt, wind, maxT = 6) {
 function passD(S) { return ((S.diff && S.diff.pd) || 1) * (1 + 0.6 * (S.setup.keyed || 0)); }
 // v51: the user's pass meter — fills over T seconds; the green zone is the accurate release
 const QB_METER = { T: 0.9, lo: 0.6, hi: 0.84, perfect: 0.045, mid: 0.72 };
-function meterGrade(m) {
-  const M = QB_METER;
+// v52: the green zone narrows under pressure — a loud stadium (the full pulse on the road, part of it at home, where the
+// moment still weighs on you) and bad weather (rain, snow, fog, a stiff wind). Clear, quiet practice reps keep the full zone.
+function meterZone(S) {
+  const M = QB_METER, PU = S && S.setup && S.setup.pulse, W = S && S.setup && S.setup.weather;
+  const press = PU ? U.clamp(PU.v || 0, 0, 1) * (PU.vsUser ? 1 : 0.4) : 0;
+  const wt = W && W.type, mph = S && S.wind ? Math.hypot(S.wind.x || 0, S.wind.y || 0) / 0.4889 : 0;
+  const wx = (wt === 'rain' ? 0.22 : wt === 'snow' ? 0.27 : wt === 'fog' ? 0.08 : 0) + U.clamp((mph - 12) * 0.01, 0, 0.14);
+  const k = U.clamp(1 - 0.42 * press - wx, 0.45, 1), half = (M.hi - M.lo) / 2 * k;
+  return { T: M.T, mid: M.mid, lo: M.mid - half, hi: M.mid + half, perfect: Math.max(0.02, M.perfect * k), k, press, wx };
+}
+function meterGrade(m, Z) {
+  const M = Z || QB_METER;
   if (Math.abs(m - M.mid) <= M.perfect) return { k: 'perfect', miss: 0, label: 'PERFECT RELEASE' };
   if (m >= M.lo && m <= M.hi) return { k: 'good', miss: 0, label: 'ON TARGET' };
   return m < M.lo ? { k: 'early', miss: M.lo - m, label: 'EARLY — OFF TARGET' } : { k: 'late', miss: m - M.hi, label: 'LATE — SPRAYED' };
 }
 function throwPass(S, qb, tgt, power, lead, opt) {
   // v51: a metered (user) throw picks its own arc from the distance: firm on short throws, more air downfield — a normal spiral
-  const meter = opt && opt.meter != null ? meterGrade(opt.meter) : null;
+  const meter = opt && opt.meter != null ? meterGrade(opt.meter, opt.zone) : null;
   if (meter) { const D0 = Math.hypot(tgt.x - qb.x, tgt.y - qb.y); power = U.clamp(0.82 - (D0 - 8) * 0.012, 0.5, 0.82); }
   const GT = graspThrow(S, qb); if (GT === 'fumble') return;   // v38
   const R = qb.R, vmax = 15.6 + 11.4 * nr(R.THP) + 1.0 * nr(R.STR || 60);

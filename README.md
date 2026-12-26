@@ -33,6 +33,29 @@ Stage 1: senior season at **Christian Brothers College HS (CBC Cadets)** → rec
 **v19:** real 3D players (procedural meshes, 20-bone rig, position physiques, faces, hair, full equipment; Settings → Player models), a League Statistics Center and live award races (NFL + college) built on one shared season database, and league-specific celebrations (the Heisman pose is college/HS only).
 Stage 2: college career — depth chart & coach trust, 12-game schedule, conference title game, 12-team CFP or bowls, AP poll, Heisman watch, awards, NIL, redshirt, transfer portal, and declaring for the NFL Draft (Stage 3 loads that save).
 
+## What's new in v52
+- **Accurate throwing motion and handedness:** right-handers now throw with the right arm on screen. The 3D view is the mirror image of the game's field plane, so every QB was showing up left-handed. A created player's throwing hand also reaches the field now (it used to be dropped when the player was built), and left-handed roster QBs (Penix, Tagovailoa, Gabriel) throw left. The motion itself:
+  - In the pocket: the ball is carried high on the throwing side.
+  - Loaded: the shoulders close, the elbow sits at shoulder height, the ball is by the ear and the front arm points at the target.
+  - Release: the stride foot plants toward the target, the hips fire before the shoulders, and the arm comes over the top.
+  - Follow-through: the arm finishes across the body to the opposite hip while the front arm tucks.
+  - Everything is mirrored for a lefty.
+- **Pressure tightens the accuracy window:** the meter's green zone (and the perfect notch) shrinks as the stadium gets louder. A road crowd counts fully, a home crowd partly, and the Clutch / Mind perks still soften it. Rain, snow, fog and a stiff wind shrink it too. At worst it is 45% of normal, so it is still makeable. Practice and quiet, clear games keep the full zone, and the meter tells you when crowd or weather has tightened the window.
+- **Performance and smoothness:**
+  - Motion is drawn between the last two 120 Hz simulation steps, so it's smooth on 144 / 165 / 75 Hz monitors and on uneven frames. Physics is unchanged.
+  - The field's prop shadows (goalposts, pylons, chains, benches) are cached instead of re-rendered every frame, and the chain is no longer rebuilt and re-uploaded every frame.
+  - In Auto, the field's resolution steps down with the players' frame governor on slow machines.
+  - No more per-frame callbacks on menus (the touch overlay idles on mouse and keyboard; the 3D watchdog is a timer).
+  - A hidden tab pauses a live play and suspends the crowd audio and commentary until you come back.
+  - Duplicate thumps and whistles in the same frame are dropped.
+- **Fixes:**
+  - Touch *tap-to-throw* now lets go inside the green zone; since v51 every tap throw was early and sprayed.
+  - The tutorial's scramble step says **V** to slide (C has been dive since v46).
+  - The pitch step uses a speed option, so there's a trailing back to pitch to.
+  - The dance celebration's shoulder shimmy is back. It had been hidden inside a code comment since v33.
+  - Pausing between plays works now (Esc or ❚❚ after the whistle used to do nothing).
+  - The short Graphics options (4 / 8 / 12, 60 / 30) are big enough to tap on phones.
+
 ## What's new in v51
 - **Position-battle passing, fixed for real:** the practice loop never cleared just-pressed and just-released keys, unlike every other play loop. A held receiver key restarted the meter each frame (stuck at 0); a stale release then fired a 0-power lob straight up; and SPACE kept registering, which caused the QB to hurdle. All three are gone.
 - **The pass meter is now accuracy, not height:** your throws are always a normal spiral, with the arc set by distance (firm short, more air deep). Release while the marker is in the **green zone** to hit your target; the bright notch is a perfect release, which is tighter still. Early or late sprays the ball and sails it short or long, on the same arc. AI quarterbacks are unchanged. The tutorial teaches the new meter.

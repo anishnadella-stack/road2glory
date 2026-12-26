@@ -200,10 +200,13 @@ async def main():
         # pause through the on-screen button
         for _ in range(20):
             st = await pg.evaluate(STATE)
-            if not st['ps'] and not st['modal'] and st['key'] not in ('panel',): break
+            pen = await pg.evaluate("()=>{ const e=document.getElementById('penCard'); return !!(e && !e.classList.contains('hidden')); }")   # v52: a penalty decision card covers the ❚❚ button: settle it first
+            if not st['ps'] and not st['modal'] and not pen and st['key'] not in ('panel',): break
             await drive(pg, F, 2, seen)
         await tap(pg, F, '#tc [data-sys="pause"]'); await pg.wait_for_timeout(400)
-        ok(await pg.evaluate("()=>!document.getElementById('pause').classList.contains('hidden')"), 'the ❚❚ button pauses the game')
+        pz = await pg.evaluate("()=>!document.getElementById('pause').classList.contains('hidden')")
+        if not pz: print('  pause diag', json.dumps(await pg.evaluate("()=>{ const b=document.querySelector('#tc [data-sys=\"pause\"]'), r=b&&b.getBoundingClientRect(); return { live:MATCH._live, paused:MATCH.paused, phase:MATCH.S&&MATCH.S.phase, over:MATCH.S&&MATCH.S.over, key:TOUCH.key, tc:document.getElementById('tc')&&document.getElementById('tc').className, btn:r&&[r.left,r.top,r.width,r.height], vis:b&&getComputedStyle(b).visibility, disp:b&&getComputedStyle(b).display, replay:!!REPLAY.raf, presnap:!document.getElementById('presnap').classList.contains('hidden'), banner:!document.getElementById('banner').classList.contains('hidden'), modal:!document.getElementById('modal').classList.contains('hidden'), top: r ? (document.elementFromPoint(r.left+r.width/2, r.top+r.height/2)||{}).id || (document.elementFromPoint(r.left+r.width/2, r.top+r.height/2)||{}).className : null }; }")))
+        ok(pz, 'the ❚❚ button pauses the game')
         await pg.screenshot(path=f'{OUT}/m38_pause.png')
         await ctx.close()
         # defense (CB) and a kicker

@@ -65,14 +65,17 @@ const FIELD3D = {
     cam.position.set(c.x, c.h, c.y); cam.up.set(0, 1, 0); cam.lookAt(c.x + c.fx * 10, c.h, c.y + c.fy * 10);
     cam.setViewOffset(W, H, 0, H / 2 - c.hz, W, H); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   },
+  // v52: Auto only — when the frame governor (P3D.gov, shared with the players) steps down on a slow machine, the field's
+  // render resolution steps down with it (2 → 1.5 → 1.25 → 1 device px per CSS px); chosen presets are never touched
+  govCap() { if (typeof P3D === 'undefined' || !P3D.gov || P3D.mode() !== 'auto') return 9; return [9, 1.5, 1.25, 1][P3D.gov.q] || 1; },
   size() {
-    const W = RN.W, H = RN.H, t = this.tier(), dpr = Math.min(RN.dpr || 1, t >= 3 ? 2 : t === 2 ? 1.5 : 1) * (t === 1 ? 0.8 : 1) * (typeof GFX !== 'undefined' ? GFX.scale() : 1);
+    const W = RN.W, H = RN.H, t = this.tier(), dpr = Math.min(RN.dpr || 1, t >= 3 ? 2 : t === 2 ? 1.5 : 1, this.govCap()) * (t === 1 ? 0.8 : 1) * (typeof GFX !== 'undefined' ? GFX.scale() : 1);
     const k = W + 'x' + H + '@' + dpr.toFixed(2); if (this.sz !== k) { this.sz = k; this.R.setPixelRatio(dpr); this.R.setSize(W, H, false); }
   },
   // ---------------- per-match build ----------------
   matchKey(M) { const V = (M && M.venue) || {}; return [M && M.homeAbbr, M && M.homeCol, M && M.homeCol2, M && M.ezCol && M.ezCol.join(), M && M.ezTxt && M.ezTxt.join(), V.ez, V.ezTxtCol, V.turf && V.turf.join(), V.indoor ? 'i' : 'o', V.track || '', M && M.level, this.tier(), RN.trackCol ? RN.trackCol(M) : ''].join('|'); },
   build(M) {
-    const k = this.matchKey(M); if (this.key === k) return; this.key = k; this.builds = (this.builds || 0) + 1;
+    const k = this.matchKey(M); if (this.key === k) return; this.key = k; this.builds = (this.builds || 0) + 1; this.shDirty = true; this.chainK = null; this.shOn = null;
     this.disposeGroup(this.gnd); this.disposeGroup(this.prp, [this.catcher]);
     const V = (M && M.venue) || {}, HW = PHY.HALFW, trk = RN.trackCol ? RN.trackCol(M) : null;
     this.art = !!(V.indoor || V.surface === 'turf' || V.art);
@@ -326,7 +329,7 @@ const FIELD3D = {
   // ---------------- per frame ----------------
   light(M) {
     const W = (M && M.weather) || {}, V = (M && M.venue) || {}, roofed = V.indoor || (RN._sty && RN._sty(M).closed);
-    const key = roofed ? 'dome' : W.night ? 'night' : (!W.type || W.type === 'clear') ? 'day' : 'flat'; if (this.lk === key) return; this.lk = key;
+    const key = roofed ? 'dome' : W.night ? 'night' : (!W.type || W.type === 'clear') ? 'day' : 'flat'; if (this.lk === key) return; this.lk = key; this.shDirty = true;
     const L = {   // sun dir (game coords), sun colour/intensity, sky, ground bounce, exposure, prop-shadow opacity, grass spec
       day:   [[-0.42, 0.34, 0.84], [1.0, 0.95, 0.86], 0.78, [0.3, 0.36, 0.42], [0.1, 0.12, 0.08], 1.0, 0.32, 0.35],
       night: [[0.15, -0.2, 0.97], [0.95, 0.97, 1.0], 0.66, [0.2, 0.23, 0.3], [0.07, 0.08, 0.06], 1.0, 0.22, 0.55],
@@ -358,22 +361,33 @@ const FIELD3D = {
         for (const p of S.P) { const dx = p.x - g.position.x, dy = p.y - g.position.y; if (dx * dx + dy * dy < 0.5) { hit = p; break; } }
         if (hit && Math.abs(ud.tilt) < 0.3) { const v = Math.hypot(hit.vx || 0, hit.vy || 0); if (v > 1.5) { ud.tv += v * 0.9; ud.ax = (hit.vx || 0) / v; ud.ay = (hit.vy || 0) / v; } }
         ud.tv += (-ud.tilt * 60 - ud.tv * 7) * dt; ud.tilt = U.clamp(ud.tilt + ud.tv * dt, -0.9, 0.9);
+        if (Math.abs(ud.tilt) > 1e-4 || Math.abs(ud.tv) > 1e-3) this.shDirty = true; else if (ud.tilt) { ud.tilt = 0; ud.tv = 0; this.shDirty = true; }
         g.rotation.set(-ud.ay * ud.tilt, ud.ax * ud.tilt, 0); }
       for (let i = 0; i < this.ribbons.length; i++) { const r = this.ribbons[i], w = (S.wind ? Math.hypot(S.wind.x || 0, S.wind.y || 0) : 0); r.rotation.y = Math.sin(t * (3 + w * 0.3) + i) * (0.25 + w * 0.05); r.rotation.z = (S.wind && S.wind.x ? Math.sign(S.wind.x) : 1) * (0.4 + Math.min(1, w * 0.08)); }
       // chain gang: follow the crew (2D agents), sag the chain between the rods, flip the down card
       if (this.chain && RN.agents) {
         const ag = {}; for (const a of RN.agents) if (a.kind === 'chain') ag[a.role] = a;
         const on = S.kind === 'scrimmage' && ag.los && ag.fd;
-        for (const r of ['los', 'fd', 'box']) { const o = this.chain[r], a = ag[r]; o.visible = !!(on && a); if (a) o.position.set(a.x + 0.25, a.y + 0.05, 0); }
+        for (const r of ['los', 'fd', 'box']) { const o = this.chain[r], a = ag[r], vis = !!(on && a); if (o.visible !== vis) { o.visible = vis; this.shDirty = true; } if (a && (Math.abs(o.position.x - a.x - 0.25) > 0.004 || Math.abs(o.position.y - a.y - 0.05) > 0.004)) { o.position.set(a.x + 0.25, a.y + 0.05, 0); this.shDirty = true; } }
         if (on) {
-          const a0 = this.chain.los.position, a1 = this.chain.fd.position, pts = [];
-          for (let i = 0; i <= 24; i++) { const k = i / 24; pts.push(new THREE.Vector3(U.lerp(a0.x, a1.x, k), U.lerp(a0.y, a1.y, k) - 0.02, 0.35 - Math.sin(Math.PI * k) * 0.22)); }
-          const cg = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.014, 5, false); if (this.chainMesh.geometry) this.chainMesh.geometry.dispose(); this.chainMesh.geometry = cg; this.chainMesh.visible = true;
-          this.downCard(S.setup && S.setup.down || 1);
-        } else this.chainMesh.visible = false;
+          // v52: the chain's tube is rebuilt only when the rods have moved (it was a new TubeGeometry + GPU upload every frame)
+          const a0 = this.chain.los.position, a1 = this.chain.fd.position, ck = Math.round(a0.x * 100) + ',' + Math.round(a0.y * 100) + ',' + Math.round(a1.x * 100) + ',' + Math.round(a1.y * 100);
+          if (this.chainK !== ck) {
+            this.chainK = ck; this.chainBuilds = (this.chainBuilds || 0) + 1; const pts = [];
+            for (let i = 0; i <= 24; i++) { const k = i / 24; pts.push(new THREE.Vector3(U.lerp(a0.x, a1.x, k), U.lerp(a0.y, a1.y, k) - 0.02, 0.35 - Math.sin(Math.PI * k) * 0.22)); }
+            const cg = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.014, 5, false); if (this.chainMesh.geometry) this.chainMesh.geometry.dispose(); this.chainMesh.geometry = cg; this.shDirty = true;
+          }
+          if (!this.chainMesh.visible) { this.chainMesh.visible = true; this.shDirty = true; }
+          const dn = S.setup && S.setup.down || 1; if (this.chain.down !== dn) { this.downCard(dn); this.shDirty = true; }
+        } else if (this.chainMesh.visible) { this.chainMesh.visible = false; this.shDirty = true; }
       }
       const sh = this.tier() >= 2 && (typeof GFX === 'undefined' || GFX.shadowOverride() !== 'off');
-      this.R.shadowMap.enabled = sh; this.catcher.visible = sh; for (const o of this.prp.children) if (o !== this.catcher) o.traverse((q) => { if (q.isMesh) q.castShadow = sh; });
+      if (this.shOn !== sh) { this.shOn = sh; this.shDirty = true; this.catcher.visible = sh; for (const o of this.prp.children) if (o !== this.catcher) o.traverse((q) => { if (q.isMesh) q.castShadow = sh; }); }
+      // v52: the props' shadow map is static between changes (the sun and its shadow box never move): it is re-rendered
+      // when a prop moves (chain gang, a pylon knocked over, the down box) and at ~20 Hz (never more than every 3rd
+      // frame) for the fluttering goalpost ribbons — instead of a 2048² soft-shadow pass every frame
+      const SM = this.R.shadowMap; SM.enabled = sh; SM.autoUpdate = false;
+      const now = performance.now(); this.shF = (this.shF || 0) + 1; if (sh && (this.shDirty || (now - (this.shT || 0) > 50 && this.shF >= 3))) { SM.needsUpdate = true; this.shT = now; this.shF = 0; this.shDirty = false; this.shPasses = (this.shPasses || 0) + 1; }
       this.gnd.visible = false; this.prp.visible = true;
       this.R.render(this.scene, this.cam);
       RN.g.drawImage(this.R.domElement, 0, 0, RN.W, RN.H);

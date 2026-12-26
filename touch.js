@@ -8,7 +8,7 @@
 //  · right thumb: a cluster that only shows what the moment allows (snap / hot route / audible before the snap, coloured
 //    receiver buttons with their routes while you can throw, ball-carrier moves, catch buttons with the ball in the air,
 //    defensive buttons, punch for blockers, the 3-tap kick meter, fair catch on punts)
-//  · receivers can also be thrown to by touching their badge on the field (hold for a bullet, tap for touch)
+//  · receivers can also be thrown to by touching their badge on the field (hold and let go in the green zone; v52 tap-to-throw lets go in the zone by itself)
 //  · every finger is tracked by pointer id; lifting, cancelling, losing capture, rotating, hiding the tab or a context
 //    change releases what that finger held, so a key can never stay stuck down
 // =====================================================================================================================
@@ -31,11 +31,17 @@ const TOUCH = {
     this.build(); this.buildGate(); this.apply();
     // phones play sideways: full screen + landscape lock where the browser allows it (Android Chrome, installed app), on the first tap
     addEventListener('touchend', () => this.goFull(), { passive: true });
-    const loop = () => { this.raf = requestAnimationFrame(loop); try { this.frame(); } catch (e) { /* never let the overlay break a game */ } };
-    this.raf = requestAnimationFrame(loop);
+    this.loop();
+  },
+  // v52: the overlay's frame loop runs only while touch controls are on — a mouse-and-keyboard machine no longer spends
+  // a callback every display frame (menus included) on an overlay it never shows
+  loop() {
+    if (this.raf || !this.active) return;
+    const tick = () => { if (!this.active) { this.raf = 0; try { this.frame(); } catch (e) { } return; } this.raf = requestAnimationFrame(tick); try { this.frame(); } catch (e) { /* never let the overlay break a game */ } };
+    this.raf = requestAnimationFrame(tick);
   },
   apply() {
-    this.active = this.want();
+    this.active = this.want(); this.loop();
     const de = document.documentElement; de.classList.toggle('touchui', this.active);
     de.classList.toggle('tc-lefty', !!this.pref('tLefty', false));
     this.scale();
@@ -163,7 +169,7 @@ const TOUCH = {
     const canThrow = car === me && (me.slot === 'QB' || trP) && !S.thrown && me.x < S.los + 0.2 && S.kind === 'scrimmage' && S.play && (S.play.type === 'pass' || trP);
     if (canThrow) {
       const b = this.recvBtns(S, me, false); b.push(B('away', 'KeyG', 'THROW AWAY', 'p7', { cls: 'sm' })); b.push(Object.assign({}, sprint, { slot: 'p6' }));
-      return { key: 'pass' + b.length, stick: true, pass: true, hint: this.pref('tPass', 'hold') === 'tap' ? 'Tap a receiver to throw' : 'Hold a receiver for power, let go to throw · or touch his badge', btns: b };
+      return { key: 'pass' + b.length, stick: true, pass: true, hint: this.pref('tPass', 'hold') === 'tap' ? 'Tap a receiver to throw' : 'Hold a receiver, let go in the green zone · or touch his badge', btns: b };
     }
     if (car === me) {
       const b = [Object.assign({}, sprint, { slot: 'p0', cls: 'pri spr' }), B('juke', 'juke', 'JUKE', 'p1'), B('spin', 'KeyR', 'SPIN', 'p2'), B('stiff', 'KeyF', 'STIFF ARM', 'p3'), B('truck', 'KeyT', 'TRUCK', 'p4'), B('hurdle', 'Space', 'HURDLE', 'p5')];
@@ -294,8 +300,13 @@ const TOUCH = {
     // de-bounce: the same action can't fire twice inside 90 ms (a palm brushing a button, a double report)
     const now = performance.now(); if (!b.hold && now - (this.lastBtnAt[b.id] || 0) < 90) return; this.lastBtnAt[b.id] = now;
     this.press(f, b.code);
-    if (b.recv != null && this.pref('tPass', 'hold') === 'tap') {   // tap-to-throw: a firm ball on its own timer, whatever the finger does
-      b.tapThrow = true; f.timer = setTimeout(() => { f.done = true; this.releaseFinger(f); }, 380);
+    if (b.recv != null && this.pref('tPass', 'hold') === 'tap') {   // tap-to-throw: the ball goes on its own, whatever the finger does
+      // v52: the meter is accuracy (v51) — the old fixed 380 ms release was always EARLY and sprayed every tap throw. The
+      // tap now lets go once the marker is inside the green zone (its lower half: on target, never the perfect notch, so
+      // holding still pays), wherever pressure or weather has put the zone; a 1.2 s cap if the charge never starts
+      b.tapThrow = true; const t0 = performance.now();
+      f.timer = setInterval(() => { const S = this.play(), q = S && S.qbCharge, Z = (q && q.z) || (typeof QB_METER !== 'undefined' ? QB_METER : null);
+        if ((q && Z && q.t / Z.T >= (Z.lo + Z.mid) / 2) || performance.now() - t0 > 1200 || (S && S.thrown)) { clearInterval(f.timer); f.timer = 0; f.done = true; this.releaseFinger(f); } }, 15);
     }
   },
   // juke toward the stick's side; with the stick centred, away from the nearest defender
@@ -342,7 +353,7 @@ const TOUCH = {
   // ---------------------------------------------------------------- settings panel (career Settings + title screen)
   settingsHTML(pb) {
     return `<p>Touch controls${this.coarse ? '' : ' · <span class="dim">no touchscreen detected</span>'}</p><div class="row">${pb('touch', 'auto', 'Auto')}${pb('touch', 'on', 'On')}${pb('touch', 'off', 'Off')}</div>
-      <p>Passing</p><div class="row">${pb('tPass', 'hold', 'Hold for power')}${pb('tPass', 'tap', 'Tap to throw')}</div>
+      <p>Passing</p><div class="row">${pb('tPass', 'hold', 'Hold (accuracy meter)')}${pb('tPass', 'tap', 'Tap to throw')}</div>
       <p>Sprint by pushing the stick to its edge</p><div class="row">${pb('tStickSprint', true, 'On')}${pb('tStickSprint', false, 'Off')}</div>
       <p>Button size</p><div class="row">${pb('tSize', 's', 'Small')}${pb('tSize', 'm', 'Medium')}${pb('tSize', 'l', 'Large')}</div>
       <p>Layout</p><div class="row">${pb('tLefty', false, 'Stick left')}${pb('tLefty', true, 'Stick right')}</div>
@@ -353,7 +364,7 @@ const TOUCH = {
     const row = (k, a) => `<tr><td><kbd>${k}</kbd></td><td>${a}</td></tr>`;
     return `<div class="ctrl-grid touchc">
       <div><h4>Move</h4><table>${row('Left thumb', 'Stick (lands where you touch)')}${row('Stick to edge', 'Sprint (or hold SPRINT)')}${row('❚❚ / 🎥', 'Pause / camera')}</table></div>
-      <div><h4>Quarterback</h4><table>${row('SNAP', 'Snap the ball')}${row('HOT ROUTE', 'Then tap a receiver to change his route')}${row('1 – 5', 'Hold for power, let go to throw')}${row('Badge on field', 'Touch a receiver to throw to him')}${row('Stick while throwing', 'Lead the pass')}${row('THROW AWAY', 'Out of bounds')}${row('In the grasp', 'You can still throw — risky: fumbles, ducks')}</table></div>
+      <div><h4>Quarterback</h4><table>${row('SNAP', 'Snap the ball')}${row('HOT ROUTE', 'Then tap a receiver to change his route')}${row('1 – 5', 'Hold, let go in the green zone to throw')}${row('Badge on field', 'Touch a receiver to throw to him')}${row('Stick while throwing', 'Lead the pass')}${row('THROW AWAY', 'Out of bounds')}${row('In the grasp', 'You can still throw — risky: fumbles, ducks')}</table></div>
       <div><h4>Ball carrier</h4><table>${row('JUKE', 'Toward the stick (or away from the nearest tackler)')}${row('SPIN · STIFF ARM · TRUCK · HURDLE', 'Moves')}${row('DIVE / SLIDE · PROTECT · PITCH', 'Small row')}</table></div>
       <div><h4>Receiver</h4><table>${row('CALL FOR IT', 'Ask for the ball')}${row('CATCH', 'Smart catch with the ball in the air')}${row('HIGH-POINT · SECURE · RUN AFTER', 'Catch types')}</table></div>
       <div><h4>Defense</h4><table>${row('TACKLE', 'Hit stick')}${row('DIVE', 'Dive tackle')}${row('STRIP', 'Go for the ball')}${row('SWIM / BULL', 'Rush moves when engaged')}${row('PLAY BALL · PICK · SWAT', 'Ball in the air')}${row('SWITCH', 'Change defender (1v1)')}</table></div>

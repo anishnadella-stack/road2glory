@@ -800,7 +800,7 @@ const MATCH = {
 
   // ---------- realtime loop ----------
   run() {
-    cancelAnimationFrame(this.raf); this.last = performance.now(); this.acc = 0; this.msgShown = 0;
+    cancelAnimationFrame(this.raf); this.last = performance.now(); this.acc = 0; this.msgShown = 0; this._live = true; this.idlePauseHook();
     RN.follow(this.S, 0, true); IN.flush(); REPLAY.begin(this.S); this._chantT = 0; RN.crowdBase = U.clamp((this.M.home ? 1 : -1) * (this.M.gmom || 0), 0, 1) * 0.35;   // the home crowd rides its team's momentum
     const loop = (now) => {
       this.raf = requestAnimationFrame(loop);
@@ -813,11 +813,11 @@ const MATCH = {
       // student section claps on big downs when the home team is on defense
       if (this.S.phase === 'pre' && this.S.kind === 'scrimmage' && this.M.down >= 3 && (this.M.home ? this.M.poss === 'them' : this.M.poss === 'us') && (this._chantT -= dt) <= 0) { this._chantT = 2.6; AUDIO.chant(); }
       this.acc += dt; let first = true;
-      while (this.acc >= PHY.DT) { stepPlay(this.S, PHY.DT, IN); if (first) { IN.flush(); first = false; } this.acc -= PHY.DT; if (this.S.over) break; }
+      while (this.acc >= PHY.DT) { RN.ipSnap(this.S); stepPlay(this.S, PHY.DT, IN); if (first) { IN.flush(); first = false; } this.acc -= PHY.DT; if (this.S.over) break; }
       this.clockTick(dt);
       if (this.S.cancelled) return;
       if (!this.M.simGame) try { BOOTH.live(this.S, this.M); } catch (e) { }   // v46: QB cadence before the snap, yard-line calls on breakaways
-      RN.follow(this.S, dt); RN.draw(this.S, this.fieldInfo());
+      RN.ipRun(this.S, this.acc / PHY.DT, () => { RN.follow(this.S, dt); RN.draw(this.S, this.fieldInfo()); });   // v52: drawn between the last two 120 Hz steps
       REPLAY.record(this.S, dt);
       if (this.S.sfx && this.S.sfx.length) { for (const e of this.S.sfx) AUDIO.play(e); this.S.sfx.length = 0; }
       if (this.S.setup.pulse) AUDIO.pulseMix(this.S.setup.pulse.v, this.S.setup.pulse.vsUser, this.S.phase === 'live', RN.hype * 0.25);
@@ -825,7 +825,7 @@ const MATCH = {
       // v48: the call (banner + ref signal) waits for the motion to finish — the dive lands, the runner slows
       if (this.S.phase === 'dead' && this.S.result && !this.bannerOn && (this.S.settled || this.S.settled === undefined)) { if (!this.M.simGame) OFFICIALS.call(this.S, this.M.level); this.banner(this.S.result); }
       if (this.S.over) {
-        cancelAnimationFrame(this.raf); this.bannerOn = false; const rec = REPLAY.finish(); this.lastRec = rec;
+        cancelAnimationFrame(this.raf); this._live = false; this.bannerOn = false; const rec = REPLAY.finish(); this.lastRec = rec;
         const ff = rec && PREFS.d.autoReplay && !this.M.simGame ? REPLAY.foulFocus(rec) : null;
         const go = () => { if (ff) { document.getElementById('banner').classList.add('hidden'); REPLAY.play(this, rec, () => this.playDone(), { focus: ff }); } else if (rec && PREFS.d.autoReplay && !this.M.simGame && REPLAY.worth(this.S.result)) { document.getElementById('banner').classList.add('hidden'); REPLAY.play(this, rec, () => this.playDone()); } else this.playDone(); };
         const Rz = this.S.result, u = this.S.user, scored = u && Rz && SCOREEV.celebrates(Rz) && (this.S.carrier === u || this.S.caught === u || this.S.intBy === u);
@@ -833,6 +833,19 @@ const MATCH = {
       }
     };
     this.raf = requestAnimationFrame(loop);
+  },
+  // v52: pause between plays. The realtime loop reads Escape (and the touch ❚❚ button, which sends Escape) only while a
+  // play runs; in the gap after the whistle (banner, flag, the walk back to the huddle) the press did nothing on any
+  // device. One listener, installed once: it pauses only when the match screen is up, no play loop / replay / menu is
+  // running and nothing else (presnap panel, modal) is on screen — the loop keeps handling its own Escape.
+  idlePauseHook() {
+    if (this._idleHook) return; this._idleHook = true;
+    document.addEventListener('keydown', (e) => {
+      if (e.code !== 'Escape' || this._live || this.paused || !this.S || !this.M || this.M.simGame) return;
+      const vis = (id) => { const el = document.getElementById(id); return el && !el.classList.contains('hidden'); };
+      if (!vis('match') || vis('presnap') || vis('modal') || vis('pause') || (typeof REPLAY !== 'undefined' && REPLAY.raf) || (this._celeb && !this._celeb.done)) return;
+      setTimeout(() => { if (!this._live && !this.paused && vis('match') && !vis('presnap') && !vis('modal')) { IN.flush(); this.pause(); } }, 0);
+    });
   },
   // ---------- replay review and challenges (v33, OFFICIALS) ----------
   reviewFlow(S, next) {

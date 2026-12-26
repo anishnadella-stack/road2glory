@@ -78,6 +78,7 @@ TESTS = [
     ('v46-browser',   'browser', 'browser/v46.py', ['{port}'], 'browser', 1800, [r'V46 PASS'], []),   # v46 recorded crowd, commitment hat ceremony
     ('v49-browser',   'browser', 'browser/v49.py', ['{port}'], 'browser', 1800, [r'V49 PASS'], []),   # v49 field overhaul (FIELD3D)
     ('v51-browser',   'browser', 'browser/v51.py', ['{port}'], 'browser', 1800, [r'V51 PASS'], []),   # v51 battle input flush, accuracy meter, turnover camera flip
+    ('v52-browser',   'browser', 'browser/v52.py', ['{port}'], 'browser', 1800, [r'V52 PASS'], []),   # v52 throwing form/handedness, pressure meter, interpolation, idle loops, field caching, visibility
     ('custom-browser','browser', 'browser/custom43.py', ['{port}'], 'browser', 1500, [r'CUSTOM43 PASS'], []),   # v43 customization screen + audio settings, desktop / tablet / phones
     ('week-browser',  'browser', 'browser/week41.py', ['{port}'], 'browser', 1500, [r'WEEK41 PASS'], []),   # v41 week flow on desktop / tablet / phones, reload persistence   # v40 stadium / field / lighting scenes
     ('identity',      'browser', 'browser/identity.py', [], 'browser', 600, [r'errors \[\]'], []),

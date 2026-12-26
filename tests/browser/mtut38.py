@@ -70,10 +70,15 @@ async def act(pg, F, s, k):
         if 'THROW AWAY' in kb and 'away' in b: await ftap(pg, F, b['away']); return
         if 'lead' in t and rs: await stick(pg, F, 40, 0, 120, also=lambda: hold(pg, F, b[rs[0]], 300)); return
         if 'slide' in t or 'scramble' in t or 'pitch' in t: await stick(pg, F, 0, -70, 900); return
+        if rs and 'accuracy' in t:   # v51/v52 accuracy meter: hold the receiver, let go while the marker is in the green zone
+            await F.down(2, *b[rs[0]])
+            try: await pg.wait_for_function("()=>{ const SS=(typeof TUTORIAL!=='undefined'&&TUTORIAL.S)||MATCH.S, q=SS&&SS.qbCharge; if(!q) return false; const Z=q.z||QB_METER; return q.t/QB_METER.T >= (Z.lo+Z.mid)/2; }", timeout=8000)
+            except Exception: pass
+            await F.up(2); return
         if rs: await hold(pg, F, b[rs[0]], 900 if 'bullet' in t else 250); return
     if s['carrier'] or s['key'].startswith('run'):
         want = None
-        for lab, bid in [('SPRINT', 'sprint'), ('JUKE', 'juke'), ('SPIN', 'spin'), ('STIFF ARM', 'stiff'), ('TRUCK', 'truck'), ('HURDLE', 'hurdle'), ('PROTECT', 'protect'), ('PITCH', 'pitch'), ('SLIDE', 'dive'), ('DIVE', 'dive')]:
+        for lab, bid in [('SPRINT', 'sprint'), ('JUKE', 'juke'), ('SPIN', 'spin'), ('STIFF ARM', 'stiff'), ('TRUCK', 'truck'), ('HURDLE', 'hurdle'), ('PROTECT', 'protect'), ('PITCH', 'pitch'), ('SLIDE', 'down'), ('DIVE', 'dive')]:
             if lab in kb and bid in b: want = bid; break
         if not want and 'PITCH' in kb:   # wait for a teammate to trail: ease off and drift back toward the pack
             await stick(pg, F, (k % 2) * 30 - 15, 25, 500); await pg.wait_for_timeout(300); return

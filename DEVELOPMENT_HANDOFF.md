@@ -1,6 +1,51 @@
-# Road to Glory — Development Handoff (current: v51, Dec 26 2026; sections below are newest first, then the v16 base audit)
+# Road to Glory — Development Handoff (current: v52, Dec 26 2026; sections below are newest first, then the v16 base audit)
 
 This file records the state of the master franchise/career redevelopment prompt: what works now, what is partly done, what is missing, and what the next session should build first. Every item marked **Done** was exercised by an automated browser or Node test (see "Testing").
+
+## v52 (Dec 26, 2026): throwing form + handedness, pressure meter, performance pass
+- **Mirror (read this before touching asymmetric poses):** P3D/FIELD3D map game (x, y, z-up) → three (x, z, y) (det −1). The 3D image is the mirror of the game plane; texts are pre-flipped. So the ANATOMICAL right limb on screen is the game's +y rig ('L' bones). `bh` (ball arm) = `lefty ? right : !right`; `Vb` mirrors the −y-authored ball-arm poses onto +y for right-handers; `hS = lefty ? 1 : -1` (+1 = ball arm on the −y rig) drives twist / hips / stride / carriage. The P3D ball rides `lefty ? handR : handL`. The kick-drill leg is now 'L' (anatomical right). Other older `right`-keyed poses (celebrations, 3-point stance, peanut punch) are still on the anatomical left; they are symmetric enough that nobody reads them as wrong.
+- **Handedness data:** `mkP` now copies `lefty` (it was dropped, so a created lefty never reached the field). `LEFTY_QB` + `lefKey()` (engine) flag roster lefties by name in `rosterFor`.
+- **Throw form (anim3d):** throw timeline `thrT = S.t − S.pass.t0`; `load` = the user charge. Phases:
+  - load: twist −0.55·hS, hips −0.28·hS, elbow up, front arm at the target;
+  - release (0–0.1 s): twist → +0.5·hS, hips lead to +0.42·hS by 0.08 s, stride foot +0.27 / back −0.16;
+  - follow-through (to 0.5 s): ball arm across to the opposite hip, front arm tucks.
+  - Pose blend rates go to 38 / 30 during the motion. Twist and hips are smoothed (`sm.tw`, `sm.hipY`).
+  - AI QBs: the ready carriage plus a −0.22·hS pocket twist, then the same release.
+- **Meter:** `meterZone(S)` → `{lo, hi, mid, perfect, k, press, wx}`:
+  - `press` = pulse.v × (road 1 / home 0.4);
+  - `wx` = rain 0.22 / snow 0.27 / fog 0.08, plus wind over 12 mph at 0.01 per mph (max 0.14);
+  - `k` = clamp(1 − 0.42·press − wx, 0.45, 1).
+  - The zone is stored on `S.qbCharge.z` at charge start; `meterGrade(m, Z)`; the HUD draws Z and a "CROWD PRESSURE / WEATHER · TIGHT WINDOW" line.
+- **Render interpolation:** `RN.ipSnap(S)` before each step; `RN.ipRun(S, acc/DT, fn)` lerps S.P + ball, runs follow/draw, then restores. Jumps over 1.5 yd are skipped; the object must have been snapped exactly one step earlier. Wired into match, practice, tutorial and fr_play. Not used in mp (the guest draws host state) or replays. `RN.ipOff = true` disables it.
+- **FIELD3D:**
+  - The chain tube is rebuilt only when the rods move (key from cm-rounded ends).
+  - The props shadow map has `autoUpdate=false`. `needsUpdate` is set on `shDirty` (build, light change, chain, pylon motion, down box, visibility, shadow toggle) or for the ribbons at ≥50 ms and ≥3 frames.
+  - The castShadow traverse runs only when shadows toggle.
+  - `govCap()`: in Auto, the DPR follows `P3D.gov.q` (9 / 1.5 / 1.25 / 1).
+  - Counters: `chainBuilds`, `shPasses`.
+- **Idle loops:**
+  - TOUCH runs its rAF only while `active` (`loop()` is started from apply).
+  - The P3D watchdog is a 250 ms timeout (its layer lives inside the canvas's parent, so a hidden screen hides it immediately anyway).
+- **Visibility (main.js):** a hidden tab pauses a live career play (`MATCH.pause`) and suspends `AUDIO.ctx` and speechSynthesis; both resume on return.
+- **Pause between plays:** `MATCH._live` is true while the realtime loop runs. `idlePauseHook()` (installed once, from run()) pauses on Escape when the match screen is up and no loop, replay, celebration, presnap or modal is showing. The touch ❚❚ sends Escape.
+- **Mobile:** `.gfx-adv .btn` has a 38×30 px minimum (mobile38 flagged the 4 / 8 / 12 and 60 / 30 choices).
+- **Audio:** `AUDIO.play` drops the same sound inside 35 ms (tackle / pop / catch) or 120 ms (others) unless it is ≥0.3 louder.
+- **Touch:** tap-to-throw releases at (Z.lo+Z.mid)/2 of the live zone, by polling at 15 ms with a 1.2 s cap. The labels say "green zone".
+- **Tutorial:** the scramble step uses K('V') (relabelled SLIDE on touch). The pitch step uses `play:'option'` → speedopt. The dance twist was restored (it had been swallowed by a comment).
+- **Audit results (measured here; SwiftShader, so GPU time is not meaningful; counts and JS timings are):**
+  - Engine: ≈0.2 ms per 120 Hz step with 22 players.
+  - Animation: ≈0.05 ms per pose.
+  - P3D JS outside GL: ≈2 ms/frame.
+  - Listeners were stable over 3 games (58–59).
+  - Heap after GC: flat (35.6 MB).
+  - Three geometries: flat (30–46). WebGL contexts: flat (3).
+  - Intervals: 1 (the audio scheduler).
+  - So no AI throttling or spatial partitioning was needed (collide is 22² trivially).
+  - Remaining big-ticket item: players cost ≈200 draw calls/frame (≈10 meshes × 22 plus the shadow pass). Merging per-player meshes is the next win, but it is a model-pipeline change.
+- **Tests:**
+  - tests/browser/v52.py ('v52-browser').
+  - mtut38 drives the accuracy meter (holds until the zone) and SLIDE → 'down'.
+  - Benchmarks: tests/browser/cpu52.py (per-frame work: steps, poses, draw calls, shadow passes, clones) and leak52.py (listeners, rAF/s, intervals, heap after GC, GL objects across menu → game → hub cycles); usage PORT LABEL.
 
 ## v51 (Dec 26, 2026): battle input flush, accuracy meter, turnover camera flip
 - **practice.js:** `IN.flush()` after the first `stepPlay` each frame, as match/tutorial/mp/fr_play already did. This was the root cause of the stuck meter, the straight-up 0-power lob and the phantom SPACE hurdle in position battles (the v50 pocket-QB guard stays as a realism rule).

@@ -281,9 +281,9 @@ const P3D = {
         this.show(h, false); h.off = h.off || now;
         if (!cv.isConnected || now - h.off > 3000) this.release(cv);
       }
-      this._watch = this.hosts.size ? requestAnimationFrame(tick) : 0;
+      this._watch = this.hosts.size ? setTimeout(tick, 250) : 0;
     };
-    this._watch = requestAnimationFrame(tick);
+    this._watch = setTimeout(tick, 250);   // v52: four checks a second (was every display frame — a style query per frame during play and in menus)
   },
   release(cv) {
     const h = this.hosts.get(cv); if (!h) return; this.hosts.delete(cv); if (this.cur === h) this.cur = null;
@@ -389,7 +389,7 @@ const P3D = {
     ball.material = (S.setup && S.setup.level) === 'nfl' ? this._ballMats.nfl : this._ballMats.ncaa;   // never loses its material between scenes
     let pos = new THREE.Vector3(b.x, b.y, Math.max(0.1, b.z || 0.1)), q = new THREE.Quaternion();
     const H = b.holder && (b.st === 'held' || b.st === 'dead') ? h.chars.get(this.key(b.holder, S)) : null;
-    if (H && H.rig && H.rig.root.visible) { const hand = H.rig.bones[H.p && H.p.lefty ? 'handL' : 'handR'] || H.rig.bones.handR; hand.updateMatrixWorld(true); const v = new THREE.Vector3(0.03, 0, -0.06).applyMatrix4(hand.matrixWorld); pos = v.applyMatrix4(h.world.matrix.clone().invert()); q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.atan2(b.holder.face[1], b.holder.face[0])); }
+    if (H && H.rig && H.rig.root.visible) { const hand = H.rig.bones[H.p && H.p.lefty ? 'handR' : 'handL'] || H.rig.bones.handL; /* v52: the anatomical right hand is the +y ('L') rig in the mirrored 3D view (see anim3d bh) */ hand.updateMatrixWorld(true); const v = new THREE.Vector3(0.03, 0, -0.06).applyMatrix4(hand.matrixWorld); pos = v.applyMatrix4(h._wInv || (h._wInv = h.world.matrix.clone().invert()));   /* v52: the world matrix is constant — inverted once per host */ q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.atan2(b.holder.face[1], b.holder.face[0])); }
     else if (b.st === 'air' && (b.vx || b.vy)) { const v = new THREE.Vector3(b.vx || 0, b.vy || 0, b.vz || 0).normalize(); q.setFromUnitVectors(new THREE.Vector3(1, 0, 0), v); q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (S.t || 0) * 30)); }
     if (H && b.holder.bob != null) { const k = ((S.t || 0) - b.holder.bob) * 11; pos.z += 0.11 * Math.abs(Math.sin(k)); q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.sin(k) * 0.9)); }   // juggled
     else if ((b.st === 'lat' || b.st === 'loose') && (b.vx || b.vy || b.vz)) { const sp = Math.hypot(b.vx || 0, b.vy || 0, b.vz || 0); if (sp > 0.4) { q.setFromUnitVectors(new THREE.Vector3(1, 0, 0), new THREE.Vector3(b.vx || 0, b.vy || 0, b.vz || 0).normalize()); q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (S.t || 0) * (b.st === 'loose' ? 14 : 8))); } }

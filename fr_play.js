@@ -272,9 +272,9 @@ const FRPLAY = {
       if (this.S !== S) return; this.raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, (now - last) / 1000); last = now; acc += dt;
       if (IN.p('KeyO')) CAMUI.cycle((RN.meOf(S) || { team: 'O' }).team);
-      while (acc >= PHY.DT) { stepPlay(S, PHY.DT, IN); IN.flush(); acc -= PHY.DT; if (S.over) break; }
+      while (acc >= PHY.DT) { RN.ipSnap(S); stepPlay(S, PHY.DT, IN); IN.flush(); acc -= PHY.DT; if (S.over) break; }
       if (S.phase === 'live') G.clock = Math.max(0, G.clock - dt * (900 / (this.G.qlen || 300)) * 0.35);
-      RN.follow(S, dt); RN.draw(S, this.fieldInfo());
+      RN.ipRun(S, acc / PHY.DT, () => { RN.follow(S, dt); RN.draw(S, this.fieldInfo()); });
       if (S.sfx && S.sfx.length) { for (const e of S.sfx) AUDIO.play(e); S.sfx.length = 0; }
       if (S.over) { cancelAnimationFrame(this.raf); this.S = null; const R0 = S.result, mine = this.cur.offense ? 'O' : 'D';
         if (R0 && R0.pen && typeof PEN !== 'undefined') return PEN.show(R0, R0.pen.chooser === mine, (k) => { if (k != null && k !== R0.pen.pick && R0.penRaw) { const N = PEN.finalize(JSON.parse(JSON.stringify(R0.penRaw)), R0.penCtx, R0.penAdj, k); N.penRaw = R0.penRaw; N.penAdj = R0.penAdj; N.penCtx = R0.penCtx; S.result = N; } this.apply(S); }, { offAbbr: this.cur.off.t.abbr, defAbbr: this.cur.def.t.abbr });

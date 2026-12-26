@@ -82,7 +82,7 @@ const A3 = {
   pose(ch, rig, S, X) {
     this.vi = 0; this.qi = 0;
     const p = ch.p, B = rig.bones, J = rig.J, C = this.rigC(rig), dt = U.clamp(X.dt || 0.016, 0.001, 0.1), st = this.styleOf(p);
-    const fresh = !ch.sm || ch.smP !== p; if (fresh) { ch.smP = p; ch.sm = { gait: 0, sL: 0, sR: 0, sp: 0, acc: 0, yaw: X.yaw, yr: 0, ph: ((p.num || 0) * 0.137) % 1, crouch: 0, block: 0, catchW: 0, tuck: 0, ov: 0, lieA: 0, lieH: 1, fall: 0, wrap: 0, lean: 0, lat: 0, ovU: [0, 0, 0, 0, 0, 0], ovF: [0, 0, 0, 0, 0, 0], yawOff: 0 }; }
+    const fresh = !ch.sm || ch.smP !== p; if (fresh) { ch.smP = p; ch.sm = { gait: 0, sL: 0, sR: 0, sp: 0, acc: 0, yaw: X.yaw, yr: 0, ph: ((p.num || 0) * 0.137) % 1, crouch: 0, block: 0, catchW: 0, tuck: 0, ov: 0, lieA: 0, lieH: 1, fall: 0, wrap: 0, lean: 0, lat: 0, ovU: [0, 0, 0, 0, 0, 0], ovF: [0, 0, 0, 0, 0, 0], yawOff: 0, hipY: 0, tw: 0 }; }
     const sm = ch.sm;
     // ---- motion in the character frame ----
     const pv = S.phase === 'pre' && p.preV ? p.preV : null, vx = pv ? pv[0] : p.vx || 0, vy = pv ? pv[1] : p.vy || 0, sp = Math.hypot(vx, vy), vf = vx * X.c + vy * X.s, vl = -vx * X.s + vy * X.c;
@@ -178,6 +178,14 @@ const A3 = {
     // QB weight transfer: rock back while winding up, drive forward through the release
     const thr = S.pass && S.pass.thrower === p ? S.t - S.pass.t0 : -1, wind = S.qbCharge && (p.slot === 'QB' || (S.tr && S.tr.passer === p)) && S.ball.holder === p;
     const qbW = wind ? -0.1 : thr >= 0 && thr < 0.5 ? 0.24 * Math.sin(Math.PI * Math.min(1, thr / 0.5)) : 0;
+    // v52: throwing form, mirrored for a left-hander (hS = -1). Load: shoulders closed (back shoulder turned away), hips
+    // a little less, weight on the back foot. Release (~0.1 s): the stride foot plants toward the target, the hips fire
+    // first, the shoulders follow and the arm comes over the top; follow-through: chest square past the target, the arm
+    // finishes across the body to the opposite hip.
+    const hS = p.lefty ? 1 : -1, thrT = thr >= 0 && thr < 0.5 ? thr : -1;
+    const load = wind ? 1 : 0, rel = thrT >= 0 ? this.ease(thrT / 0.1) : 0, fin = thrT >= 0 ? this.ease((thrT - 0.1) / 0.4) : 0;
+    let hipY = 0; if (load) hipY = -0.28 * hS; else if (thrT >= 0) hipY = hS * (thrT < 0.08 ? U.lerp(-0.28, 0.42, this.ease(thrT / 0.08)) : 0.42 * (1 - this.ease((thrT - 0.08) / 0.42)));
+    hipY = this.sm(ch, 'hipY', hipY, fresh ? 1e3 : 30, dt);
     let lean = leanX + st.lean + run * 0.2 + sprint * 0.12 + U.clamp(sm.acc * 0.03, -0.18, 0.32) + crouch * 0.95 + (threePt ? 0.5 : 0) + leanAdd + (back ? 0.12 : 0) + plant * 0.16 + qbW;
     // engaged: lean in until the chests meet at the real distance between the two players
     let oL = null;
@@ -189,7 +197,10 @@ const A3 = {
     const ph2 = sm.ph * 2 * Math.PI, pYaw = 0.13 * run * Math.sin(ph2) * g, cYaw = -pYaw * 1.5;
     const isPasser = p.slot === 'QB' || (S.tr && S.tr.passer === p);
     const statue = p.statueT != null && !p.gaveT && S.ball.holder === p, pump = p.pumpT != null && S.t - p.pumpT < 0.45 && S.ball.holder === p;
-    let twist = 0; if ((S.qbCharge && isPasser) || statue || pump) twist = -0.55; else if (S.pass && S.pass.thrower === p && S.t - S.pass.t0 < 0.45) twist = 0.35 * (1 - this.ease((S.t - S.pass.t0 - 0.12) / 0.33));   // follow-through unwinds instead of snapping back if (cel === 'dance') twist = Math.sin((S.t || 0) * 8) * 0.5;
+    let twist = 0; if ((S.qbCharge && isPasser) || statue || pump) twist = -0.55 * hS; else if (thrT >= 0) twist = hS * (thrT < 0.1 ? U.lerp(-0.45, 0.5, rel) : 0.5 * (1 - fin));   // v52: load → square through the release → unwind (mirrored for a lefty)
+    else if (holds && p.slot === 'QB' && live && !S.thrown && !S.runPhase && S.snapT != null && S.t - S.snapT > 0.6 && !(p.move === 'dive')) twist = -0.22 * hS;   // set in the pocket: shoulders a little closed, ready to throw
+    if (isPasser || thrT >= 0) twist = this.sm(ch, 'tw', twist, fresh ? 1e3 : 26, dt);   // the follow-through unwinds instead of snapping back
+    if (cel === 'dance') twist = Math.sin((S.t || 0) * 8) * 0.5;   // v52: was swallowed by the comment above since v33 — the dance celebration's shoulder shimmy
     // ---- legs ----
     const md = sp > 0.3 ? [vf / sp, vl / sp] : [1, 0], stepM = step / X.sc, Lc = 0.95 * (C.lT + C.lS);
     // duty factor: the foot is on the turf for one contact length (~1 leg); faster = shorter stance, longer flight
@@ -202,7 +213,8 @@ const A3 = {
       if (phi < beta) { const u = phi / beta; xf = half * (1 - 2 * u); k = 0.16 + 0.22 * run * Math.sin(Math.PI * u); }
       else { const u = (phi - beta) / (1 - beta); xf = -half + 2 * half * this.ease(u) + 0.06 * sprint * Math.sin(Math.PI * u); k = 0.2 + kneeAmp * Math.pow(Math.sin(Math.PI * Math.min(1, u * 1.15)), 0.85); }
       // standing / set: stagger and knee bend from the stance
-      const stag = threePt ? (s === 'R' ? -0.2 : 0.08) : pre ? (s === 'R' ? -0.06 : 0.04) : 0;
+      let stag = threePt ? (s === 'R' ? -0.2 : 0.08) : pre ? (s === 'R' ? -0.06 : 0.04) : 0;
+      if (load || thrT >= 0) { const front = (s === 'L') === (hS > 0); stag = front ? (load ? 0.07 : U.lerp(0.07, 0.27, rel)) : (load ? -0.1 : U.lerp(-0.1, -0.16, rel)); }   // v52: the stride toward the target (left foot for a righty)
       xf = U.lerp(stag, xf, g); k = U.lerp(0.06, k, g) + crouchK * (1 - 0.45 * g);
       if (opp) k += 0.15 * Math.max(0, Math.sin(ph2 + (s === 'R' ? Math.PI : 0)));     // choppy drive steps
       const side = { y: sg * spreadBase - roll * 0.75 };
@@ -222,9 +234,9 @@ const A3 = {
     B.pelvis.position.set(J.pelvis[0], J.pelvis[1], pelvisZ);
     // ---- pelvis, spine, chest, neck, head ----
     const up = this.v(Math.sin(lean), Math.sin(roll), Math.cos(lean)).normalize().applyQuaternion(lieQ), fwd = this.v(Math.cos(lean), 0, -Math.sin(lean)).applyQuaternion(lieQ);
-    const qP = this.frameQ(this.q(), this.v(Math.cos(pYaw), Math.sin(pYaw), 0).applyQuaternion(lieQ), this.v(Math.sin(lean * 0.35), Math.sin(roll * 0.5), 1).normalize().applyQuaternion(lieQ));
+    const qP = this.frameQ(this.q(), this.v(Math.cos(pYaw + hipY), Math.sin(pYaw + hipY), 0).applyQuaternion(lieQ), this.v(Math.sin(lean * 0.35), Math.sin(roll * 0.5), 1).normalize().applyQuaternion(lieQ));
     B.pelvis.quaternion.copy(qP);
-    const fwS = this.v().copy(fwd).applyAxisAngle(up, (twist + cYaw) * 0.45), qSpine = this.frameQ(this.q(), fwS, up); B.spine.quaternion.copy(qP).invert().multiply(qSpine);
+    const fwS = this.v().copy(fwd).applyAxisAngle(up, (twist + cYaw) * 0.45 + hipY * 0.55), qSpine = this.frameQ(this.q(), fwS, up); B.spine.quaternion.copy(qP).invert().multiply(qSpine);
     const fwC = this.v().copy(fwd).applyAxisAngle(up, twist + cYaw), qChest = this.frameQ(this.q(), fwC, up); B.chest.quaternion.copy(qSpine).invert().multiply(qChest);
     // head stays level and looking where he is going (or at the ball in the air)
     const look = this.v(1, 0, 0);
@@ -247,9 +259,9 @@ const A3 = {
         const e = this.ease(diveK), hip = U.lerp(0.35, -0.12, e) + (s === 'L' ? 0.06 : -0.04), kn = U.lerp(0.9, s === 'L' ? 0.35 : 0.18, e);
         th.lerp(this.v(Math.sin(hip), 0.05 * sg, -Math.cos(hip)), e).normalize(); sh.lerp(this.v(Math.sin(hip - kn), 0.03 * sg, -Math.cos(hip - kn)), e).normalize();
       }
-      if (p.kickT != null && S.t - p.kickT >= 0 && S.t - p.kickT < 0.75 && !downB) {   // v45 place kick (training drill): plant left, the right leg swings through the ball
+      if (p.kickT != null && S.t - p.kickT >= 0 && S.t - p.kickT < 0.75 && !downB) {   // v45 place kick (training drill): plant left, the right leg swings through the ball (v52: the anatomical right leg is the game's +y 'L' rig)
         const e = this.ease((S.t - p.kickT) / 0.42), back = S.t - p.kickT < 0.12;
-        const hip = s === 'R' ? (back ? -0.75 : U.lerp(-0.75, 1.45, e)) : 0.12, kn = s === 'R' ? (back ? 1.55 : U.lerp(1.5, 0.05, Math.min(1, e * 1.4))) : 0.25;
+        const hip = s === 'L' ? (back ? -0.75 : U.lerp(-0.75, 1.45, e)) : 0.12, kn = s === 'L' ? (back ? 1.55 : U.lerp(1.5, 0.05, Math.min(1, e * 1.4))) : 0.25;
         th.set(Math.sin(hip), 0.06 * sg, -Math.cos(hip)).normalize(); sh.set(Math.sin(hip - kn), 0.03 * sg, -Math.cos(hip - kn)).normalize();
       }
       if (cel === 'heisman' && !downB) { const hip = s === 'R' ? 1.35 : -0.12, kn = s === 'R' ? 1.65 : 0.1; th.lerp(this.v(Math.sin(hip), 0.04 * sg, -Math.cos(hip)), ck).normalize(); sh.lerp(this.v(Math.sin(hip - kn), 0.02 * sg, -Math.cos(hip - kn)), ck).normalize(); }
@@ -269,7 +281,7 @@ const A3 = {
     // arms hang with gravity: the swing frame is the heading turned with the shoulders, only partly pitched with the torso
     const qH = this.frameQ(this.q(), this.v(Math.cos(cYaw + twist), Math.sin(cYaw + twist), 0).applyQuaternion(lieQ), this.v(0, 0, 1).applyQuaternion(lieQ)), qA = this.q().copy(qH).slerp(qChest, 0.35);
     for (const s of ['L', 'R']) {
-      const sg = s === 'L' ? 1 : -1, right = s === 'R', oPh = ph2 + (right ? 0 : Math.PI), lefty = !!p.lefty, bh = lefty ? !right : right;   // v43: bh = the ball / throwing arm (left for a lefty)
+      const sg = s === 'L' ? 1 : -1, right = s === 'R', oPh = ph2 + (right ? 0 : Math.PI), lefty = !!p.lefty, bh = lefty ? right : !right;   // v52: bh = the ball / throwing arm. The 3D view is the mirror image of the game's (x, y) plane (P3D's world matrix has det −1, texts are pre-flipped), so the anatomical RIGHT arm is the game's +y ('L') rig — a right-hander throws with it
       const SH = this.v().copy(this.sub(J['uarm' + s], J.chest)).applyQuaternion(qChest).add(CH);
       // 1) gait arms (chest frame): swing opposite the leg, elbow bend grows with speed
       const swing = U.clamp(-(legs[right ? 'L' : 'R'].tA) * 0.95 * st.arm, -0.75, 0.95) * g, el = 0.35 + st.el + (0.5 + 0.55 * sprint) * run;
@@ -311,7 +323,7 @@ const A3 = {
         const bl = this.toLocal(this.v(), S.ball.x, S.ball.y, S.ball.z || 1.2, X), tgt = this.v(bl.x - 0.05, bl.y + 0.08 * sg, bl.z), dd = this.v().subVectors(tgt, SH), Lr = (C.lU + C.lF) * 0.92;
         T = dd.length() > Lr ? dd.setLength(Lr).add(SH) : tgt; ikW = catchW; pole.set(-0.25, 0.35 * sg, -1);
       }
-      if (qbHold && !(S.qbCharge && bh)) { T = this.v(0.28, 0.05 * sg, CH.z + 0.08); ikW = 0.9; }
+      if (qbHold && !(S.qbCharge && bh)) { T = this.v(0.25, -0.09 * hS + 0.05 * sg, CH.z + 0.17); ikW = 0.9; }   // v52: both hands on the ball, carried high on the throwing side (ready to throw)
       if (paRB) {   // the ride: out to the belly (0.15-0.4 s), ride it (to 0.72 s), pull and hide on the hip (to 1.05 s)
         // synced to the back, not the clock: the ball goes out as he closes, rides through the mesh, comes out after it
         const dd = Math.hypot(paRB.x - p.x, paRB.y - p.y), km = paRB.meshDone && paRB.fakeT != null ? S.t - paRB.fakeT : -1;
@@ -325,14 +337,18 @@ const A3 = {
       }
       if (T && ikW > 0.01) { this.ik(SH, T, pole, C.lU, C.lF, iu, ifa); ua.lerp(iu, ikW).normalize(); fa.lerp(ifa, ikW).normalize(); }
       // 3) authored poses (chest frame), blended in over ~0.1 s
-      let oU = null, oF = null; const V = (x, y, z) => this.v(x, y, z), Vb = (x, y, z) => this.v(x, lefty ? -y : y, z);   // Vb: a ball-arm pose, mirrored for a lefty
+      let oU = null, oF = null; const V = (x, y, z) => this.v(x, y, z), Vb = (x, y, z) => this.v(x, lefty ? y : -y, z);   // Vb: a ball-arm pose authored for a -y ball arm; mirrored onto the +y rig for a right-hander (v52)
       if (threePt && right) { oU = V(0.35, -0.05, -0.94); oF = V(0.25, 0, -0.97); } else if (threePt) { oU = V(0.2, 0.35, -0.9); oF = V(0.5, 0.1, -0.85); }
       if (armsUp) { oU = V(0.25, 0.28 * sg, 0.93); oF = V(0.15, 0.08 * sg, 1); }
       if (tuck > 0.05 && bh) { oU = Vb(0.15, -0.25, -0.95); oF = Vb(0.85, 0.35, 0.3); }
-      if (((S.qbCharge && isPasser) || pump) && bh) { oU = Vb(-0.45, -0.65, 0.55); oF = Vb(-0.25, -0.05, 1); }
+      if (((S.qbCharge && isPasser) || pump) && bh) { oU = Vb(-0.5, -0.8, 0.3); oF = Vb(-0.3, 0.02, 1); }   // v52: loaded — elbow at shoulder height, ball up by the ear behind the head
+      else if (S.qbCharge && isPasser && !bh) { oU = V(0.95, 0.18 * sg, 0.12); oF = V(0.97, -0.16 * sg, 0.18); }   // front arm points the way to the target
       if (statue && bh) { oU = Vb(-0.15, -0.35, 0.95); oF = Vb(-0.05, -0.1, 1); }   // statue of liberty: ball held high, cocked
       if (p.pushT != null && S.t - p.pushT < 0.2 && !p.down) { const q = S.carrier; if (q) { const bl = this.toLocal(this.v(), q.x, q.y, 1.0, X), tgt = this.v(bl.x, bl.y + 0.1 * sg, bl.z), dd = this.v().subVectors(tgt, SH), Lr = (C.lU + C.lF) * 0.95; T = dd.length() > Lr ? dd.setLength(Lr).add(SH) : tgt; ikW = 1; } }   // tush push: both hands on the QB's back
-      if (S.pass && S.pass.thrower === p && S.t - S.pass.t0 < 0.3 && bh) { oU = Vb(0.7, -0.25, 0.65); oF = Vb(0.95, 0.1, -0.2); }
+      if (thrT >= 0 && thrT < 0.42) {   // v52: over the top, out front, then across the body to the opposite hip
+        if (bh) { const k = this.ease((thrT - 0.06) / 0.16); oU = Vb(0.55, -0.45, 0.7).lerp(Vb(0.72, 0.28, -0.62), k); oF = Vb(0.86, -0.08, 0.5).lerp(Vb(0.3, 0.78, -0.55), k); }
+        else { oU = V(0.12, 0.38 * sg, -0.92); oF = V(0.82, -0.28 * sg, 0.45); }   // the front arm pulls in to the hip
+      }
       if (beaten) { oU = V(0.55, 0.55 * sg, -0.35); oF = V(0.95, 0.15 * sg, -0.05); }   // beaten: reaching to grab the man going by
       if (missed) { oU = V(0.9, 0.35 * sg, -0.1); oF = V(1, 0.1 * sg, -0.2); }
       if (cel === 'heisman') { if (!right) { oU = V(0.95, 0.25, 0.08); oF = V(1, 0.12, 0.05); } else { oU = V(0.1, -0.2, -0.97); oF = V(0.85, 0.4, 0.3); } }
@@ -355,8 +371,9 @@ const A3 = {
       if (p.move === 'truck' && right) { oU = V(0.55, -0.35, -0.3); oF = V(0.45, 0.6, 0.55); }
       if ((p.move === 'hit' && !p.down) || (p.tkKind === 'shoulder' && p.down && sm.fall < 0.6)) { oU = V(0.35, 0.25 * sg, -0.9); oF = V(0.6, -0.55 * sg, 0.55); }   // shoulder leads, forearms tight to the chest
       if (fAct === 'jump' && !p.down && fk < 0.6) { oU = V(0.75, 0.2 * sg, -0.4); oF = V(0.9, 0.1 * sg, -0.1); }   // hands fire out into the neutral zone
-      const ovT = oU ? 1 : 0, ovk = 's' + s, i0 = right ? 3 : 0, au = sm.ovU, af = sm.ovF, f = 1 - Math.exp(-(fresh ? 1e3 : 16) * dt);
-      sm[ovk] = (sm[ovk] || 0) + (ovT - (sm[ovk] || 0)) * (1 - Math.exp(-(fresh ? 1e3 : 12) * dt));
+      const fastA = load || (thrT >= 0 && thrT < 0.42);   // v52: the throwing motion is quick — the arm keeps up with it
+      const ovT = oU ? 1 : 0, ovk = 's' + s, i0 = right ? 3 : 0, au = sm.ovU, af = sm.ovF, f = 1 - Math.exp(-(fresh ? 1e3 : fastA ? 38 : 16) * dt);
+      sm[ovk] = (sm[ovk] || 0) + (ovT - (sm[ovk] || 0)) * (1 - Math.exp(-(fresh ? 1e3 : fastA ? 30 : 12) * dt));
       if (oU) { oU.normalize(); oF.normalize(); for (let i = 0; i < 3; i++) { au[i0 + i] += (oU.getComponent(i) - au[i0 + i]) * f; af[i0 + i] += (oF.getComponent(i) - af[i0 + i]) * f; } }
       if (sm[ovk] > 0.01) { const w = sm[ovk], qo = cel === 'bow' || (downB && sm.fall >= 0.6) ? qA : qChest; ua.lerp(this.v(au[i0], au[i0 + 1], au[i0 + 2]).applyQuaternion(qo), w).normalize(); fa.lerp(this.v(af[i0], af[i0 + 1], af[i0 + 2]).applyQuaternion(qo), w).normalize(); }
       const qU = this.aim(B['uarm' + s], this.sub(J['farm' + s], J['uarm' + s]), ua, qChest);
